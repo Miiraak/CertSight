@@ -1,0 +1,46 @@
+name: Fonctionnalité / tâche
+description: Tâche de la roadmap ou nouvelle fonctionnalité.
+labels: ["enhancement"]
+body:
+  - type: input
+    id: task-id
+    attributes:
+      label: Identifiant de tâche
+      description: Identifiant dans docs/ROADMAP.md (ex. S02-02). Laisser vide pour une demande hors roadmap.
+      placeholder: S02-02
+  - type: dropdown
+    id: sprint
+    attributes:
+      label: Sprint
+      options:
+        - Sprint 00 — Cadrage et outillage
+        - Sprint 01 — Fondations et multi-clients
+        - Sprint 02 — Surveillance SSL/TLS (POC)
+        - Sprint 03 — DNS et RDAP
+        - Sprint 04 — Worker et planification
+        - Sprint 05 — Alertes, SMTP et tableau de bord
+        - Sprint 06 — Sécurité, tests et packaging (MVP)
+        - Après le MVP
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objectif
+      description: En tant que [rôle], je veux [action] afin de [bénéfice].
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critères d'acceptation
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes techniques
+      description: Entités, projets concernés, points de sécurité (isolation, SSRF, secrets).

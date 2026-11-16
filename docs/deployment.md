@@ -1,0 +1,221 @@
+# Guide de déploiement — CertSight
+
+> Procédure cible du MVP. Elle sera validée sur des machines vierges au Sprint 06 (tâche S06-06 de la [roadmap](ROADMAP.md)).
+
+CertSight est auto-hébergé. Une installation comprend :
+
+- **PostgreSQL 18** : stockage partagé.
+- **CertSight Web** : interface Blazor (ASP.NET Core / Kestrel).
+- **CertSight Worker** : service de supervision en arrière-plan.
+- **certsight-migrate** : outil de création et de mise à jour du schéma de base de données.
+
+Docker n'est pas requis.
+
+---
+
+## 1. Télécharger une version
+
+Chaque version publiée sur la page [Releases](https://github.com/Miiraak/CertSight/releases) contient :
+
+| Fichier | Plateforme |
+|---|---|
+| `certsight-<version>-linux-x64.tar.gz` | Linux x64 |
+| `certsight-<version>-win-x64.zip` | Windows x64 |
+| `SHA256SUMS.txt` | Sommes de contrôle |
+
+Les applications sont publiées en mode autonome : aucun runtime .NET n'est à installer.
+
+Contenu d'une archive :
+
+```text
+web/                     # CertSight Web
+worker/                  # CertSight Worker
+migrate/certsight-migrate(.exe)
+```
+
+Vérifier l'intégrité de l'archive avant installation :
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+---
+
+## 2. Préparer PostgreSQL
+
+Sur le serveur PostgreSQL :
+
+```sql
+CREATE ROLE certsight LOGIN PASSWORD '<mot-de-passe-fort>';
+CREATE DATABASE certsight OWNER certsight;
+```
+
+Chaîne de connexion utilisée dans la suite :
+
+```text
+Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>
+```
+
+---
+
+## 3. Installation sous Linux (systemd)
+
+### 3.1. Fichiers et compte de service
+
+```bash
+sudo useradd --system --home /opt/certsight --shell /usr/sbin/nologin certsight
+sudo mkdir -p /opt/certsight /etc/certsight /var/lib/certsight/keys
+sudo tar -xzf certsight-<version>-linux-x64.tar.gz -C /opt/certsight
+sudo chown -R certsight:certsight /var/lib/certsight
+```
+
+### 3.2. Configuration
+
+Créer `/etc/certsight/certsight.env` (lisible uniquement par root et le service) :
+
+```bash
+ConnectionStrings__CertSight=Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>
+DataProtection__KeysPath=/var/lib/certsight/keys
+ASPNETCORE_URLS=http://127.0.0.1:5000
+```
+
+```bash
+sudo chown root:certsight /etc/certsight/certsight.env
+sudo chmod 640 /etc/certsight/certsight.env
+```
+
+### 3.3. Base de données
+
+```bash
+sudo -u certsight bash -c 'set -a; source /etc/certsight/certsight.env; /opt/certsight/migrate/certsight-migrate --connection "$ConnectionStrings__CertSight"'
+```
+
+### 3.4. Services
+
+`/etc/systemd/system/certsight-web.service` :
+
+```ini
+[Unit]
+Description=CertSight Web
+After=network-online.target
+
+[Service]
+Type=notify
+User=certsight
+WorkingDirectory=/opt/certsight/web
+ExecStart=/opt/certsight/web/CertSight.Web
+EnvironmentFile=/etc/certsight/certsight.env
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`/etc/systemd/system/certsight-worker.service` :
+
+```ini
+[Unit]
+Description=CertSight Worker
+After=network-online.target
+
+[Service]
+Type=notify
+User=certsight
+WorkingDirectory=/opt/certsight/worker
+ExecStart=/opt/certsight/worker/CertSight.Worker
+EnvironmentFile=/etc/certsight/certsight.env
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now certsight-web certsight-worker
+sudo systemctl status certsight-web certsight-worker
+```
+
+### 3.5. HTTPS
+
+Placer un reverse proxy HTTPS (Nginx, Caddy ou Apache) devant `http://127.0.0.1:5000`, en transmettant les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto`. Le support des connexions WebSocket est requis par Blazor Interactive Server.
+
+---
+
+## 4. Installation sous Windows (services)
+
+Dans une console PowerShell administrateur :
+
+### 4.1. Fichiers
+
+```powershell
+New-Item -ItemType Directory -Force C:\CertSight, C:\ProgramData\CertSight\keys | Out-Null
+Expand-Archive .\certsight-<version>-win-x64.zip -DestinationPath C:\CertSight
+```
+
+### 4.2. Configuration
+
+Les variables sont définies au niveau machine, donc lisibles par les services :
+
+```powershell
+$cs = "Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>"
+[Environment]::SetEnvironmentVariable("ConnectionStrings__CertSight", $cs, "Machine")
+[Environment]::SetEnvironmentVariable("DataProtection__KeysPath", "C:\ProgramData\CertSight\keys", "Machine")
+```
+
+Restreindre l'accès au dossier `C:\ProgramData\CertSight\keys` aux administrateurs et au compte des services.
+
+### 4.3. Base de données
+
+```powershell
+C:\CertSight\migrate\certsight-migrate.exe --connection $cs
+```
+
+### 4.4. Services
+
+```powershell
+New-Service -Name CertSightWeb -DisplayName "CertSight Web" -StartupType Automatic `
+  -BinaryPathName '"C:\CertSight\web\CertSight.Web.exe" --urls https://0.0.0.0:443'
+New-Service -Name CertSightWorker -DisplayName "CertSight Worker" -StartupType Automatic `
+  -BinaryPathName '"C:\CertSight\worker\CertSight.Worker.exe"'
+Start-Service CertSightWeb, CertSightWorker
+```
+
+### 4.5. HTTPS
+
+Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Production.json` (section `Kestrel:Certificates:Default`), ou placer CertSight derrière IIS / un reverse proxy existant.
+
+---
+
+## 5. Premier démarrage
+
+1. Ouvrir l'URL de CertSight dans un navigateur.
+2. Créer le compte MSP et son administrateur via l'écran d'inscription.
+3. Si l'instance n'héberge qu'un seul MSP, désactiver les inscriptions : `Registration__Enabled=false`, puis redémarrer le service Web.
+4. Configurer le serveur SMTP dans les paramètres du compte et envoyer un e-mail de test.
+
+---
+
+## 6. Mise à jour
+
+1. Sauvegarder la base de données (voir §7).
+2. Arrêter les services Web et Worker.
+3. Remplacer les dossiers `web/`, `worker/` et `migrate/` par ceux de la nouvelle version.
+4. Exécuter `certsight-migrate` (voir §3.3 ou §4.3).
+5. Redémarrer les services.
+
+---
+
+## 7. Sauvegarde
+
+À sauvegarder régulièrement :
+
+- La base PostgreSQL : `pg_dump -Fc -U certsight certsight > certsight-<date>.dump`
+- Le dossier des clés Data Protection (`/var/lib/certsight/keys` ou `C:\ProgramData\CertSight\keys`). **Sans ces clés, les mots de passe SMTP enregistrés ne peuvent plus être déchiffrés.**
+- Le fichier de configuration (`/etc/certsight/certsight.env` ou les variables d'environnement machine).
+
+---
+
+## 8. Référence de configuration
+
+Les clés de configuration disponibles sont décrites dans [architecture.md](architecture.md#8-configuration).

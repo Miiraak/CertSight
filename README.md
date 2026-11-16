@@ -9,6 +9,18 @@
 **Statut :** Projet en phase de conception  
 **Technologies principales :** C#, .NET, Blazor, PostgreSQL
 
+## Documentation du projet
+
+| Document | Contenu |
+|---|---|
+| [Roadmap POC / MVP](docs/ROADMAP.md) | Jalons, sprints, tâches et Definition of Done |
+| [Architecture](docs/architecture.md) | Structure de la solution, modèle de données, décisions techniques |
+| [Sécurité](docs/security.md) | Isolation multi-clients, protection SSRF, secrets |
+| [Développement](docs/development.md) | Environnement local, tests, intégration continue |
+| [Déploiement](docs/deployment.md) | Installation sous Windows et Linux |
+| [Contribuer](CONTRIBUTING.md) | Branches, commits, pull requests, releases |
+| [Politique de sécurité](SECURITY.md) | Signalement des vulnérabilités |
+
 ---
 
 # 1. Présentation du projet
@@ -561,7 +573,7 @@ Il faudra notamment étudier les modèles de licences des solutions concurrentes
 
 # 10. Roadmap prévisionnelle
 
-Le développement sera organisé en plusieurs étapes afin de disposer rapidement d'une première version fonctionnelle.
+Le développement sera organisé en plusieurs étapes afin de disposer rapidement d'une première version fonctionnelle. Le détail des sprints, des jalons POC et MVP et des critères d'acceptation figure dans la [roadmap POC / MVP](docs/ROADMAP.md).
 
 | Phase | Objectif |
 |---|---|

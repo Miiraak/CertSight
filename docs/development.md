@@ -1,0 +1,143 @@
+# Guide de développement — CertSight
+
+> Les commandes de ce guide s'appliquent dès que la solution existe (tâche S01-01 de la [roadmap](ROADMAP.md)).
+
+---
+
+## 1. Prérequis
+
+| Outil | Version |
+|---|---|
+| SDK .NET | 10.0 (version exacte fixée par `global.json`) |
+| PostgreSQL | 18 |
+| IDE | Visual Studio 2026, JetBrains Rider ou VS Code + C# Dev Kit |
+| Git | Version récente |
+
+Visual Studio 2022 ne prend pas en charge .NET 10 : utiliser Visual Studio 2026 ou un autre IDE compatible.
+
+---
+
+## 2. Mise en place
+
+### 2.1. Cloner le dépôt et restaurer
+
+```bash
+git clone https://github.com/Miiraak/CertSight.git
+cd CertSight
+dotnet tool restore
+dotnet restore
+```
+
+### 2.2. Démarrer PostgreSQL
+
+Le plus simple en développement est un conteneur Docker (Docker reste facultatif en production) :
+
+```bash
+docker run -d --name certsight-db \
+  -e POSTGRES_USER=certsight \
+  -e POSTGRES_PASSWORD=certsight \
+  -e POSTGRES_DB=certsight \
+  -p 5432:5432 \
+  postgres:18
+```
+
+Une installation locale de PostgreSQL 18 convient aussi, avec un rôle `certsight` / `certsight` disposant du droit `CREATEDB` (requis par les tests d'intégration).
+
+### 2.3. Configurer la chaîne de connexion
+
+Les secrets de développement sont stockés hors du dépôt avec `dotnet user-secrets` :
+
+```bash
+CS="Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight"
+dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Web
+dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Worker
+```
+
+### 2.4. Créer la base de données
+
+```bash
+dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
+```
+
+### 2.5. Lancer l'application
+
+Dans deux terminaux :
+
+```bash
+dotnet run --project src/CertSight.Web
+dotnet run --project src/CertSight.Worker
+```
+
+---
+
+## 3. Tests
+
+| Type | Emplacement | Trait xUnit | Dépendances |
+|---|---|---|---|
+| Unitaires | `tests/*.Tests` | aucun | aucune |
+| Intégration | `tests/CertSight.Infrastructure.Tests`, `tests/CertSight.Web.Tests` | `[Trait("Category", "Integration")]` | PostgreSQL |
+| Architecture | `tests/CertSight.Architecture.Tests` | aucun | aucune |
+
+```bash
+# Tous les tests (PostgreSQL requis)
+dotnet test
+
+# Tests unitaires uniquement
+dotnet test --filter-not-trait "Category=Integration" --ignore-exit-code 8
+```
+
+Règles :
+
+- Les tests utilisent xUnit v3 sur **Microsoft.Testing.Platform**, activé par la section `"test": { "runner": "Microsoft.Testing.Platform" }` de `global.json` (configuration par défaut des modèles `dotnet new xunit3`).
+- Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent une base dédiée et unique par exécution, supprimée à la fin.
+- Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
+- L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
+
+La CI exécute les tests d'intégration sur Linux avec un service PostgreSQL 18, et les tests unitaires sur Windows.
+
+---
+
+## 4. Migrations EF Core
+
+```bash
+# Ajouter une migration
+dotnet ef migrations add <NomEnPascalCase> --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
+
+# Appliquer les migrations
+dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
+```
+
+Une migration est relue comme du code : vérifier les index, les suppressions de colonnes et la compatibilité avec les données existantes.
+
+---
+
+## 5. Qualité du code
+
+```bash
+# Formater le code (la CI échoue si le code n'est pas formaté)
+dotnet format
+
+# Vérifier sans modifier
+dotnet format --verify-no-changes
+```
+
+- Les avertissements du compilateur sont bloquants (`TreatWarningsAsErrors`).
+- Les types nullables sont activés dans tous les projets.
+- Les versions des paquets NuGet sont déclarées uniquement dans `Directory.Packages.props`.
+
+---
+
+## 6. Intégration continue
+
+| Workflow | Déclencheur | Rôle |
+|---|---|---|
+| `ci.yml` | Push sur `main`, pull request | Format, build, tests (Linux + PostgreSQL, Windows) |
+| `codeql.yml` | Push sur `main`, pull request, hebdomadaire | Analyse de sécurité du code C# et des workflows |
+| `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
+| `release.yml` | Tag `vX.Y.Z` | Tests, publication autonome Windows/Linux, release GitHub |
+
+Tant que la solution n'existe pas, les jobs .NET de `ci.yml` sont ignorés automatiquement.
+
+`codeql.yml` ne s'exécute que si la variable de dépôt `ENABLE_CODEQL` vaut `true`. Le dépôt étant privé, l'analyse requiert GitHub Code Security : l'activer dans *Settings → Advanced Security*, puis créer la variable dans *Settings → Secrets and variables → Actions → Variables*.
+
+Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).

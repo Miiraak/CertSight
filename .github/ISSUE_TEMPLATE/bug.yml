@@ -1,0 +1,47 @@
+name: Bug
+description: Signaler un comportement incorrect.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Pour une vulnérabilité de sécurité, n'ouvrez pas d'issue : suivez SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: v0.2.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Plateforme
+      options:
+        - Linux
+        - Windows
+        - Développement local
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportement attendu
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Comportement observé
+      description: Inclure les messages d'erreur et extraits de logs utiles, sans secret.
+    validations:
+      required: true

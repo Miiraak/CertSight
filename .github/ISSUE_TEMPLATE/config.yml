@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une vulnérabilité
+    url: https://github.com/Miiraak/CertSight/security/advisories/new
+    about: Signalement privé des problèmes de sécurité.
