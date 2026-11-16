@@ -1,0 +1,103 @@
+# Sécurité — CertSight
+
+Ce document détaille les exigences de sécurité du [README](../README.md) (§8). Il sert de référence pendant le développement et de grille pour la revue de sécurité du Sprint 06.
+
+Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
+
+---
+
+## 1. Menaces principales
+
+| Menace | Exemple | Section |
+|---|---|---|
+| Fuite de données entre clients | Un MSP consulte les domaines d'un autre MSP | [§2](#2-isolation-des-données) |
+| SSRF | Un utilisateur ajoute `127.0.0.1` ou `metadata.internal` pour sonder le réseau interne du serveur | [§3](#3-sécurité-des-contrôles-réseau) |
+| Vol de secrets | Lecture du mot de passe SMTP dans la base ou les logs | [§4](#4-protection-des-secrets) |
+| Usurpation de compte | Attaque par force brute sur la page de connexion | [§5](#5-authentification-et-session) |
+| Déni de service | Ajout de milliers de domaines lents à répondre | [§3](#3-sécurité-des-contrôles-réseau) |
+
+---
+
+## 2. Isolation des données
+
+Règles obligatoires :
+
+1. Toute entité appartenant à un client porte un `MspAccountId` et est couverte par un filtre de requête global EF Core.
+2. Un utilisateur `ClientUser` n'accède qu'aux organisations de ses `OrganizationMembership`.
+3. L'autorisation est vérifiée côté serveur dans chaque page et service, jamais uniquement par masquage dans l'interface.
+4. Les identifiants reçus du navigateur (ex. `organizationId`) sont toujours revérifiés contre le contexte locataire.
+5. `IgnoreQueryFilters()` est interdit en dehors du code de planification du Worker. Toute nouvelle utilisation doit être justifiée en revue.
+6. Chaque fonctionnalité exposant des données ajoute un test d'isolation : un utilisateur d'un autre MSP, et un utilisateur client non rattaché, obtiennent un refus ou un résultat vide.
+
+---
+
+## 3. Sécurité des contrôles réseau
+
+Tous les contrôles sortants (SSL/TLS, DNS, RDAP) passent par une garde réseau unique dans `Infrastructure`.
+
+### 3.1. Validation des noms d'hôte
+
+- Conversion IDN → punycode (`IdnMapping`), passage en minuscules, suppression du point final.
+- Refus des adresses IP littérales, des noms sans point, des libellés invalides et des suffixes publics seuls (ex. `co.uk`).
+
+### 3.2. Validation des adresses après résolution
+
+Le nom d'hôte est résolu, **chaque** adresse obtenue est vérifiée, puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. L'indication SNI conserve le nom d'hôte d'origine.
+
+Plages bloquées par défaut (`NetworkSecurity:AllowPrivateNetworks = false`) :
+
+| IPv4 | IPv6 |
+|---|---|
+| `0.0.0.0/8` — réseau courant | `::/128` — non spécifiée |
+| `10.0.0.0/8` — privé | `::1/128` — boucle locale |
+| `100.64.0.0/10` — CGNAT | `::ffff:0:0/96` — IPv4 mappée (vérifier l'adresse IPv4 contenue) |
+| `127.0.0.0/8` — boucle locale | `64:ff9b::/96` — NAT64 (vérifier l'adresse IPv4 contenue) |
+| `169.254.0.0/16` — lien local, métadonnées cloud | `100::/64` — rejet |
+| `172.16.0.0/12` — privé | `2001:db8::/32` — documentation |
+| `192.0.0.0/24` — IETF | `fc00::/7` — adresses locales uniques |
+| `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` — documentation | `fe80::/10` — lien local |
+| `192.168.0.0/16` — privé | `ff00::/8` — multicast |
+| `198.18.0.0/15` — tests de performance | |
+| `224.0.0.0/4` — multicast | |
+| `240.0.0.0/4` et `255.255.255.255` — réservé, diffusion | |
+
+`AllowPrivateNetworks = true` est destiné aux MSP qui surveillent des services internes ; cette option est désactivée par défaut et son activation est journalisée au démarrage.
+
+### 3.3. Ports et protocoles
+
+- Contrôles SSL/TLS limités aux ports de `NetworkSecurity:AllowedPorts` (par défaut `443`).
+- RDAP : HTTPS uniquement, vers les serveurs listés dans le fichier d'amorçage IANA ; au plus 3 redirections, chacune revalidée par la garde réseau ; taille de réponse limitée à 1 Mo.
+
+### 3.4. Limites de ressources
+
+- Délai maximum par contrôle (`Monitoring:CheckTimeout`).
+- Nombre maximum de contrôles simultanés (`Monitoring:MaxConcurrency`).
+- Le déclenchement manuel « Vérifier maintenant » est limité en fréquence par utilisateur.
+
+---
+
+## 4. Protection des secrets
+
+- Le mot de passe SMTP est chiffré avec ASP.NET Core Data Protection avant enregistrement ; il n'est jamais renvoyé à l'interface (champ « inchangé » si vide).
+- Les clés Data Protection sont stockées dans `DataProtection:KeysPath`, protégées par les permissions du système de fichiers et, sous Windows, par DPAPI.
+- La chaîne de connexion PostgreSQL est fournie par variable d'environnement ou fichier de configuration non versionné, lisible uniquement par le compte de service.
+- Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
+- Aucun secret réel n'est versionné ; en développement, utiliser `dotnet user-secrets`.
+
+---
+
+## 5. Authentification et session
+
+- ASP.NET Core Identity : mots de passe de 12 caractères minimum, verrouillage après 5 échecs pendant 15 minutes.
+- Cookies `Secure`, `HttpOnly`, `SameSite=Lax` ; HTTPS obligatoire (HSTS en production).
+- Protection antiforgery active sur tous les formulaires.
+- Les opérations d'administration (utilisateurs, rôles, paramètres SMTP) sont réservées au rôle `MspAdmin` et journalisées.
+
+---
+
+## 6. Chaîne logicielle
+
+- CodeQL analyse le code C# et les workflows à chaque pull request.
+- Dependabot met à jour les paquets NuGet et les actions GitHub chaque semaine.
+- Les actions GitHub sont épinglées par SHA de commit ; les workflows disposent des permissions minimales.
+- Les artefacts de release sont accompagnés de leurs sommes de contrôle SHA-256.

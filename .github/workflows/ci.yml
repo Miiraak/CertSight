@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_VERSION: 10.0.x
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  detect:
+    name: Détection de la solution
+    runs-on: ubuntu-latest
+    outputs:
+      solution: ${{ steps.find.outputs.solution }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rechercher la solution à la racine
+        id: find
+        run: |
+          solution="$(find . -maxdepth 1 -type f \( -name '*.slnx' -o -name '*.sln' \) | sort | head -n 1)"
+          if [ -z "$solution" ]; then
+            echo "::notice title=CI::Aucune solution .NET à la racine du dépôt : jobs .NET ignorés."
+          fi
+          echo "solution=${solution#./}" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux — format, build, tests
+    needs: detect
+    if: needs.detect.outputs.solution != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: certsight
+          POSTGRES_PASSWORD: certsight
+          POSTGRES_DB: certsight
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U certsight"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SOLUTION: ${{ needs.detect.outputs.solution }}
+      ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restaurer
+        run: dotnet restore "$SOLUTION"
+
+      - name: Vérifier le formatage
+        run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
+
+      - name: Compiler
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Tester (unitaires et intégration)
+        run: >-
+          dotnet test --solution "$SOLUTION" --configuration Release --no-build
+          --results-directory TestResults
+          --report-xunit-trx
+
+      - name: Publier les résultats de tests
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-linux
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows:
+    name: Windows — build, tests unitaires
+    needs: detect
+    if: needs.detect.outputs.solution != ''
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      SOLUTION: ${{ needs.detect.outputs.solution }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restaurer
+        run: dotnet restore "$SOLUTION"
+
+      - name: Compiler
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      # Code de sortie 8 : un projet ne contient que des tests d'intégration (aucun test exécuté).
+      - name: Tester (unitaires)
+        run: >-
+          dotnet test --solution "$SOLUTION" --configuration Release --no-build
+          --filter-not-trait "Category=Integration"
+          --ignore-exit-code 8
+          --results-directory TestResults
+          --report-xunit-trx
+
+      - name: Publier les résultats de tests
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-windows
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 14

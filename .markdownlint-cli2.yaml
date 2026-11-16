@@ -1,0 +1,20 @@
+# Configuration de markdownlint (utilisée par .github/workflows/docs.yml)
+config:
+  default: true
+  # Les lignes longues sont autorisées (paragraphes et tableaux en français).
+  MD013: false
+  # Le README utilise plusieurs titres de niveau 1 pour ses sections numérotées.
+  MD025: false
+  # Le README utilise du texte en gras comme sous-titre de rôle ou de projet.
+  MD036: false
+  # Le README place titres et listes directement sous un paragraphe (rendu identique sur GitHub).
+  MD022: false
+  MD032: false
+  # Les tableaux utilisent la ligne de séparation compacte `|---|---|`.
+  MD060: false
+
+ignores:
+  - ".github/PULL_REQUEST_TEMPLATE.md"
+  - "**/bin/**"
+  - "**/obj/**"
+  - "**/node_modules/**"
