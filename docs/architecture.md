@@ -41,12 +41,14 @@ global.json                      # Version du SDK .NET 10
 Directory.Build.props            # Paramètres communs (nullable, avertissements bloquants…)
 Directory.Packages.props         # Versions centralisées des paquets NuGet
 .config/dotnet-tools.json        # Outils locaux (dotnet-ef)
+.editorconfig                    # Conventions de code (vérifiées par dotnet format)
 src/
   CertSight.Core/                # Domaine : entités, énumérations, interfaces, règles métier
   CertSight.Infrastructure/      # EF Core, Npgsql, contrôles SSL/DNS/RDAP, SMTP
   CertSight.Web/                 # Blazor, Identity, pages, autorisation
   CertSight.Worker/              # Planification et exécution des contrôles
 tests/
+  Directory.Build.props          # Paramètres communs des tests (xUnit v3, Microsoft.Testing.Platform)
   CertSight.Core.Tests/          # Tests unitaires des règles métier
   CertSight.Infrastructure.Tests/# Tests d'intégration (PostgreSQL, serveur TLS local…)
   CertSight.Web.Tests/           # Tests d'autorisation et d'isolation

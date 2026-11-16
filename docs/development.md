@@ -1,14 +1,10 @@
 # Guide de développement — CertSight
 
-> Les commandes de ce guide s'appliquent dès que la solution existe (tâche S01-01 de la [roadmap](ROADMAP.md)).
-
----
-
 ## 1. Prérequis
 
 | Outil | Version |
 |---|---|
-| SDK .NET | 10.0 (version exacte fixée par `global.json`) |
+| SDK .NET | 10.0.100 ou plus récent en 10.0 (fixé par `global.json`) |
 | PostgreSQL | 18 |
 | IDE | Visual Studio 2026, JetBrains Rider ou VS Code + C# Dev Kit |
 | Git | Version récente |
@@ -27,6 +23,8 @@ cd CertSight
 dotnet tool restore
 dotnet restore
 ```
+
+Dans Visual Studio 2026, ouvrir ensuite `CertSight.slnx`.
 
 ### 2.2. Démarrer PostgreSQL
 
@@ -80,7 +78,7 @@ dotnet run --project src/CertSight.Worker
 
 ```bash
 # Tous les tests (PostgreSQL requis)
-dotnet test
+dotnet test --ignore-exit-code 8
 
 # Tests unitaires uniquement
 dotnet test --filter-not-trait "Category=Integration" --ignore-exit-code 8
@@ -92,6 +90,7 @@ Règles :
 - Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent une base dédiée et unique par exécution, supprimée à la fin.
 - Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
 - L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
+- Le code de sortie 8 signifie qu'aucun test n'a été exécuté dans un projet (projet encore vide ou ne contenant que des tests d'intégration) : `--ignore-exit-code 8` le tolère.
 
 La CI exécute les tests d'intégration sur Linux avec un service PostgreSQL 18, et les tests unitaires sur Windows.
 

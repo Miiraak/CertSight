@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CertSight.Core\CertSight.Core.csproj" />
+    <ProjectReference Include="..\..\src\CertSight.Infrastructure\CertSight.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\CertSight.Web\CertSight.Web.csproj" />
+    <ProjectReference Include="..\..\src\CertSight.Worker\CertSight.Worker.csproj" />
+  </ItemGroup>
+
+</Project>
