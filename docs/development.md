@@ -51,6 +51,8 @@ dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSi
 dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Worker
 ```
 
+Sans cette chaîne de connexion, le Web et le Worker refusent de démarrer (`Connection string 'ConnectionStrings:CertSight' is missing`).
+
 ### 2.4. Créer la base de données
 
 ```bash
@@ -105,6 +107,8 @@ dotnet ef migrations add <NomEnPascalCase> --project src/CertSight.Infrastructur
 # Appliquer les migrations
 dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
 ```
+
+Les migrations se trouvent dans `src/CertSight.Infrastructure/Migrations/`. Le test `MigrationsAreUpToDateWithModel` échoue si le modèle a été modifié sans migration correspondante.
 
 Une migration est relue comme du code : vérifier les index, les suppressions de colonnes et la compatibilité avec les données existantes.
 

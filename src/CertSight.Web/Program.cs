@@ -1,8 +1,10 @@
+using CertSight.Infrastructure;
 using CertSight.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
+builder.Services.AddCertSightDatabase(builder.Configuration);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
