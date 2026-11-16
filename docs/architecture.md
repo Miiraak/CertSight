@@ -112,8 +112,8 @@ erDiagram
 |---|---|
 | `MspAccount` | `Id`, `Name`, `CreatedAt`, paramètres SMTP (mot de passe chiffré) |
 | `Organization` | `Id`, `MspAccountId`, `Name`, destinataires des notifications |
-| `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser` |
-| `OrganizationMembership` | `AppUserId`, `OrganizationId` (accès des utilisateurs clients) |
+| `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser`. Défini dans `Infrastructure` (dépend d'Identity) |
+| `OrganizationMembership` | `MspAccountId`, `AppUserId`, `OrganizationId` (accès des utilisateurs clients) |
 | `MonitoredDomain` | `Id`, `MspAccountId`, `OrganizationId`, `Hostname`, `Port`, `RegistrableDomain`, `IsEnabled` |
 | `DomainMonitor` | `Id`, `MonitoredDomainId`, `Type` (`Ssl`, `Dns`, `Rdap`), `Interval`, `NextRunAt`, `LockedUntil`, `ConsecutiveFailures` |
 | `MonitoringRun` | `Id`, `DomainMonitorId`, `StartedAt`, `CompletedAt`, `Status` (`Succeeded`, `Failed`, `TimedOut`), `Error` |
@@ -130,7 +130,9 @@ Un snapshot n'est créé que lorsque le résultat diffère du précédent (empre
 
 ## 5. Multi-clients
 
-Chaque entité appartenant à un client porte directement un `MspAccountId`.
+Chaque entité appartenant à un client porte directement un `MspAccountId` et implémente `ITenantOwned` (vérifié par un test sur le modèle EF Core).
+
+La base de données garantit la cohérence entre comptes : les clés étrangères vers `Organization` et `AppUser` sont composites (`MspAccountId`, `Id`). Un domaine ou un rattachement ne peut donc pas référencer une organisation ou un utilisateur d'un autre MSP.
 
 1. **Contexte locataire.** `ITenantContext` expose le `MspAccountId` et les organisations accessibles de l'utilisateur courant, à partir de ses claims.
 2. **Filtres de requête globaux.** `CertSightDbContext` applique un filtre `MspAccountId == tenant.MspAccountId` sur toutes les entités concernées. Les utilisateurs `ClientUser` sont en plus restreints aux organisations de leurs `OrganizationMembership`.

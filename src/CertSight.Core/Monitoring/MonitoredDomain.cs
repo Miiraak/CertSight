@@ -1,0 +1,47 @@
+using CertSight.Core.Tenancy;
+
+namespace CertSight.Core.Monitoring;
+
+public sealed class MonitoredDomain : ITenantOwned
+{
+    public const int DefaultPort = 443;
+    public const int HostnameMaxLength = 253;
+
+    public MonitoredDomain(Guid mspAccountId, Guid organizationId, string hostname, int port, string registrableDomain)
+    {
+        Id = Guid.CreateVersion7();
+        MspAccountId = Validate.Id(mspAccountId);
+        OrganizationId = Validate.Id(organizationId);
+        Hostname = Validate.Text(hostname, HostnameMaxLength);
+        Port = ValidatePort(port);
+        RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
+        IsEnabled = true;
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid MspAccountId { get; private set; }
+
+    public Guid OrganizationId { get; private set; }
+
+    /// <summary>Host checked for SSL/TLS and DNS (e.g. <c>www.client.ch</c>).</summary>
+    public string Hostname { get; private set; }
+
+    public int Port { get; private set; }
+
+    /// <summary>Domain checked for RDAP (e.g. <c>client.ch</c>), derived from the Public Suffix List.</summary>
+    public string RegistrableDomain { get; private set; }
+
+    public bool IsEnabled { get; private set; }
+
+    public void Enable() => IsEnabled = true;
+
+    public void Disable() => IsEnabled = false;
+
+    private static int ValidatePort(int port)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
+        return port;
+    }
+}

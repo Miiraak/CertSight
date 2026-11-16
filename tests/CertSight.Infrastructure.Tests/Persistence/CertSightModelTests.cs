@@ -1,3 +1,4 @@
+using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -30,6 +31,21 @@ public sealed class CertSightModelTests
                 : property.ClrType == typeof(DateTime) || property.ClrType == typeof(DateTimeOffset))
             .Where(property => property.GetColumnType() != "timestamp with time zone")
             .Select(property => $"{property.DeclaringType.DisplayName()}.{property.Name}: {property.GetColumnType()}")
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void ApplicationEntitiesAreTenantOwned()
+    {
+        using var context = CreateContext();
+
+        var violations = context.Model.GetEntityTypes()
+            .Select(entityType => entityType.ClrType)
+            .Where(type => type.Namespace?.StartsWith("CertSight.", StringComparison.Ordinal) == true)
+            .Where(type => type != typeof(MspAccount) && !typeof(ITenantOwned).IsAssignableFrom(type))
+            .Select(type => type.Name)
             .ToList();
 
         Assert.Empty(violations);
