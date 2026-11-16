@@ -29,6 +29,14 @@ internal sealed class TestDatabase : IAsyncDisposable
         return new TestDatabase(builder.ConnectionString);
     }
 
+    public static async Task<TestDatabase> CreateMigratedAsync(CancellationToken cancellationToken)
+    {
+        var database = Create();
+        await using var context = database.CreateContext();
+        await context.Database.MigrateAsync(cancellationToken);
+        return database;
+    }
+
     public CertSightDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<CertSightDbContext>().UseNpgsql(ConnectionString).Options);
 
