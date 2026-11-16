@@ -131,13 +131,18 @@ dotnet format --verify-no-changes
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `ci.yml` | Push sur `main`, pull request | Format, build, tests (Linux + PostgreSQL, Windows) |
-| `codeql.yml` | Push sur `main`, pull request, hebdomadaire | Analyse de sécurité du code C# et des workflows |
+| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows) |
 | `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
 | `release.yml` | Tag `vX.Y.Z` | Tests, publication autonome Windows/Linux, release GitHub |
 
 Tant que la solution n'existe pas, les jobs .NET de `ci.yml` sont ignorés automatiquement.
 
-`codeql.yml` ne s'exécute que si la variable de dépôt `ENABLE_CODEQL` vaut `true`. Le dépôt étant privé, l'analyse requiert GitHub Code Security : l'activer dans *Settings → Advanced Security*, puis créer la variable dans *Settings → Secrets and variables → Actions → Variables*.
+La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulnérabilité connue. Corriger en mettant à jour sa version dans `Directory.Packages.props`.
+
+Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection de branche ne sont pas disponibles. La sécurité de la chaîne logicielle repose sur :
+
+- la vérification des dépendances vulnérables dans `ci.yml` ;
+- les alertes et mises à jour de sécurité Dependabot (*Settings → Advanced Security → Dependabot alerts* et *Dependabot security updates*) ;
+- la règle de [CONTRIBUTING.md](../CONTRIBUTING.md) : toute modification de `main` passe par une pull request dont la CI est verte.
 
 Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).

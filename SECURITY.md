@@ -11,9 +11,9 @@ CertSight est en cours de développement. Seule la dernière version publiée re
 
 ## Signaler une vulnérabilité
 
-**Ne signalez pas de vulnérabilité dans une issue publique.**
+**Ne signalez pas de vulnérabilité dans une issue.**
 
-Utilisez le signalement privé de GitHub : onglet **Security** du dépôt → **Report a vulnerability**.
+Contactez directement le mainteneur, [@Miiraak](https://github.com/Miiraak), par message privé.
 
 Merci d'indiquer :
 
@@ -21,6 +21,6 @@ Merci d'indiquer :
 - La description de la vulnérabilité et son impact.
 - Les étapes permettant de la reproduire.
 
-Vous recevrez un accusé de réception sous 5 jours ouvrés. Un correctif et un avis de sécurité seront publiés après analyse, en vous créditant si vous le souhaitez.
+Vous recevrez un accusé de réception sous 5 jours ouvrés. Un correctif sera publié après analyse, et la vulnérabilité sera mentionnée dans les notes de version, en vous créditant si vous le souhaitez.
 
 Les exigences de sécurité du produit sont décrites dans [docs/security.md](docs/security.md).

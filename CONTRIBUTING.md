@@ -35,7 +35,7 @@ Documents de référence :
    Types utilisés : `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
 
 4. **Pull request.** Ouvrir une pull request vers `main` en remplissant le modèle, avec `Closes #<numéro>`.
-5. **Revue et CI.** La pull request est fusionnée lorsque la CI est verte et qu'au moins une relecture est approuvée.
+5. **Revue et CI.** La pull request est fusionnée uniquement lorsque la CI est verte et que la pull request a été relue. Aucun push direct sur `main` : la protection de branche n'étant pas disponible pour ce dépôt privé, cette règle est appliquée par convention.
 6. **Fusion.** Fusion en *squash* ; le titre de la pull request devient le message de commit et respecte donc le format Conventional Commits.
 
 ---
