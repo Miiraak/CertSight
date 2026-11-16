@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CertSight.Core\CertSight.Core.csproj" />
     <ProjectReference Include="..\CertSight.Infrastructure\CertSight.Infrastructure.csproj" />
   </ItemGroup>
