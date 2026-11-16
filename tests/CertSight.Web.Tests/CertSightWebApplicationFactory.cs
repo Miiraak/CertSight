@@ -1,0 +1,26 @@
+using CertSight.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace CertSight.Web.Tests;
+
+/// <summary>Runs the Web host in memory against the given database; no user secrets or development settings.</summary>
+internal sealed class CertSightWebApplicationFactory(string connectionString, bool registrationEnabled = true)
+    : WebApplicationFactory<Program>
+{
+    // Never opened by tests that do not touch the database.
+    public const string UnusedConnectionString = "Host=localhost;Database=certsight_unused";
+
+    /// <summary>HTTPS, so that the Secure authentication and antiforgery cookies are sent back.</summary>
+    public HttpClient CreateHttpsClient() =>
+        CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
+        builder.UseSetting("Registration:Enabled", registrationEnabled ? "true" : "false");
+        builder.UseSetting("Logging:LogLevel:Default", "Warning");
+        builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore.DataProtection", "Error");
+    }
+}

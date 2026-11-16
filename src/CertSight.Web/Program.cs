@@ -1,10 +1,13 @@
 using CertSight.Infrastructure;
 using CertSight.Web.Components;
+using CertSight.Web.Components.Account;
+using CertSight.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddCertSightDatabase(builder.Configuration);
+builder.Services.AddCertSightSecurity();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
@@ -22,8 +25,10 @@ app.UseHttpsRedirection();
 
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+// Pages declare [Authorize] or [AllowAnonymous]; other endpoints fall back to requiring an authenticated user.
+app.MapStaticAssets().AllowAnonymous();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+app.MapIdentityEndpoints();
 
 app.Run();

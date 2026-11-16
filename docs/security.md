@@ -92,6 +92,17 @@ Plages bloquées par défaut (`NetworkSecurity:AllowPrivateNetworks = false`) :
 - Cookies `Secure`, `HttpOnly`, `SameSite=Lax` ; HTTPS obligatoire (HSTS en production).
 - Protection antiforgery active sur tous les formulaires.
 - Les opérations d'administration (utilisateurs, rôles, paramètres SMTP) sont réservées au rôle `MspAdmin` et journalisées.
+- Toute page exige un utilisateur authentifié (`[Authorize]` sur les pages et politique de repli sur les autres points de terminaison). Seules les pages de connexion, d'inscription, d'accès refusé, de verrouillage et d'erreur sont `[AllowAnonymous]` ; un test fait échouer la CI si une autre page l'est.
+- Politiques d'autorisation :
+
+| Politique | Règle |
+|---|---|
+| `RequireMspAdmin` | Rôle `MspAdmin` |
+| `RequireMspOperator` | Rôle `MspAdmin` ou `MspOperator` |
+| `RequireOrganizationAccess` | Ressource : identifiant de l'organisation. Rôles MSP : organisation de leur compte MSP. `ClientUser` : organisation d'un de ses `OrganizationMembership` |
+
+- Le cookie d'authentification porte le `MspAccountId` de l'utilisateur (claim `certsight:msp_account_id`) et ses rôles.
+- L'inscription publique crée un nouveau compte MSP et son administrateur. Elle se désactive avec `Registration:Enabled=false` : la page répond alors 404.
 
 ---
 

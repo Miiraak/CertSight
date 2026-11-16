@@ -207,6 +207,29 @@ namespace CertSight.Infrastructure.Migrations
                         .HasDatabaseName("RoleNameIndex");
 
                     b.ToTable("AspNetRoles", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("51cf96d2-0710-4620-b9fb-87b3d8da940e"),
+                            ConcurrencyStamp = "51cf96d2-0710-4620-b9fb-87b3d8da940e",
+                            Name = "MspAdmin",
+                            NormalizedName = "MSPADMIN"
+                        },
+                        new
+                        {
+                            Id = new Guid("90d20775-061f-4796-978f-8a737dcb0939"),
+                            ConcurrencyStamp = "90d20775-061f-4796-978f-8a737dcb0939",
+                            Name = "MspOperator",
+                            NormalizedName = "MSPOPERATOR"
+                        },
+                        new
+                        {
+                            Id = new Guid("7fd8e184-874f-4d02-a734-e4f142c8c20a"),
+                            ConcurrencyStamp = "7fd8e184-874f-4d02-a734-e4f142c8c20a",
+                            Name = "ClientUser",
+                            NormalizedName = "CLIENTUSER"
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
