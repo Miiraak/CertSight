@@ -93,7 +93,7 @@ Le MVP est atteint lorsque l'ensemble des critères de réussite technique du RE
 Une tâche est terminée lorsque :
 
 1. Le code est fusionné dans `main` via une pull request relue.
-2. La CI est verte (build, format, tests unitaires et d'intégration, CodeQL).
+2. La CI est verte (dépendances vulnérables, format, build, tests unitaires et d'intégration).
 3. Les règles métier ajoutées sont couvertes par des tests.
 4. Les accès aux données respectent l'isolation multi-clients (voir [security.md](security.md)).
 5. La documentation concernée est à jour (`docs/`, README si le périmètre change).
@@ -116,9 +116,9 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S00-01 | Roadmap POC/MVP (ce document) | ✅ |
 | S00-02 | Documentation d'architecture, de développement, de déploiement et de sécurité | ✅ |
 | S00-03 | Guide de contribution, politique de sécurité, modèles d'issues et de pull request | ✅ |
-| S00-04 | Workflows GitHub Actions : CI, CodeQL, release, documentation ; Dependabot | ✅ |
+| S00-04 | Workflows GitHub Actions : CI (avec contrôle des dépendances vulnérables), release, documentation ; Dependabot | ✅ |
 | S00-05 | Créer les milestones `Sprint 01` à `Sprint 06` et les issues du Sprint 01 (#2 à #13) | ✅ |
-| S00-06 | Paramétrer le dépôt : protection de la branche `main` (PR obligatoire, CI requise), signalement privé de vulnérabilités, CodeQL (voir [development.md](development.md#6-intégration-continue)) | ⬜ |
+| S00-06 | Activer les alertes et mises à jour de sécurité Dependabot (voir [development.md](development.md#6-intégration-continue)) | ⬜ |
 
 **Critères d'acceptation :** la documentation est publiée sur `main` ; les workflows s'exécutent sans erreur sur un dépôt sans code.
 

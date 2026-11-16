@@ -97,7 +97,8 @@ Plages bloquées par défaut (`NetworkSecurity:AllowPrivateNetworks = false`) :
 
 ## 6. Chaîne logicielle
 
-- CodeQL analyse le code C# et les workflows à chaque pull request.
+- La CI échoue si un paquet NuGet direct ou transitif présente une vulnérabilité connue.
+- Les alertes et mises à jour de sécurité Dependabot sont activées.
 - Dependabot met à jour les paquets NuGet et les actions GitHub chaque semaine.
 - Les actions GitHub sont épinglées par SHA de commit ; les workflows disposent des permissions minimales.
 - Les artefacts de release sont accompagnés de leurs sommes de contrôle SHA-256.

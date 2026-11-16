@@ -44,7 +44,7 @@ jobs:
           echo "solution=${solution#./}" >> "$GITHUB_OUTPUT"
 
   linux:
-    name: Linux — format, build, tests
+    name: Linux — dépendances, format, build, tests
     needs: detect
     if: needs.detect.outputs.solution != ''
     runs-on: ubuntu-latest
@@ -77,6 +77,18 @@ jobs:
 
       - name: Restaurer
         run: dotnet restore "$SOLUTION"
+
+      # La commande renvoie toujours 0 : le résultat JSON détermine l'échec.
+      - name: Vérifier les dépendances vulnérables
+        run: |
+          dotnet list "$SOLUTION" package --vulnerable --include-transitive --format json > vulnerable.json
+          query='[.projects[].frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[]]'
+          count="$(jq "$query | length" vulnerable.json)"
+          if [ "$count" -gt 0 ]; then
+            jq -r "$query | .[] | \"::error title=Dépendance vulnérable::\(.id) \(.resolvedVersion) (\([.vulnerabilities[].severity] | join(\", \")))\"" vulnerable.json
+            exit 1
+          fi
+          echo "Aucune dépendance vulnérable."
 
       - name: Vérifier le formatage
         run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
