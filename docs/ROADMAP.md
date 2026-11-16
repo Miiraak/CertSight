@@ -117,7 +117,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S00-02 | Documentation d'architecture, de développement, de déploiement et de sécurité | ✅ |
 | S00-03 | Guide de contribution, politique de sécurité, modèles d'issues et de pull request | ✅ |
 | S00-04 | Workflows GitHub Actions : CI, CodeQL, release, documentation ; Dependabot | ✅ |
-| S00-05 | Créer les milestones `Sprint 01` à `Sprint 06` et les issues du Sprint 01 | ⬜ |
+| S00-05 | Créer les milestones `Sprint 01` à `Sprint 06` et les issues du Sprint 01 (#2 à #13) | ✅ |
 | S00-06 | Paramétrer le dépôt : protection de la branche `main` (PR obligatoire, CI requise), signalement privé de vulnérabilités, CodeQL (voir [development.md](development.md#6-intégration-continue)) | ⬜ |
 
 **Critères d'acceptation :** la documentation est publiée sur `main` ; les workflows s'exécutent sans erreur sur un dépôt sans code.
