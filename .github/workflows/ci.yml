@@ -96,9 +96,11 @@ jobs:
       - name: Compiler
         run: dotnet build "$SOLUTION" --configuration Release --no-restore
 
+      # Code de sortie 8 : un projet de tests ne contient encore aucun test.
       - name: Tester (unitaires et intégration)
         run: >-
           dotnet test --solution "$SOLUTION" --configuration Release --no-build
+          --ignore-exit-code 8
           --results-directory TestResults
           --report-xunit-trx
 
