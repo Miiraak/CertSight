@@ -1,0 +1,177 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using CertSight.Core.Monitoring;
+using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Identity;
+using CertSight.Infrastructure.Tests;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CertSight.Web.Tests.Organizations;
+
+[Trait("Category", "Integration")]
+public sealed partial class OrganizationPagesTests
+{
+    private const string Password = "Correct-Horse-42";
+
+    [Fact]
+    public async Task AdminCanCreateListRenameAndDeleteOrganizations()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var client = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(client, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+
+        using var created = await CreateAsync(client, "  Client Alpha  ", cancellationToken);
+        var id = Assert.Single(await ListIdsAsync(client, cancellationToken));
+        var afterCreate = await GetPageAsync(client, "/organizations", cancellationToken);
+        using var renamed = await RenameAsync(client, id, "Client Beta", cancellationToken);
+        var afterRename = await GetPageAsync(client, "/organizations", cancellationToken);
+        using var deleted = await DeleteAsync(client, id, cancellationToken);
+        var afterDelete = await GetPageAsync(client, "/organizations", cancellationToken);
+
+        Assert.Equal("/organizations", FormClient.RedirectPath(created));
+        Assert.Contains("<td>Client Alpha</td>", afterCreate, StringComparison.Ordinal);
+        Assert.Equal("/organizations", FormClient.RedirectPath(renamed));
+        Assert.Contains("<td>Client Beta</td>", afterRename, StringComparison.Ordinal);
+        Assert.DoesNotContain("Client Alpha", afterRename, StringComparison.Ordinal);
+        Assert.Equal("/organizations", FormClient.RedirectPath(deleted));
+        Assert.Contains("Aucune organisation", afterDelete, StringComparison.Ordinal);
+        await using var context = database.CreateContext();
+        Assert.Empty(await context.Organizations.IgnoreQueryFilters().ToListAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task CreateRejectsBlankName()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var client = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(client, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+
+        using var response = await CreateAsync(client, "   ", cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("nom de l'organisation est obligatoire", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        Assert.Empty(await ListIdsAsync(client, cancellationToken));
+    }
+
+    [Fact]
+    public async Task OrganizationsOfAnotherMspAccountAreNotFound()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var adminOfA = factory.CreateHttpsClient();
+        using var adminOfB = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(adminOfA, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+        (await FormClient.RegisterAsync(adminOfB, "Fabrikam", "admin@fabrikam.ch", Password, cancellationToken)).Dispose();
+        (await CreateAsync(adminOfA, "Client A1", cancellationToken)).Dispose();
+        var id = Assert.Single(await ListIdsAsync(adminOfA, cancellationToken));
+
+        var listOfB = await GetPageAsync(adminOfB, "/organizations", cancellationToken);
+        using var editPage = await adminOfB.GetAsync($"/organizations/{id}/edit", cancellationToken);
+        using var deletePage = await adminOfB.GetAsync($"/organizations/{id}/delete", cancellationToken);
+        using var rename = await RenameAsync(adminOfB, id, "Hijacked", cancellationToken, tokenPath: "/organizations/new");
+        using var delete = await DeleteAsync(adminOfB, id, cancellationToken, tokenPath: "/organizations/new");
+
+        Assert.DoesNotContain("Client A1", listOfB, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, editPage.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deletePage.StatusCode);
+        // Refused before any change: the page renders no form to submit to.
+        Assert.InRange((int)rename.StatusCode, 400, 499);
+        Assert.InRange((int)delete.StatusCode, 400, 499);
+        await using var context = database.CreateContext();
+        Assert.Equal("Client A1", (await context.Organizations.IgnoreQueryFilters().SingleAsync(cancellationToken)).Name);
+    }
+
+    [Fact]
+    public async Task DeleteIsRefusedWhileOrganizationHasDomains()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var client = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(client, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+        (await CreateAsync(client, "Client A1", cancellationToken)).Dispose();
+        var id = Assert.Single(await ListIdsAsync(client, cancellationToken));
+        await using (var context = database.CreateContext())
+        {
+            var mspAccountId = (await context.MspAccounts.SingleAsync(cancellationToken)).Id;
+            context.Add(new MonitoredDomain(mspAccountId, id, "www.client.ch", MonitoredDomain.DefaultPort, "client.ch"));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        using var response = await DeleteAsync(client, id, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("encore des domaines surveillés", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        Assert.Equal([id], await ListIdsAsync(client, cancellationToken));
+    }
+
+    [Theory]
+    [InlineData(Roles.MspOperator)]
+    [InlineData(Roles.ClientUser)]
+    public async Task OnlyMspAdminsCanManageOrganizations(string role)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var admin = factory.CreateHttpsClient();
+        using var user = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(admin, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+        (await CreateAsync(admin, "Client A1", cancellationToken)).Dispose();
+        var id = Assert.Single(await ListIdsAsync(admin, cancellationToken));
+        var adminHome = await GetPageAsync(admin, "/", cancellationToken);
+        await CreateUserAsync(factory, database, "user@contoso.ch", role, cancellationToken);
+        (await FormClient.LoginAsync(user, "user@contoso.ch", Password, cancellationToken)).Dispose();
+
+        var userHome = await GetPageAsync(user, "/", cancellationToken);
+        string[] paths = ["/organizations", "/organizations/new", $"/organizations/{id}/edit", $"/organizations/{id}/delete"];
+        var redirects = new List<string?>();
+        foreach (var path in paths)
+        {
+            using var response = await user.GetAsync(path, cancellationToken);
+            redirects.Add(FormClient.RedirectPath(response));
+        }
+
+        Assert.Contains("href=\"organizations\"", adminHome, StringComparison.Ordinal);
+        Assert.DoesNotContain("href=\"organizations\"", userHome, StringComparison.Ordinal);
+        Assert.All(redirects, redirect => Assert.Equal("/Account/AccessDenied", redirect));
+    }
+
+    private static Task<HttpResponseMessage> CreateAsync(HttpClient client, string name, CancellationToken cancellationToken) =>
+        FormClient.SubmitAsync(client, "/organizations/new", "create-organization", [new("Input.Name", name)], cancellationToken);
+
+    private static Task<HttpResponseMessage> RenameAsync(
+        HttpClient client, Guid id, string name, CancellationToken cancellationToken, string? tokenPath = null) =>
+        FormClient.SubmitAsync(client, $"/organizations/{id}/edit", "edit-organization", [new("Input.Name", name)], cancellationToken, tokenPath);
+
+    private static Task<HttpResponseMessage> DeleteAsync(
+        HttpClient client, Guid id, CancellationToken cancellationToken, string? tokenPath = null) =>
+        FormClient.SubmitAsync(client, $"/organizations/{id}/delete", "delete-organization", [], cancellationToken, tokenPath);
+
+    private static async Task<string> GetPageAsync(HttpClient client, string path, CancellationToken cancellationToken) =>
+        WebUtility.HtmlDecode(await client.GetStringAsync(path, cancellationToken));
+
+    private static async Task<List<Guid>> ListIdsAsync(HttpClient client, CancellationToken cancellationToken) =>
+        [.. EditLinkRegex().Matches(await GetPageAsync(client, "/organizations", cancellationToken)).Select(m => Guid.Parse(m.Groups[1].Value))];
+
+    private static async Task CreateUserAsync(
+        CertSightWebApplicationFactory factory, TestDatabase database, string email, string role, CancellationToken cancellationToken)
+    {
+        await using var context = database.CreateContext();
+        var mspAccountId = (await context.MspAccounts.SingleAsync(cancellationToken)).Id;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = new AppUser(mspAccountId, email) { Email = email };
+        Assert.True((await userManager.CreateAsync(user, Password)).Succeeded);
+        Assert.True((await userManager.AddToRoleAsync(user, role)).Succeeded);
+    }
+
+    [GeneratedRegex("""href="organizations/([0-9a-f-]{36})/edit"[^>]*>""")]
+    private static partial Regex EditLinkRegex();
+}

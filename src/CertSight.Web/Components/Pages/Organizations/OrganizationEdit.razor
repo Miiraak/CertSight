@@ -1,0 +1,66 @@
+@page "/organizations/{Id:guid}/edit"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
+
+<PageTitle>Modifier l'organisation</PageTitle>
+
+@if (found)
+{
+    <h1>Modifier l'organisation</h1>
+
+    <div class="row">
+        <div class="col-lg-6">
+            <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-organization">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                <div class="form-floating mb-3">
+                    <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="off" aria-required="true" placeholder="Nom de l'organisation" />
+                    <label for="Input.Name">Nom de l'organisation</label>
+                    <ValidationMessage For="() => Input.Name" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-primary">Enregistrer</button>
+                <a class="btn btn-link" href="organizations">Annuler</a>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool found;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private OrganizationInput Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Organizations of other MSP accounts are hidden by the tenant query filters.
+        var organization = await Organizations.FindAsync(Id, HttpContext.RequestAborted);
+        if (organization is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        Input ??= new() { Name = organization.Name };
+        found = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!await Organizations.RenameAsync(Id, Input.Name, HttpContext.RequestAborted))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo("organizations");
+    }
+}

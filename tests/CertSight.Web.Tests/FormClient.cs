@@ -5,10 +5,12 @@ namespace CertSight.Web.Tests;
 /// <summary>Submits the static server-rendered forms of a page like a browser would.</summary>
 internal static partial class FormClient
 {
+    /// <param name="tokenPath">Page to read the antiforgery token from, when <paramref name="path"/> does not render one.</param>
     public static async Task<HttpResponseMessage> SubmitAsync(
-        HttpClient client, string path, string formName, IEnumerable<KeyValuePair<string, string>> fields, CancellationToken cancellationToken)
+        HttpClient client, string path, string formName, IEnumerable<KeyValuePair<string, string>> fields, CancellationToken cancellationToken,
+        string? tokenPath = null)
     {
-        var token = await GetAntiforgeryTokenAsync(client, path, cancellationToken);
+        var token = await GetAntiforgeryTokenAsync(client, tokenPath ?? path, cancellationToken);
         using var content = new FormUrlEncodedContent(
         [
             .. fields,
