@@ -36,5 +36,8 @@ internal sealed class FrenchIdentityErrorDescriber : IdentityErrorDescriber
     public override IdentityError PasswordRequiresUpper() =>
         Error(nameof(PasswordRequiresUpper), "Le mot de passe doit contenir au moins une majuscule.");
 
+    public override IdentityError PasswordMismatch() =>
+        Error(nameof(PasswordMismatch), "Le mot de passe actuel est incorrect.");
+
     private static IdentityError Error(string code, string description) => new() { Code = code, Description = description };
 }

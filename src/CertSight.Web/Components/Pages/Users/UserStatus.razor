@@ -1,0 +1,19 @@
+@using CertSight.Infrastructure.Identity
+
+@if (User.IsDisabled)
+{
+    <span class="badge text-bg-secondary">Désactivé</span>
+}
+else
+{
+    <span class="badge text-bg-success">Actif</span>
+}
+@if (User.MustChangePassword)
+{
+    <span class="badge text-bg-warning ms-1">Mot de passe initial</span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ManagedUser User { get; set; } = default!;
+}

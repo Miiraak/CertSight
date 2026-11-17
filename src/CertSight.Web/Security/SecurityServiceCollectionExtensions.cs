@@ -11,6 +11,12 @@ namespace CertSight.Web.Security;
 
 internal static class SecurityServiceCollectionExtensions
 {
+    /// <summary>
+    /// How often sessions are checked against the user's security stamp and status: a disabled user,
+    /// or one whose password changed elsewhere, is signed out within this delay.
+    /// </summary>
+    public static readonly TimeSpan SessionValidationInterval = TimeSpan.FromMinutes(1);
+
     /// <summary>Identity sign-in, cookies, authorization policies (docs/security.md §5) and tenant of circuits.</summary>
     public static IServiceCollection AddCertSightSecurity(this IServiceCollection services)
     {
@@ -22,8 +28,9 @@ internal static class SecurityServiceCollectionExtensions
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
         services.AddCertSightIdentity()
-            .AddSignInManager()
+            .AddSignInManager<CertSightSignInManager>()
             .AddErrorDescriber<FrenchIdentityErrorDescriber>();
+        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = SessionValidationInterval);
 
         services.ConfigureApplicationCookie(options =>
         {
