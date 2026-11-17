@@ -1,10 +1,16 @@
 using CertSight.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CertSight.Web.Tests;
 
-/// <summary>Runs the Web host in memory against the given database; no user secrets or development settings.</summary>
+/// <summary>
+/// Runs the Web host in memory against the given database; no user secrets, development settings
+/// or key ring of the developer's machine (in-memory Data Protection keys).
+/// </summary>
 internal sealed class CertSightWebApplicationFactory(string connectionString, bool registrationEnabled = true)
     : WebApplicationFactory<Program>
 {
@@ -21,6 +27,6 @@ internal sealed class CertSightWebApplicationFactory(string connectionString, bo
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
         builder.UseSetting("Registration:Enabled", registrationEnabled ? "true" : "false");
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
-        builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore.DataProtection", "Error");
+        builder.ConfigureTestServices(services => services.AddDataProtection().UseEphemeralDataProtectionProvider());
     }
 }
