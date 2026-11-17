@@ -68,6 +68,12 @@ dotnet run --project src/CertSight.Web
 dotnet run --project src/CertSight.Worker
 ```
 
+Le Web écoute sur `https://localhost:7117`. HTTPS est obligatoire, même en développement (cookies `Secure`) : approuver une fois le certificat de développement avec `dotnet dev-certs https --trust`.
+
+### 2.6. Créer le premier compte
+
+Ouvrir `https://localhost:7117/Account/Register` et créer le compte MSP et son administrateur (mot de passe de 12 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial). L'application connecte ensuite directement cet administrateur.
+
 ---
 
 ## 3. Tests
@@ -90,6 +96,7 @@ Règles :
 
 - Les tests utilisent xUnit v3 sur **Microsoft.Testing.Platform**, activé par la section `"test": { "runner": "Microsoft.Testing.Platform" }` de `global.json` (configuration par défaut des modèles `dotnet new xunit3`).
 - Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent une base dédiée et unique par exécution, supprimée à la fin.
+- Les tests du Web démarrent l'application en mémoire (`WebApplicationFactory`, environnement `Testing`, client HTTPS) et soumettent les formulaires avec leur jeton antiforgery.
 - Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
 - L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
 - Le code de sortie 8 signifie qu'aucun test n'a été exécuté dans un projet (projet encore vide ou ne contenant que des tests d'intégration) : `--ignore-exit-code 8` le tolère.

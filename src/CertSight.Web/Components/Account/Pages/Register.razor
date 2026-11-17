@@ -1,0 +1,110 @@
+@page "/Account/Register"
+@attribute [AllowAnonymous]
+@using CertSight.Core.Tenancy
+@inject MspRegistrationService Registration
+@inject SignInManager<AppUser> SignInManager
+@inject IdentityRedirectManager RedirectManager
+@inject IOptions<RegistrationOptions> RegistrationOptions
+@inject NavigationManager NavigationManager
+
+<PageTitle>Créer un compte MSP</PageTitle>
+
+@if (RegistrationOptions.Value.Enabled)
+{
+    <h1>Créer un compte MSP</h1>
+    <p>Créez le compte de votre MSP et son premier administrateur.</p>
+
+    <div class="row">
+        <div class="col-lg-6">
+            @if (errors.Count > 0)
+            {
+                <div class="alert alert-danger" role="alert">
+                    @foreach (var error in errors)
+                    {
+                        <div>@error</div>
+                    }
+                </div>
+            }
+            <EditForm Model="Input" method="post" OnValidSubmit="RegisterAsync" FormName="register">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                <div class="form-floating mb-3">
+                    <InputText @bind-Value="Input.MspName" id="Input.MspName" class="form-control" autocomplete="organization" aria-required="true" placeholder="Nom du MSP" />
+                    <label for="Input.MspName">Nom du MSP</label>
+                    <ValidationMessage For="() => Input.MspName" class="text-danger" />
+                </div>
+                <div class="form-floating mb-3">
+                    <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="nom@exemple.ch" />
+                    <label for="Input.Email">Adresse e-mail</label>
+                    <ValidationMessage For="() => Input.Email" class="text-danger" />
+                </div>
+                <div class="form-floating mb-3">
+                    <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="mot de passe" />
+                    <label for="Input.Password">Mot de passe (12 caractères minimum)</label>
+                    <ValidationMessage For="() => Input.Password" class="text-danger" />
+                </div>
+                <div class="form-floating mb-3">
+                    <InputText type="password" @bind-Value="Input.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="mot de passe" />
+                    <label for="Input.ConfirmPassword">Confirmer le mot de passe</label>
+                    <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger" />
+                </div>
+                <button type="submit" class="w-100 btn btn-lg btn-primary">Créer le compte</button>
+            </EditForm>
+            <p class="mt-3"><a href="Account/Login">Déjà un compte ? Se connecter</a></p>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<string> errors = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+        if (!RegistrationOptions.Value.Enabled)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task RegisterAsync()
+    {
+        if (!RegistrationOptions.Value.Enabled)
+        {
+            return;
+        }
+
+        var result = await Registration.RegisterAsync(Input.MspName, Input.Email, Input.Password, HttpContext.RequestAborted);
+        if (!result.Succeeded)
+        {
+            errors = [.. result.Errors.Select(e => e.Description).Distinct()];
+            return;
+        }
+
+        await SignInManager.SignInAsync(result.User!, isPersistent: false);
+        RedirectManager.RedirectTo("");
+    }
+
+    private sealed class InputModel
+    {
+        [Required(ErrorMessage = "Le nom du MSP est obligatoire.")]
+        [StringLength(MspAccount.NameMaxLength, ErrorMessage = "Le nom du MSP ne doit pas dépasser {1} caractères.")]
+        public string MspName { get; set; } = "";
+
+        [Required(ErrorMessage = "L'adresse e-mail est obligatoire.")]
+        [EmailAddress(ErrorMessage = "L'adresse e-mail n'est pas valide.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Le mot de passe est obligatoire.")]
+        public string Password { get; set; } = "";
+
+        [Compare(nameof(Password), ErrorMessage = "Les mots de passe ne correspondent pas.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

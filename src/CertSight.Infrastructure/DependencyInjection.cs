@@ -1,7 +1,10 @@
+using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure;
@@ -26,6 +29,29 @@ public static class DependencyInjection
         services.AddDbContext<CertSightDbContext>(options => options.UseNpgsql(connectionString));
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers ASP.NET Core Identity stores, roles and the password and lockout rules of docs/security.md §5.
+    /// The host adds its sign-in and cookie configuration to the returned builder.
+    /// </summary>
+    public static IdentityBuilder AddCertSightIdentity(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<MspRegistrationService>();
+
+        return services
+            .AddIdentityCore<AppUser>(options =>
+            {
+                options.User.RequireUniqueEmail = true;
+                options.Password.RequiredLength = 12;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<CertSightDbContext>()
+            .AddClaimsPrincipalFactory<AppUserClaimsPrincipalFactory>();
     }
 
     private sealed class DatabaseOptions
