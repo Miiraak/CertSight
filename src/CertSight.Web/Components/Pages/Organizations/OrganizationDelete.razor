@@ -1,0 +1,65 @@
+@page "/organizations/{Id:guid}/delete"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
+
+<PageTitle>Supprimer l'organisation</PageTitle>
+
+@if (organization is not null)
+{
+    <h1>Supprimer l'organisation</h1>
+
+    @if (hasDomains)
+    {
+        <div class="alert alert-danger" role="alert">
+            Cette organisation a encore des domaines surveillés. Supprimez d'abord ses domaines.
+        </div>
+    }
+
+    <p>Voulez-vous vraiment supprimer l'organisation <strong>@organization.Name</strong> ? Les accès de ses utilisateurs clients à cette organisation seront retirés.</p>
+
+    <form method="post" @formname="delete-organization" @onsubmit="DeleteAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-danger">Supprimer</button>
+        <a class="btn btn-link" href="organizations">Annuler</a>
+    </form>
+}
+
+@code {
+    private Organization? organization;
+    private bool hasDomains;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Organizations of other MSP accounts are hidden by the tenant query filters.
+        organization = await Organizations.FindAsync(Id, HttpContext.RequestAborted);
+        if (organization is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        switch (await Organizations.DeleteAsync(Id, HttpContext.RequestAborted))
+        {
+            case OrganizationDeletionResult.Deleted:
+                NavigationManager.NavigateTo("organizations");
+                break;
+            case OrganizationDeletionResult.HasDomains:
+                hasDomains = true;
+                break;
+            default:
+                NavigationManager.NotFound();
+                break;
+        }
+    }
+}

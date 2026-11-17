@@ -1,0 +1,50 @@
+@page "/organizations"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+
+<PageTitle>Organisations</PageTitle>
+
+<h1>Organisations</h1>
+<p>Les organisations sont les clients de votre MSP.</p>
+
+<p><a class="btn btn-primary" href="organizations/new">Nouvelle organisation</a></p>
+
+@if (organizations.Count == 0)
+{
+    <p>Aucune organisation pour le moment.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th scope="col">Nom</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var organization in organizations)
+            {
+                <tr>
+                    <td>@organization.Name</td>
+                    <td class="text-end">
+                        <a class="btn btn-sm btn-outline-secondary" href="organizations/@organization.Id/edit">Modifier</a>
+                        <a class="btn btn-sm btn-outline-danger" href="organizations/@organization.Id/delete">Supprimer</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Organization> organizations = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() =>
+        organizations = await Organizations.ListAsync(HttpContext.RequestAborted);
+}

@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<TenantContext>();
         services.AddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
         services.AddDbContext<CertSightDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddScoped<OrganizationService>();
 
         return services;
     }

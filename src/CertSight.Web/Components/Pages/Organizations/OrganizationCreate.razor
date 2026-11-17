@@ -1,0 +1,41 @@
+@page "/organizations/new"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
+
+<PageTitle>Nouvelle organisation</PageTitle>
+
+<h1>Nouvelle organisation</h1>
+
+<div class="row">
+    <div class="col-lg-6">
+        <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-organization">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="off" aria-required="true" placeholder="Nom de l'organisation" />
+                <label for="Input.Name">Nom de l'organisation</label>
+                <ValidationMessage For="() => Input.Name" class="text-danger" />
+            </div>
+            <button type="submit" class="btn btn-primary">Créer</button>
+            <a class="btn btn-link" href="organizations">Annuler</a>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private OrganizationInput Input { get; set; } = default!;
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task CreateAsync()
+    {
+        await Organizations.CreateAsync(Input.Name, HttpContext.RequestAborted);
+        NavigationManager.NavigateTo("organizations");
+    }
+}
