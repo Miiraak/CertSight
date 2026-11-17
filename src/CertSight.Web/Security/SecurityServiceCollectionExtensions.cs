@@ -3,13 +3,15 @@ using CertSight.Infrastructure;
 using CertSight.Web.Components.Account;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CertSight.Web.Security;
 
 internal static class SecurityServiceCollectionExtensions
 {
-    /// <summary>Identity sign-in, cookies and authorization policies (docs/security.md §5).</summary>
+    /// <summary>Identity sign-in, cookies, authorization policies (docs/security.md §5) and tenant of circuits.</summary>
     public static IServiceCollection AddCertSightSecurity(this IServiceCollection services)
     {
         services.AddOptions<RegistrationOptions>().BindConfiguration(RegistrationOptions.SectionName);
@@ -41,6 +43,7 @@ internal static class SecurityServiceCollectionExtensions
                 .RequireAuthenticatedUser()
                 .AddRequirements(new OrganizationAccessRequirement()));
         services.AddSingleton<IAuthorizationHandler, OrganizationAccessHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, TenantCircuitHandler>());
 
         return services;
     }

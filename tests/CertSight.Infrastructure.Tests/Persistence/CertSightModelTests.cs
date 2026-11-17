@@ -1,4 +1,5 @@
 using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -51,6 +52,21 @@ public sealed class CertSightModelTests
         Assert.Empty(violations);
     }
 
+    [Fact]
+    public void TenantOwnedEntitiesHaveQueryFilter()
+    {
+        using var context = CreateContext();
+
+        // AppUser: looked up across MSP accounts by Identity (sign-in, unique e-mail), see CertSightDbContext.
+        var violations = context.Model.GetEntityTypes()
+            .Where(entityType => typeof(ITenantOwned).IsAssignableFrom(entityType.ClrType) && entityType.ClrType != typeof(AppUser))
+            .Where(entityType => entityType.GetDeclaredQueryFilters().Count == 0)
+            .Select(entityType => entityType.ClrType.Name)
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
     private static CertSightDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<CertSightDbContext>().UseNpgsql().Options);
+        new(new DbContextOptionsBuilder<CertSightDbContext>().UseNpgsql().Options, TestTenant.None());
 }

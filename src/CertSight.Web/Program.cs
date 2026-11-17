@@ -24,6 +24,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAntiforgery();
+app.UseTenantContext();
 
 // Pages declare [Authorize] or [AllowAnonymous]; other endpoints fall back to requiring an authenticated user.
 app.MapStaticAssets().AllowAnonymous();

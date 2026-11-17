@@ -26,7 +26,7 @@ public sealed class TenantEntitiesTests
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        await using (var context = database.CreateContext())
+        await using (var context = database.CreateContext(TestTenant.For(account.Id, user.Id, Roles.MspAdmin)))
         {
             var saved = await context.MonitoredDomains.SingleAsync(cancellationToken);
             Assert.Equal((account.Id, organization.Id, "www.client.ch", 443, "client.ch", true),
