@@ -11,7 +11,8 @@ namespace CertSight.Web.Tests;
 /// Runs the Web host in memory against the given database; no user secrets, development settings
 /// or key ring of the developer's machine (in-memory Data Protection keys).
 /// </summary>
-internal sealed class CertSightWebApplicationFactory(string connectionString, bool registrationEnabled = true)
+internal sealed class CertSightWebApplicationFactory(
+    string connectionString, bool registrationEnabled = true, Action<IServiceCollection>? configureTestServices = null)
     : WebApplicationFactory<Program>
 {
     // Never opened by tests that do not touch the database.
@@ -27,6 +28,10 @@ internal sealed class CertSightWebApplicationFactory(string connectionString, bo
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
         builder.UseSetting("Registration:Enabled", registrationEnabled ? "true" : "false");
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
-        builder.ConfigureTestServices(services => services.AddDataProtection().UseEphemeralDataProtectionProvider());
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+            configureTestServices?.Invoke(services);
+        });
     }
 }

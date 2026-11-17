@@ -1,5 +1,7 @@
+using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Persistence;
+using CertSight.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +28,9 @@ public static class DependencyInjection
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is missing.")
             .ValidateOnStart();
 
+        // No user is set outside the Web host: the tenant stays empty and tenant-owned queries return nothing.
+        services.AddScoped<TenantContext>();
+        services.AddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
         services.AddDbContext<CertSightDbContext>(options => options.UseNpgsql(connectionString));
 
         return services;

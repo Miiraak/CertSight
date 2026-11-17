@@ -22,11 +22,11 @@ Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
 
 Règles obligatoires :
 
-1. Toute entité appartenant à un client porte un `MspAccountId` et est couverte par un filtre de requête global EF Core.
+1. Toute entité appartenant à un client porte un `MspAccountId` et est couverte par un filtre de requête global EF Core (test sur le modèle). Seule exception : `AppUser`, que les services filtrent explicitement (voir [architecture.md §5](architecture.md#5-multi-clients)). Sans locataire, les filtres ne renvoient rien.
 2. Un utilisateur `ClientUser` n'accède qu'aux organisations de ses `OrganizationMembership`.
 3. L'autorisation est vérifiée côté serveur dans chaque page et service, jamais uniquement par masquage dans l'interface.
 4. Les identifiants reçus du navigateur (ex. `organizationId`) sont toujours revérifiés contre le contexte locataire.
-5. `IgnoreQueryFilters()` est interdit en dehors du code de planification du Worker. Toute nouvelle utilisation doit être justifiée en revue.
+5. `IgnoreQueryFilters()` est interdit en dehors du code de planification du Worker : un test d'architecture le vérifie pour Core, Infrastructure et Web. Toute nouvelle utilisation doit être justifiée en revue.
 6. Chaque fonctionnalité exposant des données ajoute un test d'isolation : un utilisateur d'un autre MSP, et un utilisateur client non rattaché, obtiennent un refus ou un résultat vide.
 
 ---

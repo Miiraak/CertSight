@@ -96,6 +96,7 @@ Règles :
 
 - Les tests utilisent xUnit v3 sur **Microsoft.Testing.Platform**, activé par la section `"test": { "runner": "Microsoft.Testing.Platform" }` de `global.json` (configuration par défaut des modèles `dotnet new xunit3`).
 - Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent une base dédiée et unique par exécution, supprimée à la fin.
+- `TestDatabase.CreateContext()` crée un contexte sans locataire : les filtres globaux masquent alors les entités `ITenantOwned`. Pour les relire, passer un locataire avec `TestDatabase.CreateContext(TestTenant.For(mspAccountId, userId, role))`.
 - Les tests du Web démarrent l'application en mémoire (`WebApplicationFactory`, environnement `Testing`, client HTTPS) et soumettent les formulaires avec leur jeton antiforgery. Ils utilisent des clés Data Protection éphémères en mémoire et ne lisent jamais le trousseau du poste (`%LOCALAPPDATA%\ASP.NET\DataProtection-Keys` sous Windows).
 - Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
 - L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).

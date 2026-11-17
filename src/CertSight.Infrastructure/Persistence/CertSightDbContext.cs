@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CertSight.Infrastructure.Persistence;
 
-public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> options)
+public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> options, ITenantContext tenant)
     : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
 {
     public DbSet<MspAccount> MspAccounts => Set<MspAccount>();
@@ -18,9 +18,39 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<MonitoredDomain> MonitoredDomains => Set<MonitoredDomain>();
 
+    // Read at query execution: the model is shared, the tenant is per context instance.
+    private Guid? TenantMspAccountId => tenant.MspAccountId;
+
+    private Guid? TenantUserId => tenant.UserId;
+
+    private bool TenantIsRestrictedToMemberships => tenant.IsRestrictedToMemberships;
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(typeof(CertSightDbContext).Assembly);
+        ApplyTenantQueryFilters(builder);
+    }
+
+    /// <summary>
+    /// Tenant isolation (docs/architecture.md §5). Without a tenant, MspAccountId is null and every filter is false.
+    /// <see cref="AppUser"/> is not filtered: Identity looks users up across MSP accounts to sign in
+    /// and to enforce unique e-mail addresses, before any tenant exists.
+    /// </summary>
+    private void ApplyTenantQueryFilters(ModelBuilder builder)
+    {
+        builder.Entity<Organization>().HasQueryFilter(o =>
+            o.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || OrganizationMemberships.Any(m => m.OrganizationId == o.Id && m.AppUserId == TenantUserId)));
+
+        builder.Entity<OrganizationMembership>().HasQueryFilter(m =>
+            m.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships || m.AppUserId == TenantUserId));
+
+        builder.Entity<MonitoredDomain>().HasQueryFilter(d =>
+            d.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || OrganizationMemberships.Any(m => m.OrganizationId == d.OrganizationId && m.AppUserId == TenantUserId)));
     }
 }

@@ -1,5 +1,9 @@
+using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Persistence;
+using CertSight.Infrastructure.Tenancy;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace CertSight.Infrastructure.Tests;
@@ -37,8 +41,10 @@ internal sealed class TestDatabase : IAsyncDisposable
         return database;
     }
 
-    public CertSightDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<CertSightDbContext>().UseNpgsql(ConnectionString).Options);
+    /// <summary>Context of the given tenant; without one, tenant-owned queries return nothing.</summary>
+    public CertSightDbContext CreateContext(ITenantContext? tenant = null) =>
+        new(new DbContextOptionsBuilder<CertSightDbContext>().UseNpgsql(ConnectionString).Options,
+            tenant ?? new TenantContext(Options.Create(new IdentityOptions())));
 
     public async ValueTask DisposeAsync()
     {

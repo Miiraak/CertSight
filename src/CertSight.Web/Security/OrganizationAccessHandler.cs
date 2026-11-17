@@ -1,52 +1,29 @@
-using System.Security.Claims;
 using CertSight.Core.Tenancy;
-using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Persistence;
+using CertSight.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace CertSight.Web.Security;
 
 /// <summary>
-/// MSP roles access the organizations of their MSP account; <see cref="Roles.ClientUser"/> only those of its memberships.
+/// Grants access to an organization visible through the tenant query filters: those of the user's MSP account
+/// for MSP roles, only those of its memberships for <see cref="Roles.ClientUser"/>.
 /// </summary>
-internal sealed class OrganizationAccessHandler(IServiceScopeFactory scopeFactory, IOptions<IdentityOptions> identityOptions)
+internal sealed class OrganizationAccessHandler(IServiceScopeFactory scopeFactory)
     : AuthorizationHandler<OrganizationAccessRequirement, Guid>
 {
     protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context, OrganizationAccessRequirement requirement, Guid resource)
     {
-        var user = context.User;
-        if (!TryGetGuid(user, CertSightClaimTypes.MspAccountId, out var mspAccountId)
-            || !TryGetGuid(user, identityOptions.Value.ClaimsIdentity.UserIdClaimType, out var userId))
-        {
-            return;
-        }
-
         // Own scope: an interactive circuit's DbContext may be in use by the calling component.
         await using var scope = scopeFactory.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetUser(context.User);
         var dbContext = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
 
-        var allowed = false;
-        if (user.IsInRole(Roles.MspAdmin) || user.IsInRole(Roles.MspOperator))
-        {
-            allowed = await dbContext.Organizations
-                .AnyAsync(o => o.Id == resource && o.MspAccountId == mspAccountId);
-        }
-        else if (user.IsInRole(Roles.ClientUser))
-        {
-            allowed = await dbContext.OrganizationMemberships
-                .AnyAsync(m => m.OrganizationId == resource && m.AppUserId == userId && m.MspAccountId == mspAccountId);
-        }
-
-        if (allowed)
+        if (await dbContext.Organizations.AnyAsync(o => o.Id == resource))
         {
             context.Succeed(requirement);
         }
     }
-
-    private static bool TryGetGuid(ClaimsPrincipal user, string claimType, out Guid value) =>
-        Guid.TryParse(user.FindFirstValue(claimType), out value);
 }
