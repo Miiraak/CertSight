@@ -112,7 +112,7 @@ erDiagram
 |---|---|
 | `MspAccount` | `Id`, `Name`, `CreatedAt`, paramètres SMTP (mot de passe chiffré) |
 | `Organization` | `Id`, `MspAccountId`, `Name`, destinataires des notifications |
-| `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser`. Défini dans `Infrastructure` (dépend d'Identity) |
+| `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId`, `DisabledAt`, `MustChangePassword` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser`. Défini dans `Infrastructure` (dépend d'Identity) |
 | `OrganizationMembership` | `MspAccountId`, `AppUserId`, `OrganizationId` (accès des utilisateurs clients) |
 | `MonitoredDomain` | `Id`, `MspAccountId`, `OrganizationId`, `Hostname`, `Port`, `RegistrableDomain`, `IsEnabled` |
 | `DomainMonitor` | `Id`, `MonitoredDomainId`, `Type` (`Ssl`, `Dns`, `Rdap`), `Interval`, `NextRunAt`, `LockedUntil`, `ConsecutiveFailures` |
@@ -135,6 +135,8 @@ Chaque entité appartenant à un client porte directement un `MspAccountId` et i
 La base de données garantit la cohérence entre comptes : les clés étrangères vers `Organization` et `AppUser` sont composites (`MspAccountId`, `Id`). Un domaine ou un rattachement ne peut donc pas référencer une organisation ou un utilisateur d'un autre MSP.
 
 Les organisations sont gérées par l'administrateur MSP (`OrganizationService`, pages `/organizations`). Une organisation ne peut pas être supprimée tant qu'elle a des domaines ; ses rattachements sont supprimés avec elle.
+
+Les utilisateurs sont aussi gérés par l'administrateur MSP (`UserManagementService`, pages `/users`). Il crée des opérateurs MSP ou des utilisateurs clients, choisit les organisations des utilisateurs clients et peut désactiver un compte. Seuls les utilisateurs clients ont des rattachements.
 
 1. **Contexte locataire.** `ITenantContext` (scoped) expose le `MspAccountId` et l'identifiant de l'utilisateur courant, à partir de ses claims. Il indique aussi si l'accès est restreint aux organisations de ses `OrganizationMembership` : c'est le cas de tout utilisateur sans rôle `MspAdmin` ni `MspOperator`. Le Web le renseigne pour chaque requête HTTP (middleware placé après l'authentification) et pour chaque circuit interactif (`TenantCircuitHandler`, mis à jour à chaque changement d'état d'authentification). Sans utilisateur, ou si les claims sont absents ou invalides, il n'y a pas de locataire.
 2. **Filtres de requête globaux.** `CertSightDbContext` applique un filtre `MspAccountId == tenant.MspAccountId` sur toutes les entités `ITenantOwned`. Pour un accès restreint, une sous-requête sur `OrganizationMembership` limite en plus les organisations et leurs domaines à ceux des rattachements de l'utilisateur. Le retrait d'un rattachement prend donc effet dès la requête suivante. Les organisations accessibles d'un utilisateur sont exactement celles que renvoie `Organizations`. Sans locataire, les filtres ne renvoient rien. Deux exceptions :

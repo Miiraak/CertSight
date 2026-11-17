@@ -1,0 +1,31 @@
+@using CertSight.Core.Tenancy
+
+@if (Organizations.Count == 0)
+{
+    <p class="text-muted">Aucune organisation. <a href="organizations/new">Créer une organisation</a></p>
+}
+else
+{
+    @for (var i = 0; i < Organizations.Count; i++)
+    {
+        var organization = Organizations[i];
+        var id = $"{Prefix}[{i}].Selected";
+        <div class="form-check">
+            <input type="hidden" name="@($"{Prefix}[{i}].Id")" value="@organization.Id" />
+            <input type="checkbox" class="form-check-input" id="@id" name="@id" value="true" checked="@SelectedIds.Contains(organization.Id)" />
+            <label class="form-check-label" for="@id">@organization.Name</label>
+        </div>
+    }
+}
+
+@code {
+    /// <summary>Form field prefix of the bound <see cref="OrganizationChoice"/> list, e.g. <c>Input.Organizations</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Prefix { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Organization> Organizations { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyCollection<Guid> SelectedIds { get; set; } = [];
+}

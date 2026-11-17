@@ -18,4 +18,20 @@ public sealed class AppUser : IdentityUser<Guid>, ITenantOwned
     }
 
     public Guid MspAccountId { get; private set; }
+
+    /// <summary>When set, the user can no longer sign in and existing sessions are rejected.</summary>
+    public DateTimeOffset? DisabledAt { get; private set; }
+
+    public bool IsDisabled => DisabledAt is not null;
+
+    /// <summary>The password was chosen by an administrator: the user must replace it before using the application.</summary>
+    public bool MustChangePassword { get; private set; }
+
+    public void Disable(DateTimeOffset at) => DisabledAt ??= at;
+
+    public void Enable() => DisabledAt = null;
+
+    public void RequirePasswordChange() => MustChangePassword = true;
+
+    public void PasswordChanged() => MustChangePassword = false;
 }

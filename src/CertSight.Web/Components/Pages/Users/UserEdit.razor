@@ -1,0 +1,124 @@
+@page "/users/{Id:guid}"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Identity
+@using CertSight.Infrastructure.Tenancy
+@inject UserManagementService Users
+@inject OrganizationService OrganizationService
+@inject ITenantContext Tenant
+@inject NavigationManager NavigationManager
+
+<PageTitle>Gérer l'utilisateur</PageTitle>
+
+@if (user is not null)
+{
+    <h1>@user.Email</h1>
+    <p>@RoleLabels.For(user.Role) <UserStatus User="user" /></p>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    @if (user.Role == Roles.ClientUser)
+    {
+        <h2 class="fs-4 mt-4">Organisations</h2>
+        <p>L'utilisateur ne voit que les organisations cochées.</p>
+        <EditForm Model="Input" method="post" OnValidSubmit="SaveOrganizationsAsync" FormName="user-organizations">
+            <OrganizationCheckboxes Prefix="Input.Organizations" Organizations="organizations" SelectedIds="OrganizationChoice.SelectedIds(Input.Organizations)" />
+            <button type="submit" class="btn btn-primary mt-3">Enregistrer</button>
+            <a class="btn btn-link mt-3" href="users">Annuler</a>
+        </EditForm>
+    }
+
+    @if (user.Id != Tenant.UserId)
+    {
+        <h2 class="fs-4 mt-4">Accès</h2>
+        @if (user.IsDisabled)
+        {
+            <p>Ce compte est désactivé : l'utilisateur ne peut plus se connecter.</p>
+            <form method="post" @formname="enable-user" @onsubmit="() => SetDisabledAsync(false)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Réactiver</button>
+            </form>
+        }
+        else
+        {
+            <p>Un utilisateur désactivé ne peut plus se connecter ; ses sessions ouvertes sont fermées en moins d'une minute.</p>
+            <form method="post" @formname="disable-user" @onsubmit="() => SetDisabledAsync(true)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-danger">Désactiver</button>
+            </form>
+        }
+    }
+
+    <p class="mt-4"><a href="users">Retour aux utilisateurs</a></p>
+}
+
+@code {
+    private ManagedUser? user;
+    private List<Organization> organizations = [];
+    private string? error;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "user-organizations")]
+    private InputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Users of other MSP accounts are not found.
+        var found = await Users.FindAsync(Id, HttpContext.RequestAborted);
+        if (found is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        organizations = await OrganizationService.ListAsync(HttpContext.RequestAborted);
+        Input ??= new() { Organizations = [.. found.Organizations.Select(o => new OrganizationChoice { Id = o.Id, Selected = true })] };
+        // Assigned last: the page may render while the queries above are still awaited.
+        user = found;
+    }
+
+    private async Task SaveOrganizationsAsync() =>
+        Handle(await Users.SetOrganizationsAsync(Id, OrganizationChoice.SelectedIds(Input.Organizations), HttpContext.RequestAborted));
+
+    private async Task SetDisabledAsync(bool disabled) =>
+        Handle(await Users.SetDisabledAsync(Id, disabled, HttpContext.RequestAborted));
+
+    private void Handle(UserOperationResult result)
+    {
+        switch (result.Status)
+        {
+            case UserOperationStatus.Succeeded:
+                NavigationManager.NavigateTo("users");
+                break;
+            case UserOperationStatus.NotFound:
+                NavigationManager.NotFound();
+                break;
+            case UserOperationStatus.InvalidOrganizations:
+                error = "Une organisation sélectionnée est introuvable.";
+                break;
+            case UserOperationStatus.NotClientUser:
+                error = "Seuls les utilisateurs clients sont rattachés à des organisations.";
+                break;
+            case UserOperationStatus.CannotDisableSelf:
+                error = "Vous ne pouvez pas désactiver votre propre compte.";
+                break;
+            default:
+                error = string.Join(" ", result.Errors.Select(e => e.Description).Distinct());
+                break;
+        }
+    }
+
+    private sealed class InputModel
+    {
+        // Form binding assigns null when no organization field is posted.
+        public List<OrganizationChoice> Organizations { get; set => field = value ?? []; } = [];
+    }
+}

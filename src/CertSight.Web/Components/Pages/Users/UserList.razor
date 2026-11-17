@@ -1,0 +1,44 @@
+@page "/users"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Infrastructure.Identity
+@inject UserManagementService Users
+
+<PageTitle>Utilisateurs</PageTitle>
+
+<h1>Utilisateurs</h1>
+<p>Les utilisateurs de votre compte MSP : opérateurs et utilisateurs clients.</p>
+
+<p><a class="btn btn-primary" href="users/new">Nouvel utilisateur</a></p>
+
+<table class="table">
+    <thead>
+        <tr>
+            <th scope="col">Adresse e-mail</th>
+            <th scope="col">Rôle</th>
+            <th scope="col">Organisations</th>
+            <th scope="col">Statut</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var user in users)
+        {
+            <tr>
+                <td>@user.Email</td>
+                <td>@RoleLabels.For(user.Role)</td>
+                <td>@(user.Organizations.Count == 0 ? "—" : string.Join(", ", user.Organizations.Select(o => o.Name)))</td>
+                <td><UserStatus User="user" /></td>
+                <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="users/@user.Id">Gérer</a></td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<ManagedUser> users = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() => users = await Users.ListAsync(HttpContext.RequestAborted);
+}

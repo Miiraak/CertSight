@@ -45,6 +45,7 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<MspRegistrationService>();
+        services.AddScoped<UserManagementService>();
 
         return services
             .AddIdentityCore<AppUser>(options =>

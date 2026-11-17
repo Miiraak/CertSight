@@ -2,18 +2,15 @@ using System.Net;
 using System.Text.RegularExpressions;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
-using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Tests;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace CertSight.Web.Tests.Organizations;
 
 [Trait("Category", "Integration")]
 public sealed partial class OrganizationPagesTests
 {
-    private const string Password = "Correct-Horse-42";
+    private const string Password = TestUsers.Password;
 
     [Fact]
     public async Task AdminCanCreateListRenameAndDeleteOrganizations()
@@ -126,7 +123,11 @@ public sealed partial class OrganizationPagesTests
         (await CreateAsync(admin, "Client A1", cancellationToken)).Dispose();
         var id = Assert.Single(await ListIdsAsync(admin, cancellationToken));
         var adminHome = await GetPageAsync(admin, "/", cancellationToken);
-        await CreateUserAsync(factory, database, "user@contoso.ch", role, cancellationToken);
+        await using (var context = database.CreateContext())
+        {
+            await TestUsers.CreateAsync(factory, (await context.MspAccounts.SingleAsync(cancellationToken)).Id, "user@contoso.ch", role);
+        }
+
         (await FormClient.LoginAsync(user, "user@contoso.ch", Password, cancellationToken)).Dispose();
 
         var userHome = await GetPageAsync(user, "/", cancellationToken);
@@ -159,18 +160,6 @@ public sealed partial class OrganizationPagesTests
 
     private static async Task<List<Guid>> ListIdsAsync(HttpClient client, CancellationToken cancellationToken) =>
         [.. EditLinkRegex().Matches(await GetPageAsync(client, "/organizations", cancellationToken)).Select(m => Guid.Parse(m.Groups[1].Value))];
-
-    private static async Task CreateUserAsync(
-        CertSightWebApplicationFactory factory, TestDatabase database, string email, string role, CancellationToken cancellationToken)
-    {
-        await using var context = database.CreateContext();
-        var mspAccountId = (await context.MspAccounts.SingleAsync(cancellationToken)).Id;
-        await using var scope = factory.Services.CreateAsyncScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var user = new AppUser(mspAccountId, email) { Email = email };
-        Assert.True((await userManager.CreateAsync(user, Password)).Succeeded);
-        Assert.True((await userManager.AddToRoleAsync(user, role)).Succeeded);
-    }
 
     [GeneratedRegex("""href="organizations/([0-9a-f-]{36})/edit"[^>]*>""")]
     private static partial Regex EditLinkRegex();

@@ -25,6 +25,7 @@ app.UseHttpsRedirection();
 
 app.UseAntiforgery();
 app.UseTenantContext();
+app.UseRequiredPasswordChange();
 
 // Pages declare [Authorize] or [AllowAnonymous]; other endpoints fall back to requiring an authenticated user.
 app.MapStaticAssets().AllowAnonymous();

@@ -5,7 +5,10 @@ using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Identity;
 
-/// <summary>Adds the user's <see cref="AppUser.MspAccountId"/> to the authentication cookie.</summary>
+/// <summary>
+/// Adds the user's <see cref="AppUser.MspAccountId"/> and, if needed, <see cref="AppUser.MustChangePassword"/>
+/// to the authentication cookie.
+/// </summary>
 internal sealed class AppUserClaimsPrincipalFactory(
     UserManager<AppUser> userManager,
     RoleManager<IdentityRole<Guid>> roleManager,
@@ -16,6 +19,11 @@ internal sealed class AppUserClaimsPrincipalFactory(
     {
         var identity = await base.GenerateClaimsAsync(user);
         identity.AddClaim(new Claim(CertSightClaimTypes.MspAccountId, user.MspAccountId.ToString("D", CultureInfo.InvariantCulture)));
+        if (user.MustChangePassword)
+        {
+            identity.AddClaim(new Claim(CertSightClaimTypes.MustChangePassword, "true"));
+        }
+
         return identity;
     }
 }

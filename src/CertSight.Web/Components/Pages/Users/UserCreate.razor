@@ -1,0 +1,120 @@
+@page "/users/new"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Identity
+@using CertSight.Infrastructure.Tenancy
+@inject UserManagementService Users
+@inject OrganizationService OrganizationService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Nouvel utilisateur</PageTitle>
+
+<h1>Nouvel utilisateur</h1>
+<p>Communiquez le mot de passe initial à l'utilisateur : il devra le changer à sa première connexion.</p>
+
+<div class="row">
+    <div class="col-lg-6">
+        @if (errors.Count > 0)
+        {
+            <div class="alert alert-danger" role="alert">
+                @foreach (var error in errors)
+                {
+                    <div>@error</div>
+                }
+            </div>
+        }
+        <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-user">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="off" aria-required="true" placeholder="nom@exemple.ch" />
+                <label for="Input.Email">Adresse e-mail</label>
+                <ValidationMessage For="() => Input.Email" class="text-danger" />
+            </div>
+            <div class="form-floating mb-3">
+                <InputText type="password" @bind-Value="Input.Password" id="Input.Password" class="form-control" autocomplete="new-password" aria-required="true" placeholder="mot de passe" />
+                <label for="Input.Password">Mot de passe initial (12 caractères minimum)</label>
+                <ValidationMessage For="() => Input.Password" class="text-danger" />
+            </div>
+            <div class="form-floating mb-3">
+                <InputSelect @bind-Value="Input.Role" id="Input.Role" class="form-select">
+                    @foreach (var role in UserManagementService.AssignableRoles)
+                    {
+                        <option value="@role">@RoleLabels.For(role)</option>
+                    }
+                </InputSelect>
+                <label for="Input.Role">Rôle</label>
+                <ValidationMessage For="() => Input.Role" class="text-danger" />
+            </div>
+            <fieldset class="mb-3">
+                <legend class="fs-6">Organisations (utilisateurs clients uniquement)</legend>
+                <OrganizationCheckboxes Prefix="Input.Organizations" Organizations="organizations" SelectedIds="OrganizationChoice.SelectedIds(Input.Organizations)" />
+            </fieldset>
+            <button type="submit" class="btn btn-primary">Créer</button>
+            <a class="btn btn-link" href="users">Annuler</a>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private List<Organization> organizations = [];
+    private IReadOnlyList<string> errors = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        organizations = await OrganizationService.ListAsync(HttpContext.RequestAborted);
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Users.CreateAsync(
+            Input.Email, Input.Password, Input.Role, OrganizationChoice.SelectedIds(Input.Organizations), HttpContext.RequestAborted);
+        switch (result.Status)
+        {
+            case UserOperationStatus.Succeeded:
+                NavigationManager.NavigateTo("users");
+                break;
+            case UserOperationStatus.InvalidOrganizations:
+                errors = ["Une organisation sélectionnée est introuvable."];
+                break;
+            default:
+                errors = [.. result.Errors.Select(e => e.Description).Distinct()];
+                break;
+        }
+    }
+
+    private sealed class InputModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "L'adresse e-mail est obligatoire.")]
+        [EmailAddress(ErrorMessage = "L'adresse e-mail n'est pas valide.")]
+        public string Email { get; set; } = "";
+
+        [Required(ErrorMessage = "Le mot de passe initial est obligatoire.")]
+        public string Password { get; set; } = "";
+
+        public string Role { get; set; } = Roles.ClientUser;
+
+        // Form binding assigns null when no organization field is posted.
+        public List<OrganizationChoice> Organizations { get; set => field = value ?? []; } = [];
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (!UserManagementService.AssignableRoles.Contains(Role))
+            {
+                yield return new ValidationResult("Le rôle n'est pas valide.", [nameof(Role)]);
+            }
+            else if (Role != Roles.ClientUser && Organizations.Any(o => o.Selected))
+            {
+                yield return new ValidationResult("Seuls les utilisateurs clients sont rattachés à des organisations.", [nameof(Organizations)]);
+            }
+        }
+    }
+}
