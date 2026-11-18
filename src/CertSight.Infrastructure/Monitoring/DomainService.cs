@@ -1,0 +1,137 @@
+using CertSight.Core.Monitoring;
+using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace CertSight.Infrastructure.Monitoring;
+
+public enum DomainOperationStatus
+{
+    Succeeded,
+    NotFound,
+    OrganizationNotFound,
+    InvalidHostname,
+    Duplicate,
+}
+
+public sealed record DomainOperationResult(DomainOperationStatus Status, HostnameError? HostnameError = null);
+
+public sealed record DomainListItem(
+    Guid Id, Guid OrganizationId, string OrganizationName, string Hostname, int Port, string RegistrableDomain, bool IsEnabled);
+
+/// <summary>
+/// Monitored domains of the current tenant. Reads and changes go through the tenant query filters:
+/// a domain or organization of another MSP account, or outside the memberships of a client user, is not found.
+/// </summary>
+public sealed class DomainService(CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList)
+{
+    public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken) =>
+        (from d in dbContext.MonitoredDomains
+         join o in dbContext.Organizations on d.OrganizationId equals o.Id
+         orderby o.Name, d.Hostname, d.Port, d.Id
+         select new DomainListItem(d.Id, o.Id, o.Name, d.Hostname, d.Port, d.RegistrableDomain, d.IsEnabled))
+            .ToListAsync(cancellationToken);
+
+    public Task<DomainListItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.MonitoredDomains
+            .Where(d => d.Id == id)
+            .Join(
+                dbContext.Organizations,
+                d => d.OrganizationId,
+                o => o.Id,
+                (d, o) => new DomainListItem(d.Id, o.Id, o.Name, d.Hostname, d.Port, d.RegistrableDomain, d.IsEnabled))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<DomainOperationResult> CreateAsync(Guid organizationId, string hostname, int port, CancellationToken cancellationToken)
+    {
+        var mspAccountId = tenant.MspAccountId
+            ?? throw new InvalidOperationException("A domain can only be created for a tenant.");
+
+        if (!await dbContext.Organizations.AnyAsync(o => o.Id == organizationId, cancellationToken))
+        {
+            return new(DomainOperationStatus.OrganizationNotFound);
+        }
+
+        var validation = HostnameValidator.Validate(hostname, publicSuffixList);
+        if (!validation.IsValid)
+        {
+            return new(DomainOperationStatus.InvalidHostname, validation.Error);
+        }
+
+        if (await ExistsAsync(organizationId, validation.Hostname!, port, null, cancellationToken))
+        {
+            return new(DomainOperationStatus.Duplicate);
+        }
+
+        dbContext.MonitoredDomains.Add(
+            new MonitoredDomain(mspAccountId, organizationId, validation.Hostname!, port, validation.RegistrableDomain!));
+        return await SaveAsync(cancellationToken);
+    }
+
+    public async Task<DomainOperationResult> UpdateAsync(Guid id, string hostname, int port, bool isEnabled, CancellationToken cancellationToken)
+    {
+        var domain = await dbContext.MonitoredDomains.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (domain is null)
+        {
+            return new(DomainOperationStatus.NotFound);
+        }
+
+        var validation = HostnameValidator.Validate(hostname, publicSuffixList);
+        if (!validation.IsValid)
+        {
+            return new(DomainOperationStatus.InvalidHostname, validation.Error);
+        }
+
+        if (await ExistsAsync(domain.OrganizationId, validation.Hostname!, port, id, cancellationToken))
+        {
+            return new(DomainOperationStatus.Duplicate);
+        }
+
+        domain.ChangeAddress(validation.Hostname!, port, validation.RegistrableDomain!);
+        if (isEnabled)
+        {
+            domain.Enable();
+        }
+        else
+        {
+            domain.Disable();
+        }
+
+        return await SaveAsync(cancellationToken);
+    }
+
+    /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var domain = await dbContext.MonitoredDomains.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (domain is null)
+        {
+            return false;
+        }
+
+        dbContext.MonitoredDomains.Remove(domain);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private Task<bool> ExistsAsync(Guid organizationId, string hostname, int port, Guid? exceptId, CancellationToken cancellationToken) =>
+        dbContext.MonitoredDomains.AnyAsync(
+            d => d.OrganizationId == organizationId && d.Hostname == hostname && d.Port == port && d.Id != exceptId,
+            cancellationToken);
+
+    private async Task<DomainOperationResult> SaveAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return new(DomainOperationStatus.Succeeded);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Same domain added concurrently (unique index on organization, hostname and port).
+            dbContext.ChangeTracker.Clear();
+            return new(DomainOperationStatus.Duplicate);
+        }
+    }
+}

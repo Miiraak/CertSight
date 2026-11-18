@@ -18,6 +18,11 @@
                         <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Accueil
                     </NavLink>
                 </div>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="domains">
+                        <span class="bi bi-globe-nav-menu" aria-hidden="true"></span> Domaines
+                    </NavLink>
+                </div>
                 <AuthorizeView Policy="@AuthorizationPolicies.RequireMspAdmin" Context="admin">
                     <div class="nav-item px-3">
                         <NavLink class="nav-link" href="organizations">

@@ -5,7 +5,7 @@ namespace CertSight.Core.Monitoring;
 public sealed class MonitoredDomain : ITenantOwned
 {
     public const int DefaultPort = 443;
-    public const int HostnameMaxLength = 253;
+    public const int HostnameMaxLength = HostnameValidator.MaxLength;
 
     public MonitoredDomain(Guid mspAccountId, Guid organizationId, string hostname, int port, string registrableDomain)
     {
@@ -33,6 +33,13 @@ public sealed class MonitoredDomain : ITenantOwned
     public string RegistrableDomain { get; private set; }
 
     public bool IsEnabled { get; private set; }
+
+    public void ChangeAddress(string hostname, int port, string registrableDomain)
+    {
+        Hostname = Validate.Text(hostname, HostnameMaxLength);
+        Port = ValidatePort(port);
+        RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
+    }
 
     public void Enable() => IsEnabled = true;
 

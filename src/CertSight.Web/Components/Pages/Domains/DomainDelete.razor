@@ -1,0 +1,51 @@
+@page "/domains/{Id:guid}/delete"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspOperator)]
+@using CertSight.Infrastructure.Monitoring
+@inject DomainService Domains
+@inject NavigationManager NavigationManager
+
+<PageTitle>Supprimer le domaine</PageTitle>
+
+@if (domain is not null)
+{
+    <h1>Supprimer le domaine</h1>
+
+    <p>Voulez-vous vraiment arrêter de surveiller <strong><HostnameLabel Hostname="@domain.Hostname" /></strong> (port @domain.Port) pour l'organisation <strong>@domain.OrganizationName</strong> ?</p>
+
+    <form method="post" @formname="delete-domain" @onsubmit="DeleteAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-danger">Supprimer</button>
+        <a class="btn btn-link" href="domains">Annuler</a>
+    </form>
+}
+
+@code {
+    private DomainListItem? domain;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Domains of other MSP accounts are hidden by the tenant query filters.
+        domain = await Domains.FindAsync(Id, HttpContext.RequestAborted);
+        if (domain is null)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (!await Domains.DeleteAsync(Id, HttpContext.RequestAborted))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo("domains");
+    }
+}

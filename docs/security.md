@@ -39,6 +39,9 @@ Tous les contrôles sortants (SSL/TLS, DNS, RDAP) passent par une garde réseau 
 
 - Conversion IDN → punycode (`IdnMapping`), passage en minuscules, suppression du point final.
 - Refus des adresses IP littérales, des noms sans point, des libellés invalides et des suffixes publics seuls (ex. `co.uk`).
+- Libellés autorisés : lettres, chiffres et tirets, 63 caractères au plus, sans tiret au début ni à la fin ; 253 caractères au plus au total. Le dernier libellé ne peut pas être entièrement numérique.
+- Le domaine enregistré est calculé avec la section ICANN de la Public Suffix List, embarquée dans l'application. Une extension absente de la liste (ex. `serveur.local`) est acceptée ; le domaine enregistré est alors formé des deux derniers libellés.
+- Ces règles sont appliquées par `HostnameValidator` (`Core`) à chaque création ou modification d'un domaine. Le port est compris entre 1 et 65535 ; la liste des ports autorisés (§3.3) est appliquée par la garde réseau, au moment du contrôle.
 
 ### 3.2. Validation des adresses après résolution
 

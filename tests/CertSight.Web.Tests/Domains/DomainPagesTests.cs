@@ -1,0 +1,253 @@
+using System.Net;
+using CertSight.Core.Monitoring;
+using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Tests;
+using Microsoft.EntityFrameworkCore;
+
+namespace CertSight.Web.Tests.Domains;
+
+[Trait("Category", "Integration")]
+public sealed class DomainPagesTests
+{
+    [Fact]
+    public async Task OperatorAddsEditsAndDeletesNormalizedDomain()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var operatorClient = await scenario.SignInAsync("operator@contoso.ch", Roles.MspOperator, cancellationToken);
+
+        var createPage = await GetPageAsync(operatorClient, "/domains/new", cancellationToken);
+        using var created = await CreateAsync(operatorClient, organizationId, "  WWW.Bücher.CH. ", "443", cancellationToken);
+        var domain = Assert.Single(await scenario.DomainsAsync(cancellationToken));
+        var listAfterCreate = await GetPageAsync(operatorClient, "/domains", cancellationToken);
+        // Without the checkbox field, monitoring is suspended.
+        using var edited = await FormClient.SubmitAsync(operatorClient, $"/domains/{domain.Id}/edit", "edit-domain",
+        [
+            new("Input.Hostname", "API.Client.co.uk"),
+            new("Input.Port", "8443"),
+        ], cancellationToken);
+        var editedDomain = Assert.Single(await scenario.DomainsAsync(cancellationToken));
+        var listAfterEdit = await GetPageAsync(operatorClient, "/domains", cancellationToken);
+        using var deleted = await FormClient.SubmitAsync(operatorClient, $"/domains/{domain.Id}/delete", "delete-domain", [], cancellationToken);
+
+        Assert.Matches("id=\"Input.Port\"[^>]*value=\"443\"", createPage);
+        Assert.Equal("/domains", FormClient.RedirectPath(created));
+        Assert.Equal(
+            (organizationId, "www.xn--bcher-kva.ch", 443, "xn--bcher-kva.ch", true),
+            (domain.OrganizationId, domain.Hostname, domain.Port, domain.RegistrableDomain, domain.IsEnabled));
+        Assert.Contains("www.xn--bcher-kva.ch", listAfterCreate, StringComparison.Ordinal);
+        Assert.Contains("(www.bücher.ch)", listAfterCreate, StringComparison.Ordinal);
+        Assert.Contains("Active", listAfterCreate, StringComparison.Ordinal);
+        Assert.Equal("/domains", FormClient.RedirectPath(edited));
+        Assert.Equal(
+            (domain.Id, "api.client.co.uk", 8443, "client.co.uk", false),
+            (editedDomain.Id, editedDomain.Hostname, editedDomain.Port, editedDomain.RegistrableDomain, editedDomain.IsEnabled));
+        Assert.Contains("Suspendue", listAfterEdit, StringComparison.Ordinal);
+        Assert.Equal("/domains", FormClient.RedirectPath(deleted));
+        Assert.Empty(await scenario.DomainsAsync(cancellationToken));
+    }
+
+    [Theory]
+    [InlineData("co.uk", "443", "Ce nom est une extension publique")]
+    [InlineData("192.0.2.1", "443", "Saisissez un nom d'hôte et non une adresse IP.")]
+    [InlineData("localhost", "443", "Saisissez un nom complet avec son extension")]
+    [InlineData("https://www.client.ch/", "443", "Le nom d'hôte n'est pas valide")]
+    [InlineData("www.client.ch", "0", "Le port doit être compris entre 1 et 65535.")]
+    public async Task InvalidDomainIsRefusedWithExplicitMessage(string hostname, string port, string message)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+
+        using var response = await CreateAsync(scenario.Admin, organizationId, hostname, port, cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(message, await ReadAsync(response, cancellationToken), StringComparison.Ordinal);
+        Assert.Empty(await scenario.DomainsAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task SameHostnameAndPortIsRefusedOnlyWithinOneOrganization()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+
+        using var first = await CreateAsync(scenario.Admin, a1, "www.client.ch", "443", cancellationToken);
+        using var duplicate = await CreateAsync(scenario.Admin, a1, "WWW.CLIENT.CH.", "443", cancellationToken);
+        using var otherPort = await CreateAsync(scenario.Admin, a1, "www.client.ch", "8443", cancellationToken);
+        using var otherOrganization = await CreateAsync(scenario.Admin, a2, "www.client.ch", "443", cancellationToken);
+        var otherPortId = (await scenario.DomainsAsync(cancellationToken)).Single(d => d.Port == 8443).Id;
+        using var editToDuplicate = await FormClient.SubmitAsync(scenario.Admin, $"/domains/{otherPortId}/edit", "edit-domain",
+        [
+            new("Input.Hostname", "www.client.ch"),
+            new("Input.Port", "443"),
+            new("Input.IsEnabled", "true"),
+        ], cancellationToken);
+
+        const string Message = "Ce nom d'hôte est déjà surveillé sur ce port pour cette organisation.";
+        Assert.Equal("/domains", FormClient.RedirectPath(first));
+        Assert.Contains(Message, await ReadAsync(duplicate, cancellationToken), StringComparison.Ordinal);
+        Assert.Equal("/domains", FormClient.RedirectPath(otherPort));
+        Assert.Equal("/domains", FormClient.RedirectPath(otherOrganization));
+        Assert.Contains(Message, await ReadAsync(editToDuplicate, cancellationToken), StringComparison.Ordinal);
+        Assert.Equal(3, (await scenario.DomainsAsync(cancellationToken)).Count);
+        Assert.Equal(8443, (await scenario.DomainsAsync(cancellationToken)).Single(d => d.Id == otherPortId).Port);
+    }
+
+    [Fact]
+    public async Task ClientUserOnlyViewsDomainsOfOwnOrganizations()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        var domainOfA1 = await scenario.AddDomainAsync(a1, "www.client-a1.ch", cancellationToken);
+        await scenario.AddDomainAsync(a2, "www.client-a2.ch", cancellationToken);
+        var client = await scenario.SignInAsync("client@contoso.ch", Roles.ClientUser, cancellationToken, memberOf: a1);
+
+        var list = await GetPageAsync(client, "/domains", cancellationToken);
+        var redirects = new List<string?>();
+        foreach (var path in (string[])["/domains/new", $"/domains/{domainOfA1}/edit", $"/domains/{domainOfA1}/delete"])
+        {
+            using var response = await client.GetAsync(path, cancellationToken);
+            redirects.Add(FormClient.RedirectPath(response));
+        }
+
+        Assert.Contains("www.client-a1.ch", list, StringComparison.Ordinal);
+        Assert.DoesNotContain("www.client-a2.ch", list, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nouveau domaine", list, StringComparison.Ordinal);
+        Assert.DoesNotContain("Modifier", list, StringComparison.Ordinal);
+        Assert.All(redirects, redirect => Assert.Equal("/Account/AccessDenied", redirect));
+    }
+
+    [Fact]
+    public async Task DomainsAndOrganizationsOfAnotherMspAccountAreNotFound()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationOfA = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var domainOfA = await scenario.AddDomainAsync(organizationOfA, "www.client-a1.ch", cancellationToken);
+        using var adminOfB = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(adminOfB, "Fabrikam", "admin@fabrikam.ch", TestUsers.Password, cancellationToken)).Dispose();
+        await using (var context = scenario.Database.CreateContext())
+        {
+            var accountOfB = (await context.MspAccounts.SingleAsync(a => a.Name == "Fabrikam", cancellationToken)).Id;
+            context.Organizations.Add(new Organization(accountOfB, "Client B1"));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var listOfB = await GetPageAsync(adminOfB, "/domains", cancellationToken);
+        using var editPage = await adminOfB.GetAsync($"/domains/{domainOfA}/edit", cancellationToken);
+        using var deletePage = await adminOfB.GetAsync($"/domains/{domainOfA}/delete", cancellationToken);
+        using var edit = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainOfA}/edit", "edit-domain",
+            [new("Input.Hostname", "www.hijacked.ch"), new("Input.Port", "443")], cancellationToken, tokenPath: "/domains/new");
+        using var delete = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainOfA}/delete", "delete-domain", [], cancellationToken, tokenPath: "/domains/new");
+        using var create = await CreateAsync(adminOfB, organizationOfA, "www.hijacked.ch", "443", cancellationToken);
+
+        Assert.DoesNotContain("www.client-a1.ch", listOfB, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, editPage.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deletePage.StatusCode);
+        Assert.InRange((int)edit.StatusCode, 400, 499);
+        Assert.InRange((int)delete.StatusCode, 400, 499);
+        Assert.Contains("L'organisation sélectionnée est introuvable.", await ReadAsync(create, cancellationToken), StringComparison.Ordinal);
+        var domain = Assert.Single(await scenario.DomainsAsync(cancellationToken));
+        Assert.Equal((domainOfA, "www.client-a1.ch"), (domain.Id, domain.Hostname));
+    }
+
+    private static Task<HttpResponseMessage> CreateAsync(
+        HttpClient client, Guid organizationId, string hostname, string port, CancellationToken cancellationToken) =>
+        FormClient.SubmitAsync(client, "/domains/new", "create-domain",
+        [
+            new("Input.OrganizationId", organizationId.ToString()),
+            new("Input.Hostname", hostname),
+            new("Input.Port", port),
+        ], cancellationToken);
+
+    private static async Task<string> GetPageAsync(HttpClient client, string path, CancellationToken cancellationToken) =>
+        WebUtility.HtmlDecode(await client.GetStringAsync(path, cancellationToken));
+
+    private static async Task<string> ReadAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
+        WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken));
+
+    /// <summary>MSP account "Contoso IT" and its signed-in administrator.</summary>
+    private sealed class Scenario : IAsyncDisposable
+    {
+        private readonly List<HttpClient> _clients = [];
+
+        private Scenario(TestDatabase database, CertSightWebApplicationFactory factory)
+        {
+            Database = database;
+            Factory = factory;
+            Admin = factory.CreateHttpsClient();
+            _clients.Add(Admin);
+        }
+
+        public TestDatabase Database { get; }
+
+        public CertSightWebApplicationFactory Factory { get; }
+
+        public HttpClient Admin { get; }
+
+        public Guid AccountId { get; private set; }
+
+        public static async Task<Scenario> CreateAsync(CancellationToken cancellationToken)
+        {
+            var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+            var scenario = new Scenario(database, new CertSightWebApplicationFactory(database.ConnectionString));
+            (await FormClient.RegisterAsync(scenario.Admin, "Contoso IT", "admin@contoso.ch", TestUsers.Password, cancellationToken)).Dispose();
+            await using var context = database.CreateContext();
+            scenario.AccountId = (await context.MspAccounts.SingleAsync(cancellationToken)).Id;
+            return scenario;
+        }
+
+        public async Task<Guid> AddOrganizationAsync(string name, CancellationToken cancellationToken)
+        {
+            var organization = new Organization(AccountId, name);
+            await using var context = Database.CreateContext();
+            context.Organizations.Add(organization);
+            await context.SaveChangesAsync(cancellationToken);
+            return organization.Id;
+        }
+
+        public async Task<Guid> AddDomainAsync(Guid organizationId, string hostname, CancellationToken cancellationToken)
+        {
+            var domain = new MonitoredDomain(AccountId, organizationId, hostname, MonitoredDomain.DefaultPort, hostname[(hostname.IndexOf('.') + 1)..]);
+            await using var context = Database.CreateContext();
+            context.Add(domain);
+            await context.SaveChangesAsync(cancellationToken);
+            return domain.Id;
+        }
+
+        public async Task<HttpClient> SignInAsync(string email, string role, CancellationToken cancellationToken, Guid? memberOf = null)
+        {
+            var userId = await TestUsers.CreateAsync(Factory, AccountId, email, role);
+            if (memberOf is { } organizationId)
+            {
+                await using var context = Database.CreateContext();
+                context.Add(new OrganizationMembership(AccountId, userId, organizationId));
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            var client = Factory.CreateHttpsClient();
+            _clients.Add(client);
+            (await FormClient.LoginAsync(client, email, TestUsers.Password, cancellationToken)).Dispose();
+            return client;
+        }
+
+        public async Task<List<MonitoredDomain>> DomainsAsync(CancellationToken cancellationToken)
+        {
+            await using var context = Database.CreateContext();
+            return await context.MonitoredDomains.IgnoreQueryFilters().AsNoTracking().ToListAsync(cancellationToken);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _clients.ForEach(client => client.Dispose());
+            await Factory.DisposeAsync();
+            await Database.DisposeAsync();
+        }
+    }
+}
