@@ -1,0 +1,82 @@
+@page "/domains/new"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspOperator)]
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Monitoring
+@using CertSight.Infrastructure.Tenancy
+@inject DomainService Domains
+@inject OrganizationService OrganizationService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Nouveau domaine</PageTitle>
+
+<h1>Nouveau domaine</h1>
+
+<div class="row">
+    <div class="col-lg-6">
+        @if (organizations.Count == 0)
+        {
+            <p>Aucune organisation pour le moment : un administrateur MSP doit d'abord en créer une.</p>
+        }
+        else
+        {
+            @if (error is not null)
+            {
+                <div class="alert alert-danger" role="alert">@error</div>
+            }
+            <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-domain">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                <div class="form-floating mb-3">
+                    <InputSelect @bind-Value="Input.OrganizationId" id="Input.OrganizationId" class="form-select" aria-required="true">
+                        <option value="">Choisir une organisation</option>
+                        @foreach (var organization in organizations)
+                        {
+                            <option value="@organization.Id">@organization.Name</option>
+                        }
+                    </InputSelect>
+                    <label for="Input.OrganizationId">Organisation</label>
+                    <ValidationMessage For="() => Input.OrganizationId" class="text-danger" />
+                </div>
+                <DomainFields Input="Input" />
+                <button type="submit" class="btn btn-primary">Ajouter</button>
+                <a class="btn btn-link" href="domains">Annuler</a>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    private List<Organization> organizations = [];
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        organizations = await OrganizationService.ListAsync(HttpContext.RequestAborted);
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Domains.CreateAsync(Input.OrganizationId!.Value, Input.Hostname, Input.Port, HttpContext.RequestAborted);
+        if (result.Status == DomainOperationStatus.Succeeded)
+        {
+            NavigationManager.NavigateTo("domains");
+            return;
+        }
+
+        error = DomainMessages.For(result);
+    }
+
+    private sealed class InputModel : DomainInput
+    {
+        [Required(ErrorMessage = "L'organisation est obligatoire.")]
+        public Guid? OrganizationId { get; set; }
+    }
+}

@@ -1,0 +1,28 @@
+@using System.Globalization
+
+@Hostname
+@if (unicode is not null)
+{
+    <span class="text-body-secondary"> (@unicode)</span>
+}
+
+@code {
+    private string? unicode;
+
+    /// <summary>Normalized hostname; its Unicode form is shown too for internationalized names.</summary>
+    [Parameter, EditorRequired]
+    public string Hostname { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        try
+        {
+            var value = new IdnMapping().GetUnicode(Hostname);
+            unicode = value == Hostname ? null : value;
+        }
+        catch (ArgumentException)
+        {
+            unicode = null;
+        }
+    }
+}

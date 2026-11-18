@@ -1,0 +1,69 @@
+@page "/domains"
+@using CertSight.Infrastructure.Monitoring
+@inject DomainService Domains
+
+<PageTitle>Domaines</PageTitle>
+
+<h1>Domaines</h1>
+<p>Les noms d'hôte surveillés pour chaque organisation.</p>
+
+<AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+    <p><a class="btn btn-primary" href="domains/new">Nouveau domaine</a></p>
+</AuthorizeView>
+
+@if (domains.Count == 0)
+{
+    <p>Aucun domaine pour le moment.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th scope="col">Organisation</th>
+                <th scope="col">Nom d'hôte</th>
+                <th scope="col">Port</th>
+                <th scope="col">Domaine enregistré</th>
+                <th scope="col">Surveillance</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var domain in domains)
+            {
+                <tr>
+                    <td>@domain.OrganizationName</td>
+                    <td><HostnameLabel Hostname="@domain.Hostname" /></td>
+                    <td>@domain.Port</td>
+                    <td>@domain.RegistrableDomain</td>
+                    <td>
+                        @if (domain.IsEnabled)
+                        {
+                            <span class="badge text-bg-success">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">Suspendue</span>
+                        }
+                    </td>
+                    <td class="text-end">
+                        <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+                            <a class="btn btn-sm btn-outline-secondary" href="domains/@domain.Id/edit">Modifier</a>
+                            <a class="btn btn-sm btn-outline-danger" href="domains/@domain.Id/delete">Supprimer</a>
+                        </AuthorizeView>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<DomainListItem> domains = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // The tenant query filters limit client users to the domains of their organizations.
+    protected override async Task OnInitializedAsync() => domains = await Domains.ListAsync(HttpContext.RequestAborted);
+}

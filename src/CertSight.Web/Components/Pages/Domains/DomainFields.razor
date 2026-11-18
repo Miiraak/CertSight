@@ -1,0 +1,15 @@
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.Hostname" id="Input.Hostname" class="form-control" autocomplete="off" aria-required="true" placeholder="www.client.ch" />
+    <label for="Input.Hostname">Nom d'hôte (ex. www.client.ch)</label>
+    <ValidationMessage For="() => Input.Hostname" class="text-danger" />
+</div>
+<div class="form-floating mb-3">
+    <InputNumber @bind-Value="Input.Port" id="Input.Port" class="form-control" aria-required="true" placeholder="443" />
+    <label for="Input.Port">Port</label>
+    <ValidationMessage For="() => Input.Port" class="text-danger" />
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public DomainInput Input { get; set; } = default!;
+}

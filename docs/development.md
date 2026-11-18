@@ -136,6 +136,16 @@ dotnet format --verify-no-changes
 - Les types nullables sont activés dans tous les projets.
 - Les versions des paquets NuGet sont déclarées uniquement dans `Directory.Packages.props`.
 
+### 5.1. Mettre à jour la Public Suffix List
+
+La Public Suffix List est embarquée dans `src/CertSight.Infrastructure/Monitoring/public_suffix_list.dat` : l'application ne la télécharge pas. Pour la mettre à jour, à la racine du dépôt :
+
+```bash
+curl -fsSL -o src/CertSight.Infrastructure/Monitoring/public_suffix_list.dat https://publicsuffix.org/list/public_suffix_list.dat
+```
+
+Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les domaines existants gardent leur domaine enregistré jusqu'à leur prochaine modification.
+
 ---
 
 ## 6. Intégration continue

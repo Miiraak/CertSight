@@ -1,5 +1,7 @@
+using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Identity;
+using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
@@ -33,6 +35,8 @@ public static class DependencyInjection
         services.AddScoped<ITenantContext>(provider => provider.GetRequiredService<TenantContext>());
         services.AddDbContext<CertSightDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<OrganizationService>();
+        services.AddSingleton<IPublicSuffixList, PublicSuffixList>();
+        services.AddScoped<DomainService>();
 
         return services;
     }
