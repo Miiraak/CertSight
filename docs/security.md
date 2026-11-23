@@ -106,11 +106,11 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 | `RequireOrganizationAccess` | Ressource : identifiant de l'organisation. Rôles MSP : organisation de leur compte MSP. `ClientUser` : organisation d'un de ses `OrganizationMembership` |
 
 - Le cookie d'authentification porte le `MspAccountId` de l'utilisateur (claim `certsight:msp_account_id`) et ses rôles.
-- L'inscription publique crée un nouveau compte MSP et son administrateur. Elle se désactive avec `Registration:Enabled=false` : la page répond alors 404.
+- L'inscription publique crée un nouveau compte MSP et son administrateur. Elle n'est ouverte que tant qu'aucun compte MSP n'existe (création du compte propriétaire de l'installation) ; ensuite, seul l'administrateur serveur peut la rouvrir depuis la console `/admin/server` (réglage `ServerSettings.PublicRegistrationEnabled`, fermé par défaut, changement journalisé). `Registration:Enabled=false` la ferme dans tous les cas. Fermée, la page répond 404 et le lien disparaît de la connexion et du menu.
 - L'administrateur MSP crée les autres utilisateurs avec un mot de passe initial. L'utilisateur doit le changer à sa première connexion : tant qu'il ne l'a pas fait, toute page le redirige vers `/Account/ChangePassword`.
 - Un utilisateur désactivé ne peut plus se connecter ; la connexion affiche le même message qu'un mot de passe incorrect. Ses sessions ouvertes sont revalidées chaque minute et fermées au plus tard une minute après la désactivation. Un administrateur ne peut pas désactiver son propre compte.
 - Une réinitialisation de mot de passe par un administrateur impose un changement à la prochaine connexion. « Fermer les sessions » invalide les cookies existants de l'utilisateur. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
-- La console serveur et ses ordres (pause, cycle, purge, redémarrage) sont protégés par `RequireServerAdmin` côté serveur ; les formulaires sont protégés par antiforgery. Le redémarrage ne fait qu'arrêter le Worker : le Web n'a aucun droit sur les services du système.
+- La console serveur, ses ordres (pause, cycle, purge, redémarrage) et l'ouverture de la création de comptes MSP sont protégés par `RequireServerAdmin` côté serveur ; les formulaires sont protégés par antiforgery. Le redémarrage ne fait qu'arrêter le Worker : le Web n'a aucun droit sur les services du système.
 - Les journaux d'administration indiquent l'utilisateur concerné, l'auteur et le compte MSP par leurs identifiants, sans adresse e-mail ni mot de passe.
 
 ---

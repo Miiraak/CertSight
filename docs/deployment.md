@@ -190,8 +190,8 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 ## 5. Premier démarrage
 
 1. Ouvrir l'URL de CertSight dans un navigateur.
-2. Créer le compte MSP et son administrateur via l'écran d'inscription.
-3. Si l'instance n'héberge qu'un seul MSP, désactiver les inscriptions : `Registration__Enabled=false`, puis redémarrer le service Web.
+2. Créer le compte MSP et son administrateur via l'écran d'inscription. Ce premier compte est le propriétaire de l'installation : dès sa création, l'écran d'inscription disparaît et les autres utilisateurs se créent depuis **Utilisateurs**.
+3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). `Registration__Enabled=false` ferme l'inscription définitivement, y compris pour le premier compte.
 4. Configurer le serveur SMTP dans les paramètres du compte et envoyer un e-mail de test.
 
 ---
@@ -223,7 +223,7 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | Clé | Projet | Défaut | Rôle |
 |---|---|---|---|
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
-| `Registration:Enabled` | Web | `true` | Autorise la création de nouveaux comptes MSP (`false` : la page d'inscription répond 404) |
+| `Registration:Enabled` | Web | `true` | Autorise l'écran d'inscription : création du premier compte MSP, puis d'autres comptes si la console **Serveur** l'ouvre (`false` : la page d'inscription répond 404 dans tous les cas) |
 | `DataProtection:KeysPath` | Web, Worker | — | Dossier des clés de chiffrement, prévu avec les notifications SMTP ; sans effet aujourd'hui |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |

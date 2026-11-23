@@ -18,13 +18,14 @@ public sealed class AnonymousAccessTests
 
     [Theory]
     [InlineData("/Account/Login")]
-    [InlineData("/Account/Register")]
     [InlineData("/Account/AccessDenied")]
     [InlineData("/Account/Lockout")]
     [InlineData("/app.css")]
     public async Task PublicResourceIsServedToAnonymousUser(string path)
     {
-        await using var factory = new CertSightWebApplicationFactory(CertSightWebApplicationFactory.UnusedConnectionString);
+        // Registration disabled: whether the registration link shows would otherwise need the database.
+        await using var factory = new CertSightWebApplicationFactory(
+            CertSightWebApplicationFactory.UnusedConnectionString, registrationEnabled: false);
         using var client = factory.CreateHttpsClient();
 
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);

@@ -72,6 +72,7 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<MspRegistrationService>();
+        services.AddScoped<ServerSettingsService>();
         services.AddScoped<UserManagementService>();
 
         return services

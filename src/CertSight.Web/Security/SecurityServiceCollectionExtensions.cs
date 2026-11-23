@@ -21,6 +21,7 @@ internal static class SecurityServiceCollectionExtensions
     public static IServiceCollection AddCertSightSecurity(this IServiceCollection services)
     {
         services.AddOptions<RegistrationOptions>().BindConfiguration(RegistrationOptions.SectionName);
+        services.AddSingleton<RegistrationAvailability>();
 
         services.AddCascadingAuthenticationState();
         services.AddScoped<IdentityRedirectManager>();

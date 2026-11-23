@@ -3,7 +3,6 @@
 @attribute [AllowAnonymous]
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
-@inject IOptions<RegistrationOptions> RegistrationOptions
 @inject ILogger<Login> Logger
 
 <PageTitle>Connexion</PageTitle>
@@ -34,10 +33,9 @@
     </div>
     <button type="submit" class="w-100 btn btn-lg btn-primary">Se connecter</button>
 </EditForm>
-@if (RegistrationOptions.Value.Enabled)
-{
+<RegistrationGate>
     <p class="auth-links"><a href="Account/Register">Créer un compte MSP</a></p>
-}
+</RegistrationGate>
 
 @code {
     private string? errorMessage;

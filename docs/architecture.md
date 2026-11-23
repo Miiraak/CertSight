@@ -119,6 +119,7 @@ erDiagram
 | `Alert` | `Id`, `MspAccountId`, `MonitoredDomainId`, `Type`, `Severity` (`Info`, `Warning`, `Critical`), `State` (`Open`, `Acknowledged`, `Resolved`), `Message`, `FirstSeenAt`, `LastSeenAt`, `AcknowledgedAt`, `ResolvedAt` |
 | `WorkerHeartbeat` | Une ligne (`monitoring`), écrite par le Worker uniquement : `StartedAt`, `LastSeenAt`, intervalles, `IsBusy`, `Host`, `Version`, `LastCycleAt`, `LastCycleChecks`, `LastCycleDurationMs`, `LastError`, `LastPruneAt`, `LastPruneDeleted` |
 | `WorkerControl` | Une ligne (`monitoring`), écrite par le Web : `PausedAt`, `RestartRequestedAt`, `CycleRequestedAt`, `PruneRequestedAt` |
+| `ServerSettings` | Une ligne (`Id` = 1), réglages de l'installation modifiés depuis la console serveur : `PublicRegistrationEnabled` (création de comptes MSP après le premier), `UpdatedAt` |
 
 `WorkerHeartbeat` et `WorkerControl` sont globales à l'installation (pas de `MspAccountId`) : seule la console serveur y accède.
 

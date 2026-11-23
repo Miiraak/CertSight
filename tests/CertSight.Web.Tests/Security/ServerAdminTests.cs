@@ -69,6 +69,33 @@ public sealed class ServerAdminTests
     }
 
     [Fact]
+    public async Task ServerAdministratorOpensAndClosesMspRegistration()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString, publicRegistration: false);
+        using var owner = factory.CreateHttpsClient();
+        using var visitor = factory.CreateHttpsClient();
+        using var laterVisitor = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        using var closed = await visitor.GetAsync("/Account/Register", cancellationToken);
+        using var open = await FormClient.SubmitAsync(owner, "/admin/server", "registration-open", [], cancellationToken);
+        using var second = await FormClient.RegisterAsync(visitor, "Other MSP", "admin@other.ch", TestUsers.Password, cancellationToken);
+        using var close = await FormClient.SubmitAsync(owner, "/admin/server", "registration-close", [], cancellationToken);
+        using var closedAgain = await laterVisitor.GetAsync("/Account/Register", cancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, closed.StatusCode);
+        Assert.Equal("/admin/server", FormClient.RedirectPath(open));
+        Assert.Equal(HttpStatusCode.Redirect, second.StatusCode);
+        Assert.Equal("/admin/server", FormClient.RedirectPath(close));
+        Assert.Equal(HttpStatusCode.NotFound, closedAgain.StatusCode);
+        await using var context = database.CreateContext();
+        Assert.Equal(2, await context.MspAccounts.CountAsync(cancellationToken));
+        Assert.False((await context.ServerSettings.SingleAsync(cancellationToken)).PublicRegistrationEnabled);
+    }
+
+    [Fact]
     public async Task WorkerBannerEndpointRendersTheCurrentState()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

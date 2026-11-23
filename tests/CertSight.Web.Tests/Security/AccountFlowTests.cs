@@ -71,6 +71,27 @@ public sealed class AccountFlowTests
     }
 
     [Fact]
+    public async Task RegistrationClosesOnceTheFirstMspAccountExists()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString, publicRegistration: false);
+        using var first = factory.CreateHttpsClient();
+        using var visitor = factory.CreateHttpsClient();
+        var loginBefore = await visitor.GetStringAsync("/Account/Login", cancellationToken);
+
+        (await FormClient.RegisterAsync(first, "Contoso IT", Email, Password, cancellationToken)).Dispose();
+        using var page = await visitor.GetAsync("/Account/Register", cancellationToken);
+        var loginAfter = await visitor.GetStringAsync("/Account/Login", cancellationToken);
+
+        Assert.Contains("Account/Register", loginBefore, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
+        Assert.DoesNotContain("Account/Register", loginAfter, StringComparison.Ordinal);
+        await using var context = database.CreateContext();
+        Assert.Equal("Contoso IT", (await context.MspAccounts.SingleAsync(cancellationToken)).Name);
+    }
+
+    [Fact]
     public async Task UserCanLogOutAndLogInAgain()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
