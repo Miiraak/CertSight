@@ -1,6 +1,9 @@
 @page "/domains"
+@using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
 @inject DomainService Domains
+@inject MonitoringQueryService Monitoring
+@inject TimeProvider TimeProvider
 
 <PageTitle>Domaines</PageTitle>
 
@@ -24,6 +27,8 @@ else
                 <th scope="col">Nom d'hôte</th>
                 <th scope="col">Port</th>
                 <th scope="col">Domaine enregistré</th>
+                <th scope="col">Certificat</th>
+                <th scope="col">Jours restants</th>
                 <th scope="col">Surveillance</th>
                 <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
@@ -33,9 +38,11 @@ else
             {
                 <tr>
                     <td>@domain.OrganizationName</td>
-                    <td><HostnameLabel Hostname="@domain.Hostname" /></td>
+                    <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
                     <td>@domain.Port</td>
                     <td>@domain.RegistrableDomain</td>
+                    <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
+                    <td>@DaysOf(domain)</td>
                     <td>
                         @if (domain.IsEnabled)
                         {
@@ -64,6 +71,23 @@ else
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
+    private Dictionary<Guid, SslCertificateSnapshot> latest = [];
+    private DateTimeOffset now;
+
+    private SslStatus StatusOf(DomainListItem domain) =>
+        SslStatusEvaluator.Evaluate(latest.GetValueOrDefault(domain.Id), now);
+
+    private string DaysOf(DomainListItem domain) =>
+        latest.GetValueOrDefault(domain.Id) is { Succeeded: true, NotAfter: { } notAfter }
+            ? ExpirationEvaluator.DaysRemaining(notAfter, now).ToString()
+            : "—";
+
     // The tenant query filters limit client users to the domains of their organizations.
-    protected override async Task OnInitializedAsync() => domains = await Domains.ListAsync(HttpContext.RequestAborted);
+    protected override async Task OnInitializedAsync()
+    {
+        var loaded = await Domains.ListAsync(HttpContext.RequestAborted);
+        latest = await Monitoring.LatestSslAsync(HttpContext.RequestAborted);
+        now = TimeProvider.GetUtcNow();
+        domains = loaded;
+    }
 }

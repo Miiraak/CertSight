@@ -37,7 +37,19 @@ public static class DependencyInjection
         services.AddScoped<OrganizationService>();
         services.AddSingleton<IPublicSuffixList, PublicSuffixList>();
         services.AddScoped<DomainService>();
+        services.AddCertSightMonitoring(configuration);
 
+        return services;
+    }
+
+    public static IServiceCollection AddCertSightMonitoring(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.Configure<MonitoringOptions>(configuration.GetSection(MonitoringOptions.SectionName));
+        services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
+        services.AddSingleton<IDnsChecker, DnsChecker>();
+        services.AddScoped<DomainCheckRunner>();
+        services.AddScoped<MonitoringQueryService>();
         return services;
     }
 

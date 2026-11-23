@@ -13,6 +13,9 @@ internal sealed class MonitoredDomainConfiguration : IEntityTypeConfiguration<Mo
         builder.Property(d => d.Hostname).HasMaxLength(MonitoredDomain.HostnameMaxLength);
         builder.Property(d => d.RegistrableDomain).HasMaxLength(MonitoredDomain.HostnameMaxLength);
 
+        // Target of tenant-consistent composite foreign keys (MspAccountId, MonitoredDomainId).
+        builder.HasAlternateKey(d => new { d.MspAccountId, d.Id });
+
         builder.HasIndex(d => new { d.OrganizationId, d.Hostname, d.Port }).IsUnique();
 
         // Composite key guarantees that the domain and its organization belong to the same MSP account.

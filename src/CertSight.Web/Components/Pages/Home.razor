@@ -1,7 +1,105 @@
 @page "/"
+@attribute [Authorize]
+@using CertSight.Core.Monitoring
+@using CertSight.Infrastructure.Monitoring
+@using CertSight.Web.Components.Pages.Domains
+@inject MonitoringQueryService Monitoring
+@inject TimeProvider TimeProvider
 
-<PageTitle>CertSight</PageTitle>
+<PageTitle>Tableau de bord</PageTitle>
 
-<h1>CertSight</h1>
+<h1>Tableau de bord</h1>
 
-<p>Surveillance des certificats SSL/TLS, du DNS et des domaines.</p>
+@if (dashboard is not null)
+{
+    <div class="row g-3 mb-4">
+        <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
+        <Tile Title="Domaines" Value="dashboard.DomainCount" />
+        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Css="text-bg-success" />
+        <Tile Title="Expirent bientôt" Value="Count(SslStatus.Notice) + Count(SslStatus.Warning) + Count(SslStatus.Critical)" Css="text-bg-warning" />
+        <Tile Title="Expirés" Value="Count(SslStatus.Expired)" Css="text-bg-danger" />
+        <Tile Title="Invalides" Value="Count(SslStatus.Invalid)" Css="text-bg-danger" />
+        <Tile Title="Injoignables" Value="Count(SslStatus.Unreachable)" Css="text-bg-dark" />
+        <Tile Title="Non vérifiés" Value="Count(SslStatus.NotChecked)" Css="text-bg-secondary" />
+    </div>
+
+    <h2>Certificats à surveiller</h2>
+    @if (dashboard.NeedingAttention.Count == 0)
+    {
+        <p>Aucun certificat à surveiller.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead><tr><th>Organisation</th><th>Domaine</th><th>État</th><th>Expiration</th><th>Jours restants</th></tr></thead>
+            <tbody>
+                @foreach (var d in dashboard.NeedingAttention)
+                {
+                    <tr>
+                        <td>@d.OrganizationName</td>
+                        <td><a href="domains/@d.DomainId">@d.Hostname</a></td>
+                        <td><SslStatusBadge Status="d.Status" /></td>
+                        <td>@(d.NotAfter?.ToString("d") ?? "—")</td>
+                        <td>@(d.DaysRemaining?.ToString() ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h2>Derniers contrôles</h2>
+    @if (dashboard.LatestChecks.Count == 0)
+    {
+        <p>Aucun contrôle pour le moment.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead><tr><th>Date</th><th>Domaine</th><th>État</th></tr></thead>
+            <tbody>
+                @foreach (var c in dashboard.LatestChecks)
+                {
+                    <tr>
+                        <td>@c.CheckedAt.ToString("g")</td>
+                        <td><a href="domains/@c.DomainId">@c.Hostname</a></td>
+                        <td><SslStatusBadge Status="c.Status" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h2>Dernières modifications DNS</h2>
+    @if (dashboard.LatestDnsChanges.Count == 0)
+    {
+        <p>Aucune modification détectée.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead><tr><th>Date</th><th>Domaine</th><th>Modifications</th></tr></thead>
+            <tbody>
+                @foreach (var c in dashboard.LatestDnsChanges)
+                {
+                    <tr>
+                        <td>@c.CheckedAt.ToString("g")</td>
+                        <td><a href="domains/@c.DomainId">@c.Hostname</a></td>
+                        <td>@string.Join(" ; ", c.Changes)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private Dashboard? dashboard;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() =>
+        dashboard = await Monitoring.GetDashboardAsync(HttpContext.RequestAborted);
+
+    private int Count(SslStatus status) => dashboard!.StatusCounts[status];
+}

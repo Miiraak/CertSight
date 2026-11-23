@@ -167,3 +167,15 @@ Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection
 - la règle de [CONTRIBUTING.md](../CONTRIBUTING.md) : toute modification de `main` passe par une pull request dont la CI est verte.
 
 Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Surveillance (MVP)
+
+Le Worker vérifie périodiquement (SSL/TLS puis DNS) chaque domaine actif ; le bouton « Vérifier maintenant » de la page d'un domaine fait de même à la demande. Réglages (section `Monitoring`, Worker) :
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `CheckInterval` | `06:00:00` | Délai entre deux contrôles d'un domaine |
+| `PollInterval` | `00:01:00` | Fréquence de recherche des domaines à contrôler |
+| `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
+| `MaxParallelChecks` | `4` | Contrôles simultanés |
+| `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
