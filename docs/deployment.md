@@ -218,4 +218,20 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 
 ## 8. Référence de configuration
 
-Les clés de configuration disponibles sont décrites dans [architecture.md](architecture.md#8-configuration).
+Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Environment}.json`, puis variables d'environnement (`Section__Cle`, par exemple `Monitoring__PollInterval`). Les services Web et Worker doivent partager la **même** chaîne de connexion.
+
+| Clé | Projet | Défaut | Rôle |
+|---|---|---|---|
+| `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
+| `Registration:Enabled` | Web | `true` | Autorise la création de nouveaux comptes MSP (`false` : la page d'inscription répond 404) |
+| `DataProtection:KeysPath` | Web, Worker | — | Dossier des clés de chiffrement, prévu avec les notifications SMTP ; sans effet aujourd'hui |
+| `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
+| `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
+| `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle |
+| `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément |
+| `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
+| `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
+| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
+| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Désactive la garde anti-SSRF : tests et laboratoire uniquement (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
+
+L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (menu **Paramètres**). Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS et les serveurs RDAP en HTTPS.

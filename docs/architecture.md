@@ -1,6 +1,6 @@
 # Architecture technique — CertSight
 
-Ce document précise l'architecture décrite dans le [README](../README.md) (§5 à §7) et fixe les conventions que le code doit respecter.
+Ce document précise l'architecture décrite dans le [document de conception](conception.md) (§5 à §7) et fixe les conventions que le code doit respecter.
 
 - [1. Vue d'ensemble](#1-vue-densemble)
 - [2. Structure de la solution](#2-structure-de-la-solution)
@@ -122,7 +122,7 @@ erDiagram
 
 `WorkerHeartbeat` et `WorkerControl` sont globales à l'installation (pas de `MspAccountId`) : seule la console serveur y accède.
 
-Distinction nom d'hôte / domaine enregistré (README §6) : `Hostname` (ex. `www.client.ch`) est utilisé pour SSL et DNS ; `RegistrableDomain` (ex. `client.ch`), calculé à partir de la Public Suffix List, est utilisé pour RDAP.
+Distinction nom d'hôte / domaine enregistré (conception §6) : `Hostname` (ex. `www.client.ch`) est utilisé pour SSL et DNS ; `RegistrableDomain` (ex. `client.ch`), calculé à partir de la Public Suffix List, est utilisé pour RDAP.
 
 Chaque contrôle écrit un snapshot, y compris en cas d'échec (`Succeeded = false` avec le message d'erreur). Les champs `CertificateChanged` et `Changes` indiquent si le résultat diffère du dernier snapshot réussi ; ils alimentent les alertes de modification. Le dernier snapshot de chaque type donne l'état courant d'un domaine ; les plus anciens sont supprimés par la rétention.
 
@@ -197,29 +197,16 @@ sequenceDiagram
 - **Déduplication :** une seule alerte non résolue par (`MonitoredDomainId`, `Type`), garantie par un index unique partiel sur les alertes dont l'état n'est pas `Resolved`.
 - **Cycle de vie :** `Open` → `Acknowledged` → `Resolved`. Une alerte est résolue automatiquement lorsque la condition disparaît, et rouverte si sa gravité augmente après une prise en charge.
 - **Évaluation :** `AlertEvaluator` (`Core`) transforme les derniers résultats d'un domaine en conditions d'alerte ; `AlertService` (`Infrastructure`) les compare aux alertes existantes après chaque contrôle.
-- **Gravités :** expiration d'un certificat ou d'un nom de domaine à 30 jours (`Info`), 14 jours (`Warning`), 7 jours ou expiré (`Critical`) ; certificat invalide (`Critical`) ; certificat ou DNS modifié (`Info`) ; trois échecs SSL ou DNS consécutifs (`Warning`). Le détail figure dans [surveillance.md](surveillance.md#4-alertes).
+- **Gravités :** expiration d'un certificat ou d'un nom de domaine à 30 jours (`Info`), 14 jours (`Warning`), 7 jours ou expiré (`Critical`) ; certificat invalide (`Critical`) ; certificat ou DNS modifié (`Info`) ; trois échecs SSL ou DNS consécutifs (`Warning`). Le détail figure dans [guide-utilisateur.md](guide-utilisateur.md#3-alertes).
 - **Notifications e-mail :** non livrées. Elles utiliseront une table d'envoi (outbox) alimentée à l'ouverture et à l'escalade d'une alerte, vidée par le Worker via SMTP (Sprint 05, tâches S05-06 à S05-08 de la [roadmap](ROADMAP.md)).
 
 ---
 
 ## 8. Configuration
 
-Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Environment}.json`, puis variables d'environnement (`Section__Cle`).
+Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Environment}.json`, puis variables d'environnement (`Section__Cle`). La liste complète des clés (chaîne de connexion, inscription, réglages `Monitoring`) est dans [deployment.md §8](deployment.md#8-référence-de-configuration), qui en est la référence unique.
 
-| Clé | Projet | Défaut | Rôle |
-|---|---|---|---|
-| `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
-| `Registration:Enabled` | Web | `true` | Autorise la création de nouveaux comptes MSP |
-| `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler |
-| `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie et lecture des ordres de la console |
-| `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle |
-| `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément |
-| `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP |
-| `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli |
-| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
-| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Autorise les contrôles vers des adresses privées (voir [security.md](security.md)) |
-
-L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle ne sont pas dans la configuration : ils se règlent par compte MSP dans l'interface (**Paramètres**), voir [surveillance.md](surveillance.md#3-piloter-la-surveillance).
+Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (**Paramètres**, entité `MonitoringSettings`), voir le [guide utilisateur](guide-utilisateur.md#21-paramètres-du-compte).
 
 ---
 
@@ -228,10 +215,10 @@ L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type d
 | Sujet | Décision | Justification |
 |---|---|---|
 | Framework | .NET 10 (LTS) | Support long terme, cohérent avec un produit commercial |
-| Interface | Blazor Web App, rendu Interactive Server | README §5.1 ; un seul langage, pas d'API publique à exposer pour le MVP |
+| Interface | Blazor Web App, rendu Interactive Server | Conception §5.1 ; un seul langage, pas d'API publique à exposer pour le MVP |
 | Format de solution | `.slnx` | Format par défaut du SDK .NET 10 |
-| Versions des paquets | Gestion centralisée (`Directory.Packages.props`) | Alignement des versions entre projets (README §5.1) |
-| Base de données | PostgreSQL 18, EF Core + Npgsql | README §5.1 |
+| Versions des paquets | Gestion centralisée (`Directory.Packages.props`) | Alignement des versions entre projets (conception §5.1) |
+| Base de données | PostgreSQL 18, EF Core + Npgsql | Conception §5.1 |
 | Migrations en production | Bundle de migration EF Core livré avec la release | Exécution explicite et contrôlée, sans SDK sur le serveur |
 | DNS | DnsClient.NET | `System.Net.Dns` ne fournit pas MX, NS ni CNAME |
 | RDAP | `HttpClient` + fichier d'amorçage IANA | Protocole standard, aucune dépendance supplémentaire |
@@ -239,7 +226,7 @@ L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type d
 | SMTP (à venir) | MailKit | `System.Net.Mail.SmtpClient` est déconseillé par Microsoft |
 | Secrets (à venir, avec le SMTP) | ASP.NET Core Data Protection | Chiffrement intégré, adapté à Windows et Linux |
 | Heure courante | `TimeProvider` | Règles métier testables de manière déterministe |
-| Tests | xUnit v3 sur Microsoft.Testing.Platform ; PostgreSQL réel pour l'intégration | README §5.1 ; modèle par défaut de xUnit v3 ; les filtres globaux et le verrouillage doivent être testés sur le vrai moteur |
-| Hébergement | Web et Worker avec `UseWindowsService` / `UseSystemd` | README §5.4 ; services natifs Windows et Linux, Docker non obligatoire |
+| Tests | xUnit v3 sur Microsoft.Testing.Platform ; PostgreSQL réel pour l'intégration | Conception §5.1 ; modèle par défaut de xUnit v3 ; les filtres globaux et le verrouillage doivent être testés sur le vrai moteur |
+| Hébergement | Web et Worker avec `UseWindowsService` / `UseSystemd` | Conception §5.4 ; services natifs Windows et Linux, Docker non obligatoire |
 | Communication Web ↔ Worker | Uniquement par la base (`WorkerHeartbeats`, `WorkerControls`) | Pas de port ni de canal supplémentaire à sécuriser ; fonctionne sur une ou plusieurs machines |
 | Redémarrage du Worker | Arrêt du processus sur ordre, relance par le gestionnaire de services | Évite de donner au Web le droit de piloter les services du système |

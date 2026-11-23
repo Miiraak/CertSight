@@ -1,0 +1,19 @@
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+    authors:
+      - dependabot
+  categories:
+    - title: Nouvelles fonctionnalités
+      labels: [feature, enhancement]
+    - title: Corrections
+      labels: [bug]
+    - title: Sécurité
+      labels: [security]
+    - title: Documentation
+      labels: [documentation]
+    - title: Dépendances et outillage
+      labels: [dependencies, ci, chore]
+    - title: Autres changements
+      labels: ["*"]

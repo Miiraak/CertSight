@@ -1,7 +1,7 @@
 # Roadmap POC / MVP — CertSight
 
-Ce document traduit le [README](../README.md) (document de référence du projet) en un plan de livraison concret.
-En cas de divergence, le README fait foi pour le **quoi** ; ce document fait foi pour le **quand** et le **comment**.
+Ce document traduit le [document de conception](conception.md) (référence du projet) en un plan de livraison concret.
+En cas de divergence, la conception fait foi pour le **quoi** ; ce document fait foi pour le **quand** et le **comment**.
 
 - [1. Vue d'ensemble](#1-vue-densemble)
 - [2. Jalons](#2-jalons)
@@ -47,7 +47,7 @@ Durée indicative d'un sprint : **2 semaines**.
 
 **But :** prouver la faisabilité technique de bout en bout sur le cas d'usage central (certificats SSL/TLS).
 
-Le POC correspond à la « première version exploitable » du README (§10.1). Il est atteint lorsqu'un utilisateur peut :
+Le POC correspond à la « première version exploitable » de la conception (§10.1). Il est atteint lorsqu'un utilisateur peut :
 
 - [ ] Se connecter à l'application.
 - [ ] Créer un compte MSP.
@@ -63,7 +63,7 @@ Limites assumées du POC : contrôles déclenchés manuellement, pas de DNS ni d
 
 **But :** disposer d'un produit installable et démontrable auprès de MSP pilotes.
 
-Le MVP est atteint lorsque l'ensemble des critères de réussite technique du README (§11) sont remplis :
+Le MVP est atteint lorsque l'ensemble des critères de réussite technique de la conception (§11) sont remplis :
 
 - [ ] L'application peut être installée et démarrée sur Windows et Linux à partir des artefacts de release.
 - [ ] PostgreSQL est correctement configuré via la procédure documentée.
@@ -96,7 +96,7 @@ Une tâche est terminée lorsque :
 2. La CI est verte (dépendances vulnérables, format, build, tests unitaires et d'intégration).
 3. Les règles métier ajoutées sont couvertes par des tests.
 4. Les accès aux données respectent l'isolation multi-clients (voir [security.md](security.md)).
-5. La documentation concernée est à jour (`docs/`, README si le périmètre change).
+5. La documentation concernée est à jour (`docs/`, README racine, conception si le périmètre change).
 6. Aucun secret n'est présent dans le code, les logs ou la configuration versionnée.
 
 ### 3.3. Definition of Done (sprint)
@@ -268,7 +268,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 
 ## 5. Piste parallèle : validation commerciale
 
-Conformément au README (§9 et §11.1), la viabilité commerciale est validée séparément de la réussite technique.
+Conformément à la conception (§9 et §11.1), la viabilité commerciale est validée séparément de la réussite technique.
 
 | Moment | Action | Résultat attendu |
 |---|---|---|
@@ -290,13 +290,13 @@ Conformément au README (§9 et §11.1), la viabilité commerciale est validée 
 | Bruit d'alertes | Moyen | Déduplication et notification uniquement à l'ouverture et à l'escalade |
 | Contrôles réseau lents bloquant la supervision | Moyen | Délais d'expiration, parallélisme borné, isolation des erreurs |
 | Délivrabilité des e-mails | Faible | E-mail de test, documentation SPF/DKIM côté client |
-| Dérive du périmètre | Moyen | Toute fonctionnalité de §4.2/§4.3 du README est reportée après le MVP |
+| Dérive du périmètre | Moyen | Toute fonctionnalité de §4.2/§4.3 de la conception est reportée après le MVP |
 
 ---
 
 ## 7. Après le MVP
 
-Les fonctionnalités complémentaires du README (§4.2) sont planifiées après `v1.0.0`, dans l'ordre de priorité issu des retours des MSP pilotes :
+Les fonctionnalités complémentaires de la conception (§4.2) sont planifiées après `v1.0.0`, dans l'ordre de priorité issu des retours des MSP pilotes :
 
 - Seuils d'alerte personnalisables.
 - Gestion avancée des notifications.

@@ -1,6 +1,6 @@
 # Sécurité — CertSight
 
-Ce document détaille les exigences de sécurité du [README](../README.md) (§8). Il sert de référence pendant le développement et de grille pour la revue de sécurité du Sprint 06.
+Ce document détaille les exigences de sécurité du [document de conception](conception.md) (§8). Il sert de référence pendant le développement et de grille pour la revue de sécurité du Sprint 06.
 
 Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
 

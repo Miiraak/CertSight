@@ -1,0 +1,22 @@
+# PostgreSQL pour le développement local uniquement.
+# Les identifiants correspondent à ceux de docs/development.md.
+services:
+  db:
+    image: postgres:18
+    container_name: certsight-db
+    environment:
+      POSTGRES_USER: certsight
+      POSTGRES_PASSWORD: certsight
+      POSTGRES_DB: certsight
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - certsight-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certsight -d certsight"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  certsight-db:

@@ -1,17 +1,14 @@
-# Surveillance et administration — CertSight
+# Guide utilisateur — CertSight
 
-Ce guide explique comment fonctionne la surveillance (SSL/TLS, DNS, nom de domaine), comment la piloter depuis l'interface, comment administrer les comptes et le serveur, et comment la tester avec des domaines de démonstration.
+Ce guide explique comment utiliser CertSight au quotidien : piloter la surveillance SSL/TLS, DNS et nom de domaine, lire les alertes, gérer les comptes et administrer le serveur depuis la console. Pour installer et vérifier l'application pas à pas, suivre [tester.md](tester.md) ; pour les réglages du Worker, voir [deployment.md §8](deployment.md#8-référence-de-configuration).
 
 - [1. Principe de fonctionnement](#1-principe-de-fonctionnement)
-- [2. Mise en route locale](#2-mise-en-route-locale)
-- [3. Piloter la surveillance](#3-piloter-la-surveillance)
-- [4. Alertes](#4-alertes)
-- [5. Gestion des comptes](#5-gestion-des-comptes)
-- [6. Console serveur](#6-console-serveur)
-- [7. Réglages techniques](#7-réglages-techniques)
-- [8. Tester avec des domaines de démonstration](#8-tester-avec-des-domaines-de-démonstration)
-- [9. Dépannage](#9-dépannage)
-- [10. Limites connues](#10-limites-connues)
+- [2. Piloter la surveillance](#2-piloter-la-surveillance)
+- [3. Alertes](#3-alertes)
+- [4. Gestion des comptes](#4-gestion-des-comptes)
+- [5. Console serveur](#5-console-serveur)
+- [6. Dépannage](#6-dépannage)
+- [7. Limites connues](#7-limites-connues)
 
 ---
 
@@ -34,38 +31,15 @@ Pour chaque domaine actif, trois types de contrôle existent :
 
 Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP (mis en cache 10 minutes).
 
-Le Worker passe en revue les domaines toutes les 15 secondes (`PollInterval`) et ne lance que les contrôles arrivés à échéance, jusqu'à 8 à la fois. Chaque contrôle a un délai maximum (15 secondes par défaut, `CheckTimeout`) : un domaine lent ou injoignable ne retarde pas les autres. Un échec est enregistré comme résultat « échec » avec son message d'erreur.
+Le fonctionnement détaillé du Worker est décrit dans [architecture.md §6](architecture.md#6-moteur-de-supervision). En bref, il passe en revue les domaines toutes les 15 secondes (`PollInterval`) et ne lance que les contrôles arrivés à échéance, jusqu'à 8 à la fois. Chaque contrôle a un délai maximum (15 secondes par défaut, `CheckTimeout`) : un domaine lent ou injoignable ne retarde pas les autres. Un échec est enregistré comme résultat « échec » avec son message d'erreur.
 
 Tous les contrôles sortants passent par la garde anti-SSRF (voir [security.md](security.md#3-sécurité-des-contrôles-réseau)) : un nom d'hôte qui se résout vers une adresse privée ou réservée est refusé.
 
 ---
 
-## 2. Mise en route locale
+## 2. Piloter la surveillance
 
-1. Démarrer PostgreSQL et définir `ConnectionStrings__CertSight` pour le Web et le Worker (voir [development.md](development.md#2-mise-en-place)).
-2. Lancer le Web en environnement `Development` : il applique les migrations au démarrage. Ailleurs, appliquer la migration avec `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`.
-
-   ```bash
-   dotnet run --project src/CertSight.Web
-   ```
-
-3. Dans un second terminal, lancer le Worker :
-
-   ```bash
-   dotnet run --project src/CertSight.Worker
-   ```
-
-4. Ouvrir `https://localhost:7117/Account/Register` et créer le compte MSP et son administrateur.
-5. Créer une organisation (menu **Organisations**), puis ajouter un domaine (menu **Domaines → Nouveau domaine**).
-6. Ouvrir la page du domaine et cliquer sur **Tout vérifier** : les trois panneaux (certificat, nom de domaine, DNS) se remplissent.
-
-Le Web et le Worker doivent pouvoir joindre les domaines surveillés (TCP sur le port du domaine) et disposer d'un résolveur DNS. Le Worker doit tourner en permanence : sans lui, aucune vérification automatique n'a lieu (seules les vérifications immédiates depuis l'interface fonctionnent).
-
----
-
-## 3. Piloter la surveillance
-
-### 3.1. Paramètres du compte
+### 2.1. Paramètres du compte
 
 Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous les domaines du compte :
 
@@ -78,7 +52,7 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 
-### 3.2. Vérifications immédiates
+### 2.2. Vérifications immédiates
 
 | Où | Bouton | Effet |
 |---|---|---|
@@ -88,7 +62,7 @@ La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier
 
 Un domaine peut être désactivé (modification du domaine) : il n'est plus contrôlé, mais son historique est conservé.
 
-### 3.3. Bannière d'état du Worker
+### 2.3. Bannière d'état du Worker
 
 La bannière affichée sur l'accueil, la liste des domaines et les paramètres reflète l'état réel du Worker et se met à jour seule toutes les 15 secondes, sans recharger la page.
 
@@ -101,7 +75,7 @@ La bannière affichée sur l'accueil, la liste des domaines et les paramètres r
 
 Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y compris pendant un cycle long : un cycle lent ne déclenche donc pas de fausse alerte.
 
-### 3.4. Statuts SSL
+### 2.4. Statuts SSL
 
 | Statut | Cause |
 |---|---|
@@ -114,7 +88,7 @@ Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y
 
 ---
 
-## 4. Alertes
+## 3. Alertes
 
 Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les alertes sont recalculées à partir des derniers résultats :
 
@@ -136,7 +110,7 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 
 ---
 
-## 5. Gestion des comptes
+## 4. Gestion des comptes
 
 Menu **Utilisateurs** (administrateur MSP). Les opérations sont limitées aux utilisateurs du compte MSP et journalisées.
 
@@ -162,7 +136,7 @@ Garde-fous : on ne peut pas agir sur son propre compte (désactivation, rôle, s
 
 ---
 
-## 6. Console serveur
+## 5. Console serveur
 
 Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes MSP de l'installation : la console est donc réservée aux administrateurs du **plus ancien compte MSP** (le propriétaire de l'installation). Les autres utilisateurs obtiennent un refus d'accès et ne voient pas le menu.
 
@@ -181,73 +155,13 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 | **Purger l'historique maintenant** | Applique la rétention tout de suite |
 | **Redémarrer le Worker** | Arrête le processus du Worker |
 
-**Redémarrer le Worker** ne fait que l'arrêter. Il repart seul s'il est géré par un service qui redémarre les processus arrêtés : systemd avec `Restart=always` ou service Windows avec une action de reprise (voir [deployment.md](deployment.md)). Avec `dotnet run`, il faut le relancer à la main.
+**Redémarrer le Worker** ne fait que l'arrêter. Il repart seul s'il est géré par un service qui redémarre les processus arrêtés : systemd avec `Restart=always` ou service Windows avec une action de reprise (voir [deployment.md](deployment.md#34-services)). Avec `dotnet run`, il faut le relancer à la main.
 
 **Diagnostic des modules** (**Lancer le diagnostic**) : teste la base de données, la résolution DNS, la connexion TLS sortante et l'accès au registre RDAP en interrogeant `iana.org`, et affiche le résultat de chaque module. À utiliser en premier quand tous les contrôles échouent.
 
 ---
 
-## 7. Réglages techniques
-
-Section `Monitoring` de la configuration du Worker (variable d'environnement `Monitoring__<Clé>`). Le Web lit `CheckTimeout`, `RdapBootstrapUrl`, `RdapBaseUrl` et `AllowPrivateAddresses` pour les vérifications immédiates.
-
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `PollInterval` | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
-| `HeartbeatInterval` | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle ; délai de prise en compte des ordres de la console |
-| `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
-| `MaxParallelChecks` | `8` | Nombre de contrôles simultanés |
-| `RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
-| `RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
-| `RetentionPeriod` | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
-| `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF : tests et laboratoire uniquement |
-
-Section `Registration` du Web : `Registration__Enabled=false` désactive l'inscription publique (la page répond 404).
-
----
-
-## 8. Tester avec des domaines de démonstration
-
-Le site [badssl.com](https://badssl.com) publie volontairement des serveurs HTTPS aux certificats défectueux. Ils servent à vérifier que chaque statut et chaque alerte s'affiche correctement. Le Web et le Worker doivent avoir accès à Internet.
-
-### 8.1. Procédure
-
-1. Créer une organisation de test (ex. « Démo »).
-2. Ajouter chacun des domaines du tableau ci-dessous avec le port **443** (**Domaines → Nouveau domaine**).
-3. Dans la liste des domaines, cliquer sur **Tout vérifier maintenant**.
-4. Attendre quelques secondes, puis recharger la liste, l'accueil et la page **Alertes**.
-5. Comparer avec les résultats attendus.
-
-### 8.2. Domaines à ajouter
-
-| Nom d'hôte | Situation simulée | Résultat SSL attendu | Alerte attendue |
-|---|---|---|---|
-| `badssl.com` | Certificat valide (référence) | **Valide** | Aucune alerte SSL |
-| `expired.badssl.com` | Certificat expiré | **Expiré** | Expiration du certificat (Critique) et certificat invalide (Critique) |
-| `wrong.host.badssl.com` | Certificat émis pour un autre nom d'hôte | **Invalide** (nom d'hôte non couvert) | Certificat invalide (Critique) |
-| `self-signed.badssl.com` | Certificat auto-signé | **Invalide** (chaîne non fiable) | Certificat invalide (Critique) |
-| `untrusted-root.badssl.com` | Autorité de certification racine inconnue | **Invalide** (chaîne non fiable) | Certificat invalide (Critique) |
-| `unknown.nothere.no` | Domaine inexistant : hôte injoignable | **Injoignable** | Échecs répétés (Avertissement) après 3 contrôles consécutifs |
-
-### 8.3. Ce que l'on observe pour chaque contrôle
-
-- **DNS** : les cinq domaines `badssl.com` affichent leurs enregistrements `A` (et `AAAA` selon le cas). Pour `unknown.nothere.no`, le DNS répond « domaine inexistant » : le contrôle réussit avec **0 enregistrement**, c'est normal.
-- **Nom de domaine (RDAP)** : les cinq domaines `badssl.com` partagent le même domaine enregistré (`badssl.com`) : une seule interrogation RDAP, avec le registrar et la date d'expiration. Pour `unknown.nothere.no`, le contrôle est en **échec** (« Le registre RDAP… ne connaît pas nothere.no ») : un message d'erreur clair remplace les dates.
-- **Injoignable** : le SSL de `unknown.nothere.no` échoue avec un message d'erreur sur la page du domaine. L'alerte « Échecs répétés » n'apparaît qu'au troisième échec consécutif : cliquer trois fois sur **Tout vérifier** sur la page du domaine.
-
-### 8.4. Tester l'automatisme du Worker
-
-1. Ajouter un nouveau domaine (par exemple `sha256.badssl.com`) sans cliquer sur un bouton de vérification : le Worker le contrôle de lui-même à son prochain passage (15 secondes au plus) puisqu'il n'a jamais été vérifié.
-2. Arrêter le Worker : la bannière **Surveillance automatique inactive** apparaît en 30 secondes au moins, 45 au plus. Le relancer : elle disparaît seule.
-3. Dans **Serveur**, lancer le diagnostic, un cycle, une mise en pause puis une reprise, et observer la bannière.
-
-### 8.5. Tester un domaine interne ou un domaine à vous
-
-Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x`, `127.0.0.1`…) est refusé par la garde anti-SSRF et apparaît **Injoignable** avec le message « adresse privée ou réservée ». Pour surveiller des services internes ou tester avec un serveur local, définir `Monitoring__AllowPrivateAddresses=true` pour le Web et le Worker, puis les redémarrer. Cette option est réservée au laboratoire.
-
----
-
-## 9. Dépannage
+## 6. Dépannage
 
 | Symptôme | Cause probable | Action |
 |---|---|---|
@@ -255,15 +169,15 @@ Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x
 | Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Ouvrir **Serveur**, lancer le diagnostic, lire le message de la dernière erreur |
 | Le statut d'un domaine reste « Non vérifié » | Contrôle désactivé dans les paramètres, domaine désactivé ou Worker arrêté | Vérifier les paramètres, puis cliquer sur **Tout vérifier** |
 | Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic de la console serveur |
-| Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir §8.5 |
+| Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
-| « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md)) |
+| « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md#34-services)) |
 | Le menu **Serveur** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
 
 ---
 
-## 10. Limites connues
+## 7. Limites connues
 
 - Les notifications par e-mail (SMTP) ne sont pas encore livrées : les alertes sont consultables dans l'interface (voir [ROADMAP.md](ROADMAP.md), Sprint 05).
 - La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté.

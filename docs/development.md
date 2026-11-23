@@ -28,15 +28,10 @@ Dans Visual Studio 2026, ouvrir ensuite `CertSight.slnx`.
 
 ### 2.2. Démarrer PostgreSQL
 
-Le plus simple en développement est un conteneur Docker (Docker reste facultatif en production) :
+Le plus simple en développement est le conteneur défini par `compose.yaml` à la racine (Docker reste facultatif en production) :
 
 ```bash
-docker run -d --name certsight-db \
-  -e POSTGRES_USER=certsight \
-  -e POSTGRES_PASSWORD=certsight \
-  -e POSTGRES_DB=certsight \
-  -p 5432:5432 \
-  postgres:18
+docker compose up -d
 ```
 
 Une installation locale de PostgreSQL 18 convient aussi, avec un rôle `certsight` / `certsight` disposant du droit `CREATEDB` (requis par les tests d'intégration).
@@ -170,6 +165,6 @@ Le processus de contribution (branches, commits, pull requests) est décrit dans
 
 ## 7. Surveillance, administration et tests de bout en bout
 
-Le fonctionnement du Worker, les paramètres, la gestion des comptes, la console serveur, les réglages `Monitoring` et la procédure de test avec des domaines de démonstration (`badssl.com`, `unknown.nothere.no`) sont décrits dans [surveillance.md](surveillance.md).
+La procédure de test de bout en bout (compte, domaines de démonstration `badssl.com` et `unknown.nothere.no`, Worker, console serveur) est dans [tester.md](tester.md). Le fonctionnement de la surveillance, la gestion des comptes et la console serveur sont décrits dans le [guide utilisateur](guide-utilisateur.md) ; les réglages `Monitoring` dans [deployment.md §8](deployment.md#8-référence-de-configuration).
 
 Mise en route locale en bref : démarrer PostgreSQL, lancer `src/CertSight.Web` (en `Development`, il applique les migrations), lancer `src/CertSight.Worker` dans un second terminal, puis créer le compte MSP (voir [§2.6](#26-créer-le-premier-compte)).

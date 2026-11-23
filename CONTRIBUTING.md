@@ -4,7 +4,8 @@ Merci de contribuer à CertSight. Ce guide décrit le processus à suivre pour t
 
 Documents de référence :
 
-- [README](README.md) — vision et périmètre du produit.
+- [Index de la documentation](docs/README.md) — tous les documents, par profil.
+- [Conception](docs/conception.md) — vision et périmètre du produit.
 - [Roadmap POC / MVP](docs/ROADMAP.md) — planification et Definition of Done.
 - [Architecture](docs/architecture.md) — structure et conventions techniques.
 - [Développement](docs/development.md) — mise en place de l'environnement et tests.
