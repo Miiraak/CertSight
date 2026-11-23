@@ -46,10 +46,14 @@ internal static class SecurityServiceCollectionExtensions
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(AuthorizationPolicies.RequireMspAdmin, policy => policy.RequireRole(Roles.MspAdmin))
             .AddPolicy(AuthorizationPolicies.RequireMspOperator, policy => policy.RequireRole(Roles.MspAdmin, Roles.MspOperator))
+            .AddPolicy(AuthorizationPolicies.RequireServerAdmin, policy => policy
+                .RequireRole(Roles.MspAdmin)
+                .AddRequirements(new ServerAdminRequirement()))
             .AddPolicy(AuthorizationPolicies.RequireOrganizationAccess, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new OrganizationAccessRequirement()));
         services.AddSingleton<IAuthorizationHandler, OrganizationAccessHandler>();
+        services.AddSingleton<IAuthorizationHandler, ServerAdminHandler>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, TenantCircuitHandler>());
 
         return services;
