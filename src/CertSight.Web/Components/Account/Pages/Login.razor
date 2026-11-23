@@ -3,7 +3,6 @@
 @attribute [AllowAnonymous]
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
-@inject ILogger<Login> Logger
 
 <PageTitle>Connexion</PageTitle>
 
@@ -57,7 +56,6 @@
         }
         else if (result.IsLockedOut)
         {
-            Logger.LogWarning("User account locked out.");
             RedirectManager.RedirectTo("Account/Lockout");
         }
         else

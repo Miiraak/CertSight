@@ -85,6 +85,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 - À la livraison des notifications SMTP : le mot de passe SMTP sera chiffré avec ASP.NET Core Data Protection avant enregistrement et ne sera jamais renvoyé à l'interface (champ « inchangé » si vide). Les clés Data Protection seront stockées dans un dossier protégé par les permissions du système de fichiers et, sous Windows, par DPAPI.
 - La chaîne de connexion PostgreSQL est fournie par variable d'environnement ou fichier de configuration non versionné, lisible uniquement par le compte de service.
 - Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
+- Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration (utilisateurs, organisations, domaines, paramètres, console serveur).
 - Aucun secret réel n'est versionné ; en développement, utiliser `dotnet user-secrets`.
 
 ---

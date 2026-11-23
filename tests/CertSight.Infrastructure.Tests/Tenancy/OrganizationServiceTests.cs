@@ -2,6 +2,7 @@ using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CertSight.Infrastructure.Tests.Tenancy;
 
@@ -35,7 +36,7 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         var tenant = AdminOf(_accountA);
         await using var context = _database.CreateContext(tenant);
 
-        var created = await new OrganizationService(context, tenant).CreateAsync("  Client A2 ", cancellationToken);
+        var created = await new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance).CreateAsync("  Client A2 ", cancellationToken);
 
         await using var check = _database.CreateContext(tenant);
         var saved = await check.Organizations.SingleAsync(o => o.Id == created.Id, cancellationToken);
@@ -49,7 +50,7 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         await using var context = _database.CreateContext(tenant);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => new OrganizationService(context, tenant).CreateAsync("Client", TestContext.Current.CancellationToken));
+            () => new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance).CreateAsync("Client", TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -58,7 +59,7 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         var cancellationToken = TestContext.Current.CancellationToken;
         var tenant = AdminOf(_accountA);
         await using var context = _database.CreateContext(tenant);
-        var service = new OrganizationService(context, tenant);
+        var service = new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance);
 
         var list = await service.ListAsync(cancellationToken);
         var found = await service.FindAsync(_b1.Id, cancellationToken);
@@ -80,7 +81,7 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         var tenant = AdminOf(_accountA);
         await using var context = _database.CreateContext(tenant);
 
-        var result = await new OrganizationService(context, tenant).DeleteAsync(_a1.Id, cancellationToken);
+        var result = await new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance).DeleteAsync(_a1.Id, cancellationToken);
 
         await using var check = _database.CreateContext(tenant);
         Assert.Equal(OrganizationDeletionResult.Deleted, result);

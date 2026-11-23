@@ -2,6 +2,7 @@ using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace CertSight.Infrastructure.Monitoring;
@@ -24,7 +25,8 @@ public sealed record DomainListItem(
 /// Monitored domains of the current tenant. Reads and changes go through the tenant query filters:
 /// a domain or organization of another MSP account, or outside the memberships of a client user, is not found.
 /// </summary>
-public sealed class DomainService(CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList)
+public sealed partial class DomainService(
+    CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList, ILogger<DomainService> logger)
 {
     public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken) =>
         (from d in dbContext.MonitoredDomains
@@ -64,9 +66,9 @@ public sealed class DomainService(CertSightDbContext dbContext, ITenantContext t
             return new(DomainOperationStatus.Duplicate);
         }
 
-        dbContext.MonitoredDomains.Add(
-            new MonitoredDomain(mspAccountId, organizationId, validation.Hostname!, port, validation.RegistrableDomain!));
-        return await SaveAsync(cancellationToken);
+        var domain = new MonitoredDomain(mspAccountId, organizationId, validation.Hostname!, port, validation.RegistrableDomain!);
+        dbContext.MonitoredDomains.Add(domain);
+        return await SaveAsync(domain, "created", cancellationToken);
     }
 
     public async Task<DomainOperationResult> UpdateAsync(Guid id, string hostname, int port, bool isEnabled, CancellationToken cancellationToken)
@@ -98,7 +100,7 @@ public sealed class DomainService(CertSightDbContext dbContext, ITenantContext t
             domain.Disable();
         }
 
-        return await SaveAsync(cancellationToken);
+        return await SaveAsync(domain, isEnabled ? "updated (enabled)" : "updated (disabled)", cancellationToken);
     }
 
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
@@ -112,6 +114,7 @@ public sealed class DomainService(CertSightDbContext dbContext, ITenantContext t
 
         dbContext.MonitoredDomains.Remove(domain);
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogChanged(logger, domain.Id, "deleted", tenant.UserId, domain.MspAccountId);
         return true;
     }
 
@@ -120,11 +123,12 @@ public sealed class DomainService(CertSightDbContext dbContext, ITenantContext t
             d => d.OrganizationId == organizationId && d.Hostname == hostname && d.Port == port && d.Id != exceptId,
             cancellationToken);
 
-    private async Task<DomainOperationResult> SaveAsync(CancellationToken cancellationToken)
+    private async Task<DomainOperationResult> SaveAsync(MonitoredDomain domain, string change, CancellationToken cancellationToken)
     {
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+            LogChanged(logger, domain.Id, change, tenant.UserId, domain.MspAccountId);
             return new(DomainOperationStatus.Succeeded);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
@@ -134,4 +138,7 @@ public sealed class DomainService(CertSightDbContext dbContext, ITenantContext t
             return new(DomainOperationStatus.Duplicate);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Domain {DomainId} {Change} by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogChanged(ILogger logger, Guid domainId, string change, Guid? actorId, Guid mspAccountId);
 }
