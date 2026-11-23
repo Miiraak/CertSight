@@ -28,15 +28,10 @@ Dans Visual Studio 2026, ouvrir ensuite `CertSight.slnx`.
 
 ### 2.2. Démarrer PostgreSQL
 
-Le plus simple en développement est un conteneur Docker (Docker reste facultatif en production) :
+Le plus simple en développement est le conteneur défini par `compose.yaml` à la racine (Docker reste facultatif en production) :
 
 ```bash
-docker run -d --name certsight-db \
-  -e POSTGRES_USER=certsight \
-  -e POSTGRES_PASSWORD=certsight \
-  -e POSTGRES_DB=certsight \
-  -p 5432:5432 \
-  postgres:18
+docker compose up -d
 ```
 
 Une installation locale de PostgreSQL 18 convient aussi, avec un rôle `certsight` / `certsight` disposant du droit `CREATEDB` (requis par les tests d'intégration).
@@ -156,8 +151,6 @@ Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les dom
 | `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
 | `release.yml` | Tag `vX.Y.Z` | Tests, publication autonome Windows/Linux, release GitHub |
 
-Tant que la solution n'existe pas, les jobs .NET de `ci.yml` sont ignorés automatiquement.
-
 La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulnérabilité connue. Corriger en mettant à jour sa version dans `Directory.Packages.props`.
 
 Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection de branche ne sont pas disponibles. La sécurité de la chaîne logicielle repose sur :
@@ -168,50 +161,10 @@ Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection
 
 Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## Surveillance (MVP)
+---
 
-Le Worker vérifie périodiquement chaque domaine actif : certificat SSL/TLS, DNS et expiration du nom de domaine (RDAP, au plus une fois par 24 h).
+## 7. Surveillance, administration et tests de bout en bout
 
-Gestion depuis l'interface :
+La procédure de test de bout en bout (compte, domaines de démonstration `badssl.com` et `unknown.nothere.no`, Worker, console serveur) est dans [tester.md](tester.md). Le fonctionnement de la surveillance, la gestion des comptes et la console serveur sont décrits dans le [guide utilisateur](guide-utilisateur.md) ; les réglages `Monitoring` dans [deployment.md §8](deployment.md#8-référence-de-configuration).
 
-- **Paramètres** (menu, administrateur MSP) : intervalle de contrôle (15 min à 7 jours, 6 h par défaut) et activation de chaque type de contrôle (SSL, DNS, nom de domaine), par compte MSP.
-- **Page d'un domaine** : boutons « Tout vérifier », « Vérifier le SSL », « Vérifier le DNS » et « Vérifier le nom de domaine » (exécution immédiate).
-- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage (`PollInterval`, 15 s par défaut).
-- **Bannière Worker** (accueil, domaines, paramètres) : reflète l'état réel du Worker et se met à jour seule toutes les 15 s, sans recharger la page. « Surveillance automatique inactive » apparaît si le Worker n'a plus donné signe de vie depuis 3 battements (30 s minimum) ou n'a jamais démarré ; « en pause » si un administrateur du serveur l'a suspendu ; une alerte rouge si son dernier cycle a échoué. Chaque cas disparaît dès que le problème est corrigé (Worker relancé, reprise, cycle réussi).
-- **Comptes** (menu « Utilisateurs », administrateur MSP) : recherche et filtre par rôle, dernière connexion, verrouillage ; sur chaque utilisateur : désactiver/réactiver, réinitialiser le mot de passe (à changer à la prochaine connexion), déverrouiller, fermer les sessions, passer opérateur ↔ client, supprimer (jamais un administrateur ni soi-même). Le nom du compte MSP se change dans **Paramètres**.
-- **Serveur** (menu « Serveur », `/admin/server`) : réservé aux administrateurs du plus ancien compte MSP (propriétaire de l'installation), car le Worker est partagé par tous les comptes. Affiche l'état du Worker (hôte, version, démarrage, dernier cycle et sa durée, dernière purge), de la base (latence, taille, migrations en attente), la file de vérifications et les compteurs globaux ; actions : lancer un cycle, mettre en pause/reprendre, purger l'historique, redémarrer le Worker, lancer un diagnostic (base, DNS, TLS sortant, RDAP). Le Worker applique ces ordres en moins de 10 s. Le redémarrage arrête le Worker : il repart seul sous systemd (`Restart=always`) ou comme service Windows, mais pas avec `dotnet run`.
-
-**Alertes** (menu « Alertes », tuile et tableau sur l'accueil) : après chaque contrôle, les alertes sont recalculées à partir des derniers résultats. Une seule alerte non résolue existe par domaine et type ; elle monte en gravité si la situation s'aggrave et se résout toute seule quand la condition disparaît. Les administrateurs et opérateurs MSP peuvent la « prendre en charge » ou la « résoudre » ; les clients la consultent seulement.
-
-| Type | Gravité |
-|---|---|
-| Certificat ou nom de domaine : 30 / 14 / 7 jours ou expiré | Information / Important / Critique |
-| Certificat invalide (chaîne non fiable, nom d'hôte non couvert) | Critique |
-| Certificat modifié, enregistrements DNS modifiés | Information |
-| 3 échecs consécutifs (SSL ou DNS) | Important |
-
-Rétention : le Worker supprime chaque heure l'historique plus vieux que `RetentionPeriod` (90 jours par défaut, `0` pour désactiver) en gardant toujours le dernier résultat de chaque domaine.
-
-Réglages techniques (section `Monitoring`, Worker) :
-
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `PollInterval` | `00:00:15` | Fréquence de recherche des domaines à contrôler (et des vérifications demandées) |
-| `HeartbeatInterval` | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
-| `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
-| `MaxParallelChecks` | `8` | Contrôles simultanés |
-| `RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
-| `RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
-| `RetentionPeriod` | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
-| `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
-
-Mise en route locale :
-
-1. Démarrer PostgreSQL et définir `ConnectionStrings__CertSight` (Web et Worker).
-2. Lancer `src/CertSight.Web` en `Development` : il applique les migrations au démarrage (ailleurs : `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`).
-3. Dans un second terminal, lancer `src/CertSight.Worker`.
-4. Créer le compte MSP, une organisation, puis un domaine ; ouvrir sa page et cliquer « Tout vérifier » (le Worker contrôle ensuite le domaine automatiquement). Régler l'intervalle dans **Paramètres**.
-
-Certains registres (par ex. .ch et .li) ne publient pas la date d'expiration par RDAP : le domaine reste alors sans date d'expiration.
-
-Le Web et le Worker doivent pouvoir joindre les domaines surveillés (TCP, port du domaine) et un résolveur DNS.
+Mise en route locale en bref : démarrer PostgreSQL, lancer `src/CertSight.Web` (en `Development`, il applique les migrations), lancer `src/CertSight.Worker` dans un second terminal, puis créer le compte MSP (voir [§2.6](#26-créer-le-premier-compte)).

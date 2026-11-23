@@ -1,0 +1,22 @@
+name: Documentation
+description: Signaler une erreur, un manque ou une incohérence dans la documentation.
+labels: ["documentation"]
+body:
+  - type: input
+    id: document
+    attributes:
+      label: Document concerné
+      placeholder: docs/guide-utilisateur.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problème constaté
+      description: Information fausse, manquante, obsolète ou contradictoire avec un autre document.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Correction proposée
