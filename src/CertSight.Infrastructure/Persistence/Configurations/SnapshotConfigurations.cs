@@ -1,4 +1,5 @@
 using CertSight.Core.Monitoring;
+using CertSight.Core.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -39,6 +40,39 @@ internal sealed class DnsRecordSnapshotConfiguration : IEntityTypeConfiguration<
             .WithMany()
             .HasForeignKey(s => new { s.MspAccountId, s.MonitoredDomainId })
             .HasPrincipalKey(d => new { d.MspAccountId, d.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class DomainRegistrationSnapshotConfiguration : IEntityTypeConfiguration<DomainRegistrationSnapshot>
+{
+    public void Configure(EntityTypeBuilder<DomainRegistrationSnapshot> builder)
+    {
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Error).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
+        builder.Property(s => s.Registrar).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
+
+        builder.HasIndex(s => new { s.MonitoredDomainId, s.CheckedAt });
+
+        builder.HasOne<MonitoredDomain>()
+            .WithMany()
+            .HasForeignKey(s => new { s.MspAccountId, s.MonitoredDomainId })
+            .HasPrincipalKey(d => new { d.MspAccountId, d.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class MonitoringSettingsConfiguration : IEntityTypeConfiguration<MonitoringSettings>
+{
+    public void Configure(EntityTypeBuilder<MonitoringSettings> builder)
+    {
+        builder.HasKey(s => s.MspAccountId);
+        builder.Ignore(s => s.CheckInterval);
+        builder.Ignore(s => s.EnabledKinds);
+
+        builder.HasOne<MspAccount>()
+            .WithMany()
+            .HasForeignKey(s => s.MspAccountId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

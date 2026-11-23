@@ -12,6 +12,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     private readonly MspAccount _accountB = new("MSP B", DateTimeOffset.UtcNow);
     private readonly FakeSsl _ssl = new();
     private readonly FakeDns _dns = new();
+    private readonly FakeRegistration _registration = new();
     private TestDatabase _database = null!;
     private Organization _a1 = null!;
     private Organization _a2 = null!;
@@ -76,6 +77,55 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         Assert.Equal(0, client.DomainCount);
     }
 
+    [Fact]
+    public async Task ChecksOnlyRequestedKindsAndClearsRequestAndReportsExpiringDomainNames()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await RunAsync(_domainA1, now, CheckKinds.Registration);
+        await using (var context = _database.CreateContext(Tenant(_accountA)))
+        {
+            Assert.Empty(await context.SslCertificateSnapshots.ToListAsync(TestContext.Current.CancellationToken));
+            Assert.Single(await context.DomainRegistrationSnapshots.ToListAsync(TestContext.Current.CancellationToken));
+        }
+
+        var tenant = Tenant(_accountA);
+        await using var requestContext = _database.CreateContext(tenant);
+        var settings = new MonitoringSettingsService(requestContext, tenant, TimeProvider.System);
+        Assert.Equal(2, await settings.RequestAllChecksAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(2, (await DashboardAsync(tenant)).PendingChecks);
+
+        await RunAsync(_domainA1, now.AddMinutes(1), CheckKinds.Ssl);
+
+        var dashboard = await DashboardAsync(tenant);
+        Assert.Equal(1, dashboard.PendingChecks);
+        var expiring = Assert.Single(dashboard.RegistrationsExpiring);
+        Assert.Equal(ExpirationSeverity.Notice, expiring.Severity);
+    }
+
+    [Fact]
+    public async Task SettingsAreSavedPerAccountAndHiddenFromClientUsers()
+    {
+        var tenantA = Tenant(_accountA);
+        await using (var context = _database.CreateContext(tenantA))
+        {
+            var service = new MonitoringSettingsService(context, tenantA, TimeProvider.System);
+            Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, (await service.GetAsync(TestContext.Current.CancellationToken)).CheckIntervalMinutes);
+            await service.SaveAsync(new(30, true, false, true), TestContext.Current.CancellationToken);
+        }
+
+        var tenantB = Tenant(_accountB);
+        await using var contextB = _database.CreateContext(tenantB);
+        var other = await new MonitoringSettingsService(contextB, tenantB, TimeProvider.System).GetAsync(TestContext.Current.CancellationToken);
+        await using var contextA = _database.CreateContext(Tenant(_accountA));
+        var saved = await new MonitoringSettingsService(contextA, Tenant(_accountA), TimeProvider.System).GetAsync(TestContext.Current.CancellationToken);
+        var client = TestTenant.For(_accountA.Id, Guid.CreateVersion7(), Roles.ClientUser);
+        await using var clientContext = _database.CreateContext(client);
+
+        Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, other.CheckIntervalMinutes);
+        Assert.Equal(new MonitoringSettingsValues(30, true, false, true), saved);
+        Assert.Empty(await clientContext.MonitoringSettings.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
     private static CertSight.Infrastructure.Tenancy.TenantContext Tenant(MspAccount account) =>
         TestTenant.For(account.Id, Guid.CreateVersion7(), Roles.MspAdmin);
 
@@ -87,14 +137,14 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
             .GetDashboardAsync(TestContext.Current.CancellationToken);
     }
 
-    private async Task RunAsync(MonitoredDomain domain, DateTimeOffset at)
+    private async Task RunAsync(MonitoredDomain domain, DateTimeOffset at, CheckKinds kinds = CheckKinds.All)
     {
         // Same tenant as the Worker uses: the MSP account of the domain.
         var tenant = TestTenant.None();
         tenant.SetSystem(domain.MspAccountId);
         await using var context = _database.CreateContext(tenant);
-        var runner = new DomainCheckRunner(context, _ssl, _dns, new FixedTime(at));
-        Assert.True(await runner.RunAsync(domain.Id, TestContext.Current.CancellationToken));
+        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new FixedTime(at));
+        Assert.True(await runner.RunAsync(domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 
     private static SslCheckResult Certificate(string thumbprint, DateTimeOffset notAfter) =>
@@ -113,6 +163,12 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
 
         public Task<DnsCheckResult> CheckAsync(string hostname, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, Records));
+    }
+
+    private sealed class FakeRegistration : IDomainRegistrationChecker
+    {
+        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>
+            Task.FromResult(new DomainRegistrationResult(true, null, "Registrar SA", null, DateTimeOffset.UtcNow.AddDays(20), ["active"]));
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

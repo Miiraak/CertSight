@@ -12,6 +12,11 @@
 
 @if (dashboard is not null)
 {
+    @if (dashboard.PendingChecks > 0)
+    {
+        <p class="text-body-secondary">@dashboard.PendingChecks vérification(s) en attente d'exécution par le Worker.</p>
+    }
+
     <div class="row g-3 mb-4">
         <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
         <Tile Title="Domaines" Value="dashboard.DomainCount" />
@@ -21,6 +26,7 @@
         <Tile Title="Invalides" Value="Count(SslStatus.Invalid)" Css="text-bg-danger" />
         <Tile Title="Injoignables" Value="Count(SslStatus.Unreachable)" Css="text-bg-dark" />
         <Tile Title="Non vérifiés" Value="Count(SslStatus.NotChecked)" Css="text-bg-secondary" />
+        <Tile Title="Noms de domaine à renouveler" Value="dashboard.RegistrationsExpiring.Count" Css="text-bg-warning" />
     </div>
 
     <h2>Certificats à surveiller</h2>
@@ -41,6 +47,29 @@
                         <td><SslStatusBadge Status="d.Status" /></td>
                         <td>@(d.NotAfter?.ToString("d") ?? "—")</td>
                         <td>@(d.DaysRemaining?.ToString() ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h2>Noms de domaine à renouveler</h2>
+    @if (dashboard.RegistrationsExpiring.Count == 0)
+    {
+        <p>Aucun nom de domaine n'expire dans les 30 prochains jours.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead><tr><th>Organisation</th><th>Domaine</th><th>Expiration</th><th>Jours restants</th></tr></thead>
+            <tbody>
+                @foreach (var r in dashboard.RegistrationsExpiring)
+                {
+                    <tr>
+                        <td>@r.OrganizationName</td>
+                        <td><a href="domains/@r.DomainId">@r.RegistrableDomain</a></td>
+                        <td>@r.ExpiresAt.ToString("d")</td>
+                        <td>@r.DaysRemaining</td>
                     </tr>
                 }
             </tbody>

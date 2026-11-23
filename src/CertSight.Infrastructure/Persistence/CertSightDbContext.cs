@@ -22,6 +22,10 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<DnsRecordSnapshot> DnsRecordSnapshots => Set<DnsRecordSnapshot>();
 
+    public DbSet<DomainRegistrationSnapshot> DomainRegistrationSnapshots => Set<DomainRegistrationSnapshot>();
+
+    public DbSet<MonitoringSettings> MonitoringSettings => Set<MonitoringSettings>();
+
     // Read at query execution: the model is shared, the tenant is per context instance.
     private Guid? TenantMspAccountId => tenant.MspAccountId;
 
@@ -66,5 +70,14 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
             s.MspAccountId == TenantMspAccountId
             && (!TenantIsRestrictedToMemberships
                 || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
+
+        builder.Entity<DomainRegistrationSnapshot>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
+
+        // Settings concern the whole MSP account: only its administrators and operators read them.
+        builder.Entity<MonitoringSettings>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId && !TenantIsRestrictedToMemberships);
     }
 }

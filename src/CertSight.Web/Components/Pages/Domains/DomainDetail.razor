@@ -19,11 +19,30 @@
     </p>
 
     <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
-        <form method="post" @formname="check-domain" @onsubmit="CheckAsync">
-            <AntiforgeryToken />
-            <button type="submit" class="btn btn-primary">Vérifier maintenant</button>
-        </form>
+        <div class="d-flex flex-wrap gap-2">
+            <form method="post" @formname="check-domain" @onsubmit="() => CheckAsync(CheckKinds.All)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-primary">Vérifier maintenant</button>
+            </form>
+            <form method="post" @formname="check-ssl" @onsubmit="() => CheckAsync(CheckKinds.Ssl)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Vérifier le SSL/TLS</button>
+            </form>
+            <form method="post" @formname="check-dns" @onsubmit="() => CheckAsync(CheckKinds.Dns)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Vérifier le DNS</button>
+            </form>
+            <form method="post" @formname="check-registration" @onsubmit="() => CheckAsync(CheckKinds.Registration)">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Vérifier l'enregistrement</button>
+            </form>
+            <a class="btn btn-link" href="domains/@Id/edit">Modifier le domaine</a>
+        </div>
     </AuthorizeView>
+    @if (detail.CheckPending)
+    {
+        <p class="text-body-secondary mt-2">Une vérification est en attente : le Worker l'exécutera au prochain cycle.</p>
+    }
 
     <h2 class="mt-4">Certificat SSL/TLS</h2>
     @if (detail.LatestSsl is null)
@@ -79,6 +98,41 @@
                 }
             </tbody>
         </table>
+    }
+
+    <h2 class="mt-4">Enregistrement du nom de domaine (RDAP)</h2>
+    @if (detail.RegistrationHistory.Count == 0)
+    {
+        <p>Aucun contrôle pour le moment.</p>
+    }
+    else
+    {
+        var registration = detail.RegistrationHistory[0];
+        <p>Domaine <strong>@detail.Domain.RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")</p>
+        @if (!registration.Succeeded)
+        {
+            <div class="alert alert-warning" role="alert">@registration.Error</div>
+        }
+        else
+        {
+            <dl class="row">
+                <dt class="col-sm-3">Registraire</dt><dd class="col-sm-9">@(registration.Registrar ?? "Non disponible")</dd>
+                <dt class="col-sm-3">Création</dt><dd class="col-sm-9">@(registration.RegisteredAt?.ToString("d") ?? "Non disponible")</dd>
+                <dt class="col-sm-3">Expiration</dt>
+                <dd class="col-sm-9">
+                    @if (registration.ExpiresAt is { } expiresAt)
+                    {
+                        @expiresAt.ToString("d")
+                        <span> (@ExpirationEvaluator.DaysRemaining(expiresAt, now) jours restants)</span>
+                    }
+                    else
+                    {
+                        <span>Non disponible</span>
+                    }
+                </dd>
+                <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
+            </dl>
+        }
     }
 
     <h2 class="mt-4">DNS</h2>
@@ -159,7 +213,7 @@
         detail = loaded;
     }
 
-    private async Task CheckAsync()
+    private async Task CheckAsync(CheckKinds kinds)
     {
         var user = (await AuthenticationState).User;
         if (!user.IsInRole(Roles.MspAdmin) && !user.IsInRole(Roles.MspOperator))
@@ -168,7 +222,7 @@
             return;
         }
 
-        if (!await Runner.RunAsync(Id, HttpContext.RequestAborted))
+        if (!await Runner.RunAsync(Id, kinds, HttpContext.RequestAborted))
         {
             NavigationManager.NotFound();
             return;

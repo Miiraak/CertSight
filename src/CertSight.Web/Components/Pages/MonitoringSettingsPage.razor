@@ -1,0 +1,114 @@
+@page "/settings"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Monitoring
+@using CertSight.Infrastructure.Monitoring
+@inject MonitoringSettingsService Settings
+@inject NavigationManager NavigationManager
+
+<PageTitle>Paramètres</PageTitle>
+
+<h1>Paramètres</h1>
+
+@if (Saved)
+{
+    <div class="alert alert-success" role="alert">Paramètres enregistrés.</div>
+}
+
+@if (Requested is { } requested)
+{
+    <div class="alert alert-success" role="alert">@requested vérification(s) demandée(s) : le Worker les exécutera au prochain cycle.</div>
+}
+
+@if (ready)
+{
+    <h2>Surveillance</h2>
+    <div class="row">
+        <div class="col-lg-6">
+            <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="save-settings">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                <div class="form-floating mb-3">
+                    <InputNumber @bind-Value="Input.CheckIntervalMinutes" id="Input.CheckIntervalMinutes" class="form-control" placeholder="Intervalle" />
+                    <label for="Input.CheckIntervalMinutes">Intervalle entre deux contrôles (minutes)</label>
+                    <ValidationMessage For="() => Input.CheckIntervalMinutes" class="text-danger" />
+                </div>
+                <div class="form-check mb-2">
+                    <InputCheckbox @bind-Value="Input.SslEnabled" id="Input.SslEnabled" class="form-check-input" />
+                    <label class="form-check-label" for="Input.SslEnabled">Surveiller les certificats SSL/TLS</label>
+                </div>
+                <div class="form-check mb-2">
+                    <InputCheckbox @bind-Value="Input.DnsEnabled" id="Input.DnsEnabled" class="form-check-input" />
+                    <label class="form-check-label" for="Input.DnsEnabled">Surveiller le DNS</label>
+                </div>
+                <div class="form-check mb-3">
+                    <InputCheckbox @bind-Value="Input.RegistrationEnabled" id="Input.RegistrationEnabled" class="form-check-input" />
+                    <label class="form-check-label" for="Input.RegistrationEnabled">Surveiller l'enregistrement du nom de domaine (RDAP, au plus une fois par jour)</label>
+                </div>
+                <button type="submit" class="btn btn-primary">Enregistrer</button>
+            </EditForm>
+        </div>
+    </div>
+
+    <h2 class="mt-4">Vérification immédiate</h2>
+    <p>Demande au Worker de contrôler tous les domaines actifs, sans attendre le prochain cycle.</p>
+    <form method="post" @formname="check-all-domains" @onsubmit="CheckAllAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-outline-primary">Tout vérifier maintenant</button>
+    </form>
+}
+
+@code {
+    private bool ready;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "save-settings")]
+    private InputModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private bool Saved { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int? Requested { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var values = await Settings.GetAsync(HttpContext.RequestAborted);
+        Input ??= new()
+        {
+            CheckIntervalMinutes = values.CheckIntervalMinutes,
+            SslEnabled = values.SslEnabled,
+            DnsEnabled = values.DnsEnabled,
+            RegistrationEnabled = values.RegistrationEnabled,
+        };
+        ready = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        await Settings.SaveAsync(
+            new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled), HttpContext.RequestAborted);
+        NavigationManager.NavigateTo("settings?saved=true");
+    }
+
+    private async Task CheckAllAsync()
+    {
+        var count = await Settings.RequestAllChecksAsync(HttpContext.RequestAborted);
+        NavigationManager.NavigateTo($"settings?requested={count}");
+    }
+
+    private sealed class InputModel
+    {
+        [Range(MonitoringSettings.MinIntervalMinutes, MonitoringSettings.MaxIntervalMinutes,
+            ErrorMessage = "L'intervalle doit être compris entre {1} et {2} minutes.")]
+        public int CheckIntervalMinutes { get; set; }
+
+        public bool SslEnabled { get; set; }
+
+        public bool DnsEnabled { get; set; }
+
+        public bool RegistrationEnabled { get; set; }
+    }
+}

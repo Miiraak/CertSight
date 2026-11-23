@@ -67,3 +67,42 @@ public sealed class ExpirationAndDnsTests
         return new SslCertificateSnapshot(domain, _now, result, certificateChanged: false);
     }
 }
+
+public sealed class CheckPlannerTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly Guid _account = Guid.NewGuid();
+
+    [Fact]
+    public void NeverCheckedDomainIsDueForEveryEnabledKind() =>
+        Assert.Equal(CheckKinds.All, CheckPlanner.Plan(new MonitoringSettings(_account), new CheckState(null, null, null, false), _now));
+
+    [Fact]
+    public void RecentChecksAreNotDueAndRegistrationWaitsAtLeastADay()
+    {
+        var settings = new MonitoringSettings(_account);
+        settings.Change(60, true, true, true);
+
+        var afterTwoHours = new CheckState(_now.AddHours(-2), _now.AddHours(-2), _now.AddHours(-2), false);
+        var mixed = new CheckState(_now.AddMinutes(-30), _now.AddMinutes(-90), _now.AddHours(-5), false);
+
+        Assert.Equal(CheckKinds.Ssl | CheckKinds.Dns, CheckPlanner.Plan(settings, afterTwoHours, _now));
+        Assert.Equal(CheckKinds.Dns, CheckPlanner.Plan(settings, mixed, _now));
+    }
+
+    [Fact]
+    public void DisabledKindsAreSkippedEvenWhenRequested()
+    {
+        var settings = new MonitoringSettings(_account);
+        settings.Change(60, true, false, false);
+
+        Assert.Equal(CheckKinds.Ssl, CheckPlanner.Plan(settings, new CheckState(_now, _now, _now, true), _now));
+        Assert.Equal(CheckKinds.None, CheckPlanner.Plan(settings, new CheckState(_now, null, null, false), _now));
+    }
+
+    [Theory]
+    [InlineData(14)]
+    [InlineData(10081)]
+    public void RejectsIntervalsOutsideBounds(int minutes) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MonitoringSettings(_account).Change(minutes, true, true, true));
+}
