@@ -9,8 +9,21 @@
 
 <PageTitle>Domaines</PageTitle>
 
-<h1>Domaines</h1>
-<p>Les noms d'hôte surveillés pour chaque organisation.</p>
+<div class="page-header">
+    <div>
+        <h1>Domaines</h1>
+        <p class="page-subtitle">Les noms d'hôte surveillés pour chaque organisation.</p>
+    </div>
+    <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+        <div class="page-actions">
+            <form method="post" @formname="check-all" @onsubmit="CheckAllAsync">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Tout vérifier maintenant</button>
+            </form>
+            <a class="btn btn-primary" href="domains/new">Nouveau domaine</a>
+        </div>
+    </AuthorizeView>
+</div>
 
 <WorkerStatusBanner />
 
@@ -25,67 +38,64 @@
     </div>
 }
 
-<AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
-    <div class="d-flex gap-2 mb-3">
-        <a class="btn btn-primary" href="domains/new">Nouveau domaine</a>
-        <form method="post" @formname="check-all" @onsubmit="CheckAllAsync">
-            <AntiforgeryToken />
-            <button type="submit" class="btn btn-outline-primary">Tout vérifier maintenant</button>
-        </form>
-    </div>
-</AuthorizeView>
-
 @if (domains.Count == 0)
 {
-    <p>Aucun domaine pour le moment.</p>
+    <div class="panel">
+        <div class="empty-state">
+            <span class="empty-state-title">Aucun domaine pour le moment.</span>
+            Ajoutez un premier domaine pour démarrer la surveillance.
+        </div>
+    </div>
 }
 else
 {
-    <table class="table">
-        <thead>
-            <tr>
-                <th scope="col">Organisation</th>
-                <th scope="col">Nom d'hôte</th>
-                <th scope="col">Port</th>
-                <th scope="col">Domaine enregistré</th>
-                <th scope="col">Certificat</th>
-                <th scope="col">Jours restants</th>
-                <th scope="col">Expiration du nom</th>
-                <th scope="col">Surveillance</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var domain in domains)
-            {
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
                 <tr>
-                    <td>@domain.OrganizationName</td>
-                    <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
-                    <td>@domain.Port</td>
-                    <td>@domain.RegistrableDomain</td>
-                    <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
-                    <td>@DaysOf(domain)</td>
-                    <td>@RegistrationOf(domain)</td>
-                    <td>
-                        @if (domain.IsEnabled)
-                        {
-                            <span class="badge text-bg-success">Active</span>
-                        }
-                        else
-                        {
-                            <span class="badge text-bg-secondary">Suspendue</span>
-                        }
-                    </td>
-                    <td class="text-end">
-                        <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
-                            <a class="btn btn-sm btn-outline-secondary" href="domains/@domain.Id/edit">Modifier</a>
-                            <a class="btn btn-sm btn-outline-danger" href="domains/@domain.Id/delete">Supprimer</a>
-                        </AuthorizeView>
-                    </td>
+                    <th scope="col">Organisation</th>
+                    <th scope="col">Nom d'hôte</th>
+                    <th scope="col">Port</th>
+                    <th scope="col">Domaine enregistré</th>
+                    <th scope="col">Certificat</th>
+                    <th scope="col">Jours restants</th>
+                    <th scope="col">Expiration du nom</th>
+                    <th scope="col">Surveillance</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
                 </tr>
-            }
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                @foreach (var domain in domains)
+                {
+                    <tr>
+                        <td>@domain.OrganizationName</td>
+                        <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
+                        <td>@domain.Port</td>
+                        <td>@domain.RegistrableDomain</td>
+                        <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
+                        <td>@DaysOf(domain)</td>
+                        <td>@RegistrationOf(domain)</td>
+                        <td>
+                            @if (domain.IsEnabled)
+                            {
+                                <span class="badge text-bg-success">Active</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-secondary">Suspendue</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+                                <a class="btn btn-sm btn-outline-secondary" href="domains/@domain.Id/edit">Modifier</a>
+                                <a class="btn btn-sm btn-outline-danger" href="domains/@domain.Id/delete">Supprimer</a>
+                            </AuthorizeView>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
 
 @code {

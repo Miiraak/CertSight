@@ -3,6 +3,7 @@ using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Tests.Monitoring;
@@ -158,17 +159,59 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     public async Task WorkerHeartbeatTellsWhetherTheWorkerIsRunning()
     {
         using var provider = CheckServices();
-        var service = new WorkerHeartbeatService(provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new MonitoringOptions()), TimeProvider.System);
-        Assert.False((await service.GetStatusAsync(TestContext.Current.CancellationToken)).Running);
+        var service = new WorkerHeartbeatService(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var never = await service.GetStatusAsync(cancellationToken);
+        Assert.False(never.Running);
+        Assert.True(never.NeverStarted);
 
-        await service.RecordAsync(3, null, TestContext.Current.CancellationToken);
-        await service.RecordAsync(0, "boom", TestContext.Current.CancellationToken);
+        await service.StartAsync("host", "1.0", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15), cancellationToken);
+        await service.BeatAsync(busy: true, cancellationToken);
+        var busy = await service.GetStatusAsync(cancellationToken);
+        Assert.True(busy.Running);
+        Assert.True(busy.Busy);
 
-        var status = await service.GetStatusAsync(TestContext.Current.CancellationToken);
-        Assert.True(status.Running);
-        Assert.Equal("boom", status.LastError);
+        await service.RecordCycleAsync(3, TimeSpan.FromSeconds(2), "boom", cancellationToken);
+        var failed = await service.GetStatusAsync(cancellationToken);
+        Assert.Equal("boom", failed.LastError);
+        Assert.False(failed.Busy);
+
+        await service.RecordCycleAsync(1, TimeSpan.FromSeconds(1), null, cancellationToken);
+        Assert.Null((await service.GetStatusAsync(cancellationToken)).LastError);
+
         await using var context = _database.CreateContext();
-        Assert.Single(await context.WorkerHeartbeats.ToListAsync(TestContext.Current.CancellationToken));
+        Assert.Single(await context.WorkerHeartbeats.ToListAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task WorkerOrdersReachTheWorkerAndAreNotReplayedAfterARestart()
+    {
+        using var provider = CheckServices();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var heartbeat = new WorkerHeartbeatService(provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+        await heartbeat.StartAsync("host", "1.0", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15), cancellationToken);
+
+        await using var context = _database.CreateContext();
+        var control = new WorkerControlService(context, TimeProvider.System, NullLogger<WorkerControlService>.Instance);
+        await control.PauseAsync(null, cancellationToken);
+        await control.RequestCycleAsync(null, cancellationToken);
+        await control.RequestRestartAsync(null, cancellationToken);
+
+        var orders = await heartbeat.BeatAsync(busy: false, cancellationToken);
+        Assert.True(orders.Paused);
+        Assert.NotNull(orders.CycleRequestedAt);
+        Assert.NotNull(orders.RestartRequestedAt);
+        Assert.True((await heartbeat.GetStatusAsync(cancellationToken)).RestartPending);
+
+        // The restarted Worker starts again: the restart order no longer shows as pending.
+        await Task.Delay(20, cancellationToken);
+        await heartbeat.StartAsync("host", "1.0", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15), cancellationToken);
+        var status = await heartbeat.GetStatusAsync(cancellationToken);
+        Assert.False(status.RestartPending);
+        Assert.True(status.Paused);
+
+        await control.ResumeAsync(null, cancellationToken);
+        Assert.False((await heartbeat.GetStatusAsync(cancellationToken)).Paused);
     }
 
     private ServiceProvider CheckServices() => new ServiceCollection()

@@ -46,7 +46,7 @@ public sealed class CertSightModelTests
         var violations = context.Model.GetEntityTypes()
             .Select(entityType => entityType.ClrType)
             .Where(type => type.Namespace?.StartsWith("CertSight.", StringComparison.Ordinal) == true)
-            .Where(type => type != typeof(MspAccount) && type != typeof(WorkerHeartbeat) && !typeof(ITenantOwned).IsAssignableFrom(type))
+            .Where(type => type != typeof(MspAccount) && type != typeof(WorkerHeartbeat) && type != typeof(WorkerControl) && !typeof(ITenantOwned).IsAssignableFrom(type))
             .Select(type => type.Name)
             .ToList();
 

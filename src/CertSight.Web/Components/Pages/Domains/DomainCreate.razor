@@ -10,13 +10,15 @@
 
 <PageTitle>Nouveau domaine</PageTitle>
 
-<h1>Nouveau domaine</h1>
+<div class="page-header">
+    <h1>Nouveau domaine</h1>
+</div>
 
 <div class="row">
     <div class="col-lg-6">
         @if (organizations.Count == 0)
         {
-            <p>Aucune organisation pour le moment : un administrateur MSP doit d'abord en créer une.</p>
+            <div class="alert alert-info" role="status">Aucune organisation pour le moment : un administrateur MSP doit d'abord en créer une.</div>
         }
         else
         {
@@ -24,24 +26,28 @@
             {
                 <div class="alert alert-danger" role="alert">@error</div>
             }
-            <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-domain">
-                <DataAnnotationsValidator />
-                <ValidationSummary class="text-danger" role="alert" />
-                <div class="form-floating mb-3">
-                    <InputSelect @bind-Value="Input.OrganizationId" id="Input.OrganizationId" class="form-select" aria-required="true">
-                        <option value="">Choisir une organisation</option>
-                        @foreach (var organization in organizations)
-                        {
-                            <option value="@organization.Id">@organization.Name</option>
-                        }
-                    </InputSelect>
-                    <label for="Input.OrganizationId">Organisation</label>
-                    <ValidationMessage For="() => Input.OrganizationId" class="text-danger" />
+            <div class="panel">
+                <div class="panel-body">
+                    <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-domain">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger" role="alert" />
+                        <div class="form-floating mb-3">
+                            <InputSelect @bind-Value="Input.OrganizationId" id="Input.OrganizationId" class="form-select" aria-required="true">
+                                <option value="">Choisir une organisation</option>
+                                @foreach (var organization in organizations)
+                                {
+                                    <option value="@organization.Id">@organization.Name</option>
+                                }
+                            </InputSelect>
+                            <label for="Input.OrganizationId">Organisation</label>
+                            <ValidationMessage For="() => Input.OrganizationId" class="text-danger" />
+                        </div>
+                        <DomainFields Input="Input" />
+                        <button type="submit" class="btn btn-primary">Ajouter</button>
+                        <a class="btn btn-link" href="domains">Annuler</a>
+                    </EditForm>
                 </div>
-                <DomainFields Input="Input" />
-                <button type="submit" class="btn btn-primary">Ajouter</button>
-                <a class="btn btn-link" href="domains">Annuler</a>
-            </EditForm>
+            </div>
         }
     </div>
 </div>

@@ -2,6 +2,7 @@ using CertSight.Infrastructure;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Web.Components;
 using CertSight.Web.Components.Account;
+using CertSight.Web.Components.Pages;
 using CertSight.Web.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,5 +44,6 @@ app.MapStaticAssets().AllowAnonymous();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapIdentityEndpoints();
+app.MapWorkerStatus();
 
 app.Run();

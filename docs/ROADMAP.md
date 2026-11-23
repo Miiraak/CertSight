@@ -209,7 +209,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S04-08 | Politique de rétention de l'historique (durée configurable) |
 | S04-09 | Tests : planification avec horloge simulée ; deux Workers simultanés sur PostgreSQL n'exécutent jamais le même contrôle |
 
-> **État :** S04-04, S04-05 (échecs consécutifs via les alertes), S04-06, S04-07 et S04-08 sont livrées. S04-01 à S04-03 et S04-09 restent à faire : le Worker planifie aujourd'hui par domaine (`NextCheckAt`) sans entité `DomainMonitor` ni verrou `SKIP LOCKED`, donc un seul Worker par base.
+> **État :** S04-04, S04-05 (échecs consécutifs via les alertes), S04-06, S04-07 (signal de vie indépendant des cycles, console serveur) et S04-08 sont livrées. S04-01 à S04-03 et S04-09 restent à faire : le Worker planifie aujourd'hui par domaine (`NextCheckAt`) sans entité `DomainMonitor` ni verrou `SKIP LOCKED`, donc un seul Worker par base.
 
 **Critères d'acceptation :**
 

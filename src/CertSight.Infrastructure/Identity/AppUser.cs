@@ -27,6 +27,11 @@ public sealed class AppUser : IdentityUser<Guid>, ITenantOwned
     /// <summary>The password was chosen by an administrator: the user must replace it before using the application.</summary>
     public bool MustChangePassword { get; private set; }
 
+    /// <summary>Last successful password sign-in.</summary>
+    public DateTimeOffset? LastSignInAt { get; private set; }
+
+    public void SignedIn(DateTimeOffset at) => LastSignInAt = at;
+
     public void Disable(DateTimeOffset at) => DisabledAt ??= at;
 
     public void Enable() => DisabledAt = null;

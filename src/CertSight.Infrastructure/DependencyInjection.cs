@@ -49,7 +49,7 @@ public static class DependencyInjection
         services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
         services.AddSingleton<IDnsChecker, DnsChecker>();
         services.AddSingleton<IDomainRegistrationChecker>(provider => new RdapChecker(
-            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3 }),
+            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3, PooledConnectionLifetime = TimeSpan.FromMinutes(10) }),
             provider.GetRequiredService<IOptions<MonitoringOptions>>(),
             provider.GetRequiredService<TimeProvider>()));
         services.AddScoped<AlertService>();
@@ -57,7 +57,9 @@ public static class DependencyInjection
         services.AddScoped<DomainCheckRunner>();
         services.AddScoped<MonitoringSettingsService>();
         services.AddScoped<ManualCheckService>();
-        services.AddScoped<WorkerHeartbeatService>();
+        services.AddSingleton<WorkerHeartbeatService>();
+        services.AddScoped<WorkerControlService>();
+        services.AddScoped<ServerStatusService>();
         services.AddScoped<MonitoringQueryService>();
         return services;
     }

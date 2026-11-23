@@ -13,6 +13,8 @@ public enum UserOperationStatus
     InvalidOrganizations,
     NotClientUser,
     CannotDisableSelf,
+    CannotChangeSelf,
+    CannotChangeAdministrator,
     IdentityFailed,
 }
 
@@ -24,7 +26,14 @@ public sealed record UserOperationResult(UserOperationStatus Status, IReadOnlyLi
 }
 
 public sealed record ManagedUser(
-    Guid Id, string Email, string? Role, bool IsDisabled, bool MustChangePassword, IReadOnlyList<Organization> Organizations);
+    Guid Id,
+    string Email,
+    string? Role,
+    bool IsDisabled,
+    bool MustChangePassword,
+    IReadOnlyList<Organization> Organizations,
+    DateTimeOffset? LastSignInAt = null,
+    DateTimeOffset? LockedUntil = null);
 
 /// <summary>
 /// Users of the current tenant's MSP account, managed by its administrators. <see cref="AppUser"/> has no
@@ -169,6 +178,223 @@ public sealed partial class UserManagementService(
         return UserOperationResult.Of(UserOperationStatus.Succeeded);
     }
 
+    /// <summary>Gives a user a new initial password, which they must replace at their next sign-in. Also unlocks the user and closes their sessions.</summary>
+    public async Task<UserOperationResult> ResetPasswordAsync(Guid userId, string newPassword, CancellationToken cancellationToken)
+    {
+        var user = await FindUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        if (user.Id == tenant.UserId)
+        {
+            return UserOperationResult.Of(UserOperationStatus.CannotChangeSelf);
+        }
+
+        var validation = await ValidatePasswordAsync(user, newPassword);
+        if (!validation.Succeeded)
+        {
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. validation.Errors]);
+        }
+
+        var result = user.PasswordHash is null
+            ? await userManager.AddPasswordAsync(user, newPassword)
+            : await ReplacePasswordAsync(user, newPassword);
+        if (result.Succeeded)
+        {
+            user.RequirePasswordChange();
+            result = await userManager.SetLockoutEndDateAsync(user, null);
+        }
+
+        if (result.Succeeded)
+        {
+            await userManager.ResetAccessFailedCountAsync(user);
+            result = await userManager.UpdateSecurityStampAsync(user);
+        }
+
+        if (!result.Succeeded)
+        {
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. result.Errors]);
+        }
+
+        LogChanged(logger, user.Id, "password reset", tenant.UserId, user.MspAccountId);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    /// <summary>Lifts a lockout caused by too many failed sign-ins.</summary>
+    public async Task<UserOperationResult> UnlockAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await FindUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        var result = await userManager.SetLockoutEndDateAsync(user, null);
+        if (!result.Succeeded)
+        {
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. result.Errors]);
+        }
+
+        await userManager.ResetAccessFailedCountAsync(user);
+        LogChanged(logger, user.Id, "unlocked", tenant.UserId, user.MspAccountId);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    /// <summary>Closes the open sessions of a user (they are rejected at their next validation); the user can sign in again.</summary>
+    public async Task<UserOperationResult> RevokeSessionsAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await FindUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        var result = await userManager.UpdateSecurityStampAsync(user);
+        if (!result.Succeeded)
+        {
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. result.Errors]);
+        }
+
+        LogChanged(logger, user.Id, "sessions revoked", tenant.UserId, user.MspAccountId);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    /// <summary>Switches a user between operator and client. Administrators and the current user cannot be changed.</summary>
+    public async Task<UserOperationResult> ChangeRoleAsync(Guid userId, string role, CancellationToken cancellationToken)
+    {
+        if (!AssignableRoles.Contains(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, "Role cannot be assigned by an administrator.");
+        }
+
+        var user = await FindUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        if (user.Id == tenant.UserId)
+        {
+            return UserOperationResult.Of(UserOperationStatus.CannotChangeSelf);
+        }
+
+        var current = await userManager.GetRolesAsync(user);
+        if (current.Contains(Roles.MspAdmin))
+        {
+            return UserOperationResult.Of(UserOperationStatus.CannotChangeAdministrator);
+        }
+
+        if (current.Contains(role))
+        {
+            return UserOperationResult.Of(UserOperationStatus.Succeeded);
+        }
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var result = current.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, current);
+        if (result.Succeeded)
+        {
+            result = await userManager.AddToRoleAsync(user, role);
+        }
+
+        if (result.Succeeded)
+        {
+            // Only client users are members of organizations.
+            dbContext.OrganizationMemberships.RemoveRange(await dbContext.OrganizationMemberships.Where(m => m.AppUserId == userId).ToListAsync(cancellationToken));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            result = await userManager.UpdateSecurityStampAsync(user);
+        }
+
+        if (!result.Succeeded)
+        {
+            dbContext.ChangeTracker.Clear();
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. result.Errors]);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        LogChanged(logger, user.Id, $"role changed to {role}", tenant.UserId, user.MspAccountId);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    /// <summary>Deletes a user and their memberships. Administrators and the current user cannot be deleted.</summary>
+    public async Task<UserOperationResult> DeleteAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await FindUserAsync(userId, cancellationToken);
+        if (user is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        if (user.Id == tenant.UserId)
+        {
+            return UserOperationResult.Of(UserOperationStatus.CannotChangeSelf);
+        }
+
+        if (await userManager.IsInRoleAsync(user, Roles.MspAdmin))
+        {
+            return UserOperationResult.Of(UserOperationStatus.CannotChangeAdministrator);
+        }
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        dbContext.OrganizationMemberships.RemoveRange(await dbContext.OrganizationMemberships.Where(m => m.AppUserId == userId).ToListAsync(cancellationToken));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        var result = await userManager.DeleteAsync(user);
+        if (!result.Succeeded)
+        {
+            dbContext.ChangeTracker.Clear();
+            return new UserOperationResult(UserOperationStatus.IdentityFailed, [.. result.Errors]);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        LogChanged(logger, userId, "deleted", tenant.UserId, user.MspAccountId);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    /// <summary>The MSP account of the current tenant.</summary>
+    public async Task<MspAccount?> GetAccountAsync(CancellationToken cancellationToken)
+    {
+        var mspAccountId = tenant.MspAccountId;
+        return mspAccountId is null
+            ? null
+            : await dbContext.MspAccounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == mspAccountId, cancellationToken);
+    }
+
+    public async Task<UserOperationResult> RenameAccountAsync(string name, CancellationToken cancellationToken)
+    {
+        var mspAccountId = tenant.MspAccountId;
+        var account = mspAccountId is null ? null : await dbContext.MspAccounts.SingleOrDefaultAsync(a => a.Id == mspAccountId, cancellationToken);
+        if (account is null)
+        {
+            return UserOperationResult.Of(UserOperationStatus.NotFound);
+        }
+
+        account.Rename(name);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        LogChanged(logger, account.Id, "MSP account renamed", tenant.UserId, account.Id);
+        return UserOperationResult.Of(UserOperationStatus.Succeeded);
+    }
+
+    private async Task<IdentityResult> ValidatePasswordAsync(AppUser user, string password)
+    {
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var result = await validator.ValidateAsync(userManager, user, password);
+            if (!result.Succeeded)
+            {
+                return result;
+            }
+        }
+
+        return IdentityResult.Success;
+    }
+
+    private async Task<IdentityResult> ReplacePasswordAsync(AppUser user, string newPassword)
+    {
+        var result = await userManager.RemovePasswordAsync(user);
+        return result.Succeeded ? await userManager.AddPasswordAsync(user, newPassword) : result;
+    }
+
     private Task<AppUser?> FindUserAsync(Guid id, CancellationToken cancellationToken)
     {
         var mspAccountId = tenant.MspAccountId;
@@ -197,6 +423,8 @@ public sealed partial class UserManagementService(
                 u.Email,
                 u.DisabledAt,
                 u.MustChangePassword,
+                u.LastSignInAt,
+                u.LockoutEnd,
                 Role = dbContext.UserRoles
                     .Where(ur => ur.UserId == u.Id)
                     .Join(dbContext.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
@@ -204,6 +432,7 @@ public sealed partial class UserManagementService(
             })
             .ToListAsync(cancellationToken);
 
+        var now = timeProvider.GetUtcNow();
         var userIds = users.Select(u => u.Id).ToList();
         var memberships = await dbContext.OrganizationMemberships.AsNoTracking()
             .Where(m => userIds.Contains(m.AppUserId))
@@ -219,7 +448,9 @@ public sealed partial class UserManagementService(
                 u.Role,
                 u.DisabledAt is not null,
                 u.MustChangePassword,
-                [.. memberships.Where(m => m.AppUserId == u.Id).Select(m => m.Organization)])),
+                [.. memberships.Where(m => m.AppUserId == u.Id).Select(m => m.Organization)],
+                u.LastSignInAt,
+                u.LockoutEnd > now ? u.LockoutEnd : null)),
         ];
     }
 
@@ -234,4 +465,7 @@ public sealed partial class UserManagementService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User {UserId} {Change} by {ActorId} in MSP account {MspAccountId}.")]
     private static partial void LogDisabledChanged(ILogger logger, Guid userId, string change, Guid? actorId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User {UserId}: {Change} by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogChanged(ILogger logger, Guid userId, string change, Guid? actorId, Guid mspAccountId);
 }

@@ -8,21 +8,27 @@
 
 @if (found)
 {
-    <h1>Modifier l'organisation</h1>
+    <div class="page-header">
+        <h1>Modifier l'organisation</h1>
+    </div>
 
     <div class="row">
         <div class="col-lg-6">
-            <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-organization">
-                <DataAnnotationsValidator />
-                <ValidationSummary class="text-danger" role="alert" />
-                <div class="form-floating mb-3">
-                    <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="off" aria-required="true" placeholder="Nom de l'organisation" />
-                    <label for="Input.Name">Nom de l'organisation</label>
-                    <ValidationMessage For="() => Input.Name" class="text-danger" />
+            <div class="panel">
+                <div class="panel-body">
+                    <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-organization">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger" role="alert" />
+                        <div class="form-floating mb-3">
+                            <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="off" aria-required="true" placeholder="Nom de l'organisation" />
+                            <label for="Input.Name">Nom de l'organisation</label>
+                            <ValidationMessage For="() => Input.Name" class="text-danger" />
+                        </div>
+                        <button type="submit" class="btn btn-primary">Enregistrer</button>
+                        <a class="btn btn-link" href="organizations">Annuler</a>
+                    </EditForm>
                 </div>
-                <button type="submit" class="btn btn-primary">Enregistrer</button>
-                <a class="btn btn-link" href="organizations">Annuler</a>
-            </EditForm>
+            </div>
         </div>
     </div>
 }

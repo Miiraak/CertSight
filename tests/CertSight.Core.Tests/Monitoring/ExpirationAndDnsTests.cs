@@ -112,23 +112,87 @@ public sealed class WorkerHeartbeatTests
     private static readonly DateTimeOffset _now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(2, true)]
-    [InlineData(4, false)]
-    public void WorkerIsAliveForThreeMinutesAfterItsLastCycle(int minutesAgo, bool alive)
+    [InlineData(25, true)]
+    [InlineData(35, false)]
+    public void WorkerIsAliveUntilItMissedThreeBeats(int secondsAgo, bool alive)
     {
-        var heartbeat = new WorkerHeartbeat(WorkerHeartbeat.MonitoringName);
-        heartbeat.Record(_now.AddMinutes(-minutesAgo), 0, null);
+        var heartbeat = Started(_now.AddMinutes(-10), TimeSpan.FromSeconds(10));
+        heartbeat.Beat(_now.AddSeconds(-secondsAgo), busy: false);
 
-        Assert.Equal(alive, heartbeat.IsAlive(_now, TimeSpan.FromMinutes(1)));
+        Assert.Equal(alive, heartbeat.IsAlive(_now));
     }
 
     [Fact]
-    public void LongPollIntervalsExtendTheAliveWindow()
+    public void LongBeatIntervalsExtendTheAliveWindow()
+    {
+        var heartbeat = Started(_now.AddMinutes(-10), TimeSpan.FromSeconds(60));
+        heartbeat.Beat(_now.AddSeconds(-170), busy: true);
+
+        Assert.True(heartbeat.IsAlive(_now));
+    }
+
+    [Fact]
+    public void ALongCycleKeepsTheWorkerAliveBecauseItKeepsBeating()
+    {
+        var heartbeat = Started(_now.AddMinutes(-10), TimeSpan.FromSeconds(10));
+        heartbeat.Beat(_now.AddSeconds(-5), busy: true);
+
+        Assert.True(heartbeat.IsAlive(_now));
+        Assert.True(heartbeat.IsBusy);
+        Assert.Null(heartbeat.LastCycleAt);
+    }
+
+    [Fact]
+    public void ASuccessfulCycleClearsThePreviousError()
+    {
+        var heartbeat = Started(_now.AddMinutes(-10), TimeSpan.FromSeconds(10));
+        heartbeat.RecordCycle(_now.AddMinutes(-2), 0, TimeSpan.FromSeconds(1), "boom");
+        Assert.Equal("boom", heartbeat.LastError);
+
+        heartbeat.RecordCycle(_now, 5, TimeSpan.FromMilliseconds(1500), null);
+
+        Assert.Null(heartbeat.LastError);
+        Assert.Equal(5, heartbeat.LastCycleChecks);
+        Assert.Equal(1500, heartbeat.LastCycleDurationMs);
+    }
+
+    [Fact]
+    public void ARestartForgetsTheStateOfThePreviousProcess()
+    {
+        var heartbeat = Started(_now.AddMinutes(-10), TimeSpan.FromSeconds(10));
+        heartbeat.RecordCycle(_now.AddMinutes(-2), 3, TimeSpan.FromSeconds(1), "boom");
+
+        heartbeat.Start(_now, "host", "1.0", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15));
+
+        Assert.Null(heartbeat.LastCycleAt);
+        Assert.Null(heartbeat.LastError);
+        Assert.Equal(_now, heartbeat.StartedAt);
+    }
+
+    private static WorkerHeartbeat Started(DateTimeOffset at, TimeSpan beatInterval)
     {
         var heartbeat = new WorkerHeartbeat(WorkerHeartbeat.MonitoringName);
-        heartbeat.Record(_now.AddMinutes(-20), 0, null);
+        heartbeat.Start(at, "host", "1.0", beatInterval, TimeSpan.FromSeconds(15));
+        return heartbeat;
+    }
+}
 
-        Assert.True(heartbeat.IsAlive(_now, TimeSpan.FromMinutes(10)));
+public sealed class WorkerControlTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void PausingKeepsTheFirstTimestampUntilResumed()
+    {
+        var control = new WorkerControl(WorkerHeartbeat.MonitoringName);
+        control.Pause(_now);
+        control.Pause(_now.AddMinutes(1));
+
+        Assert.True(control.IsPaused);
+        Assert.Equal(_now, control.PausedAt);
+
+        control.Resume();
+        Assert.False(control.IsPaused);
     }
 }
 

@@ -23,7 +23,8 @@
         SslStatus.Valid => "text-bg-success",
         SslStatus.Notice => "text-bg-info",
         SslStatus.Warning => "text-bg-warning",
-        SslStatus.Critical or SslStatus.Expired or SslStatus.Invalid => "text-bg-danger",
+        SslStatus.Critical or SslStatus.Expired => "text-bg-danger",
+        SslStatus.Invalid => "text-bg-orange",
         SslStatus.Unreachable => "text-bg-dark",
         _ => "text-bg-secondary",
     };

@@ -4,8 +4,11 @@ public sealed class MonitoringOptions
 {
     public const string SectionName = "Monitoring";
 
-    /// <summary>How often the Worker looks for due domains.</summary>
-    public TimeSpan PollInterval { get; set; } = TimeSpan.FromMinutes(1);
+    /// <summary>How often the Worker looks for due domains (and for checks requested by users).</summary>
+    public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How often the Worker reports that it is alive, also while a check cycle is running.</summary>
+    public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
@@ -18,7 +21,7 @@ public sealed class MonitoringOptions
     /// <summary>How long check history and resolved alerts are kept. <see cref="TimeSpan.Zero"/> keeps everything.</summary>
     public TimeSpan RetentionPeriod { get; set; } = TimeSpan.FromDays(90);
 
-    public int MaxParallelChecks { get; set; } = 4;
+    public int MaxParallelChecks { get; set; } = 8;
 
     /// <summary>Allows private and reserved addresses. Only for tests and lab setups: it disables the SSRF guard.</summary>
     public bool AllowPrivateAddresses { get; set; }

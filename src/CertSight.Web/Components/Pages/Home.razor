@@ -1,5 +1,6 @@
 @page "/"
 @attribute [Authorize]
+@using System.Globalization
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
 @using CertSight.Web.Components.Pages.Alerts
@@ -9,7 +10,16 @@
 
 <PageTitle>Tableau de bord</PageTitle>
 
-<h1>Tableau de bord</h1>
+<div class="page-header">
+    <div>
+        <h1>Tableau de bord</h1>
+        <p class="page-subtitle">État de vos certificats SSL, noms de domaine et alertes.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-outline-secondary" href="alerts">Alertes</a>
+        <a class="btn btn-primary" href="domains">Voir les domaines</a>
+    </div>
+</div>
 
 <WorkerStatusBanner />
 
@@ -17,146 +27,273 @@
 {
     @if (dashboard.PendingChecks > 0)
     {
-        <p class="text-body-secondary">@dashboard.PendingChecks vérification(s) en attente d'exécution par le Worker.</p>
+        <div class="alert alert-info" role="status">
+            @dashboard.PendingChecks vérification(s) en attente d'exécution par le Worker.
+        </div>
     }
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
-        <Tile Title="Domaines" Value="dashboard.DomainCount" />
-        <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Css="@(dashboard.OpenAlerts > 0 ? "text-bg-danger" : "text-bg-success")" />
-        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Css="text-bg-success" />
-        <Tile Title="Expirent bientôt" Value="Count(SslStatus.Notice) + Count(SslStatus.Warning) + Count(SslStatus.Critical)" Css="text-bg-warning" />
-        <Tile Title="Expirés" Value="Count(SslStatus.Expired)" Css="text-bg-danger" />
-        <Tile Title="Invalides" Value="Count(SslStatus.Invalid)" Css="text-bg-danger" />
-        <Tile Title="Injoignables" Value="Count(SslStatus.Unreachable)" Css="text-bg-dark" />
-        <Tile Title="Non vérifiés" Value="Count(SslStatus.NotChecked)" Css="text-bg-secondary" />
-        <Tile Title="Noms de domaine à renouveler" Value="dashboard.RegistrationsExpiring.Count" Css="text-bg-warning" />
+        <Tile Title="Domaines" Value="dashboard.DomainCount" Href="domains" />
+        <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Href="alerts" Css="@(dashboard.OpenAlerts > 0 ? "stat-danger" : "stat-success")" />
+        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Href="domains" Css="stat-success" />
     </div>
 
-    <h2>Alertes en cours</h2>
-    @if (dashboard.LatestAlerts.Count == 0)
-    {
-        <p>Aucune alerte en cours.</p>
-    }
-    else
-    {
-        <table class="table table-sm">
-            <thead><tr><th>Gravité</th><th>Organisation</th><th>Domaine</th><th>Problème</th></tr></thead>
-            <tbody>
-                @foreach (var a in dashboard.LatestAlerts)
+    <section class="panel mb-3" aria-labelledby="ssl-distribution-title">
+        <div class="panel-title">
+            <h2 id="ssl-distribution-title">Répartition des certificats SSL</h2>
+            <span class="text-body-secondary small">@total certificat(s) suivi(s)</span>
+        </div>
+        <div class="panel-body">
+            <svg class="status-bar" viewBox="0 0 100 1" preserveAspectRatio="none" role="img" aria-label="@BarDescription()">
+                @foreach (var (segment, start, width) in BarSegments())
                 {
-                    <tr>
-                        <td><AlertBadges Severity="a.Severity" /></td>
-                        <td>@a.OrganizationName</td>
-                        <td><a href="domains/@a.DomainId">@a.Hostname</a></td>
-                        <td>@a.Message</td>
-                    </tr>
+                    <rect class="@segment.SegmentCss" x="@Format(start)" y="0" width="@Format(width)" height="1" />
                 }
-            </tbody>
-        </table>
-        <p><a href="alerts">Toutes les alertes</a></p>
-    }
+            </svg>
+            <ul class="legend-list">
+                @foreach (var segment in segments)
+                {
+                    <li>
+                        <span class="status-dot @segment.DotCss" aria-hidden="true"></span>
+                        <span>@segment.Label</span>
+                        <span class="legend-count">@segment.Count</span>
+                        <span class="legend-share">@Share(segment.Count)</span>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
 
-    <h2>Certificats à surveiller</h2>
-    @if (dashboard.NeedingAttention.Count == 0)
-    {
-        <p>Aucun certificat à surveiller.</p>
-    }
-    else
-    {
-        <table class="table table-sm">
-            <thead><tr><th>Organisation</th><th>Domaine</th><th>État</th><th>Expiration</th><th>Jours restants</th></tr></thead>
-            <tbody>
-                @foreach (var d in dashboard.NeedingAttention)
+    <div class="row g-3">
+        <div class="col-xl-6">
+            <section class="panel h-100">
+                <div class="panel-title">
+                    <h2>Alertes en cours</h2>
+                    <a class="panel-link" href="alerts">Voir tout</a>
+                </div>
+                @if (dashboard.LatestAlerts.Count == 0)
                 {
-                    <tr>
-                        <td>@d.OrganizationName</td>
-                        <td><a href="domains/@d.DomainId">@d.Hostname</a></td>
-                        <td><SslStatusBadge Status="d.Status" /></td>
-                        <td>@(d.NotAfter?.ToString("d") ?? "—")</td>
-                        <td>@(d.DaysRemaining?.ToString() ?? "—")</td>
-                    </tr>
+                    <div class="empty-state">
+                        <span class="empty-state-title">Aucune alerte en cours.</span>
+                        Tout est en ordre.
+                    </div>
                 }
-            </tbody>
-        </table>
-    }
+                else
+                {
+                    <div class="panel-body p-0">
+                        <table class="table table-sm table-compact align-middle">
+                            <thead><tr><th scope="col">Gravité</th><th scope="col">Organisation</th><th scope="col">Domaine</th><th scope="col">Problème</th></tr></thead>
+                            <tbody>
+                                @foreach (var a in dashboard.LatestAlerts)
+                                {
+                                    <tr>
+                                        <td><AlertBadges Severity="a.Severity" /></td>
+                                        <td>@a.OrganizationName</td>
+                                        <td><a href="domains/@a.DomainId"><HostnameLabel Hostname="@a.Hostname" /></a></td>
+                                        <td>@a.Message</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
 
-    <h2>Noms de domaine à renouveler</h2>
-    @if (dashboard.RegistrationsExpiring.Count == 0)
-    {
-        <p>Aucun nom de domaine n'expire dans les 30 prochains jours.</p>
-    }
-    else
-    {
-        <table class="table table-sm">
-            <thead><tr><th>Organisation</th><th>Domaine</th><th>Expiration</th><th>Jours restants</th></tr></thead>
-            <tbody>
-                @foreach (var r in dashboard.RegistrationsExpiring)
+        <div class="col-xl-6">
+            <section class="panel h-100">
+                <div class="panel-title">
+                    <h2>Certificats à surveiller</h2>
+                    <a class="panel-link" href="domains">Voir tout</a>
+                </div>
+                @if (dashboard.NeedingAttention.Count == 0)
                 {
-                    <tr>
-                        <td>@r.OrganizationName</td>
-                        <td><a href="domains/@r.DomainId">@r.RegistrableDomain</a></td>
-                        <td>@r.ExpiresAt.ToString("d")</td>
-                        <td>@r.DaysRemaining</td>
-                    </tr>
+                    <div class="empty-state">
+                        <span class="empty-state-title">Aucun certificat à surveiller.</span>
+                        Aucun certificat n'approche de son expiration.
+                    </div>
                 }
-            </tbody>
-        </table>
-    }
+                else
+                {
+                    <div class="panel-body p-0">
+                        <table class="table table-sm table-compact align-middle">
+                            <thead><tr><th scope="col">Organisation</th><th scope="col">Domaine</th><th scope="col">État</th><th scope="col">Expiration</th><th scope="col" class="text-end">Jours restants</th></tr></thead>
+                            <tbody>
+                                @foreach (var d in dashboard.NeedingAttention)
+                                {
+                                    <tr>
+                                        <td>@d.OrganizationName</td>
+                                        <td><a href="domains/@d.DomainId"><HostnameLabel Hostname="@d.Hostname" /></a></td>
+                                        <td><SslStatusBadge Status="d.Status" /></td>
+                                        <td class="text-nowrap-cell">@(d.NotAfter?.ToString("d") ?? "—")</td>
+                                        <td class="text-end @DaysCss(d.DaysRemaining)">@(d.DaysRemaining?.ToString() ?? "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
 
-    <h2>Derniers contrôles</h2>
-    @if (dashboard.LatestChecks.Count == 0)
-    {
-        <p>Aucun contrôle pour le moment.</p>
-    }
-    else
-    {
-        <table class="table table-sm">
-            <thead><tr><th>Date</th><th>Domaine</th><th>État</th></tr></thead>
-            <tbody>
-                @foreach (var c in dashboard.LatestChecks)
+        <div class="col-xl-6">
+            <section class="panel h-100">
+                <div class="panel-title">
+                    <h2>Noms de domaine à renouveler</h2>
+                    <a class="panel-link" href="domains">Voir tout</a>
+                </div>
+                @if (dashboard.RegistrationsExpiring.Count == 0)
                 {
-                    <tr>
-                        <td>@c.CheckedAt.ToString("g")</td>
-                        <td><a href="domains/@c.DomainId">@c.Hostname</a></td>
-                        <td><SslStatusBadge Status="c.Status" /></td>
-                    </tr>
+                    <div class="empty-state">
+                        <span class="empty-state-title">Aucun nom de domaine n'expire dans les 30 prochains jours.</span>
+                    </div>
                 }
-            </tbody>
-        </table>
-    }
+                else
+                {
+                    <div class="panel-body p-0">
+                        <table class="table table-sm table-compact align-middle">
+                            <thead><tr><th scope="col">Organisation</th><th scope="col">Domaine</th><th scope="col">Expiration</th><th scope="col" class="text-end">Jours restants</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in dashboard.RegistrationsExpiring)
+                                {
+                                    <tr>
+                                        <td>@r.OrganizationName</td>
+                                        <td><a href="domains/@r.DomainId">@r.RegistrableDomain</a></td>
+                                        <td class="text-nowrap-cell">@r.ExpiresAt.ToString("d")</td>
+                                        <td class="text-end @DaysCss(r.DaysRemaining)">@r.DaysRemaining</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
 
-    <h2>Dernières modifications DNS</h2>
-    @if (dashboard.LatestDnsChanges.Count == 0)
-    {
-        <p>Aucune modification détectée.</p>
-    }
-    else
-    {
-        <table class="table table-sm">
-            <thead><tr><th>Date</th><th>Domaine</th><th>Modifications</th></tr></thead>
-            <tbody>
-                @foreach (var c in dashboard.LatestDnsChanges)
+        <div class="col-xl-6">
+            <section class="panel h-100">
+                <div class="panel-title">
+                    <h2>Derniers contrôles</h2>
+                </div>
+                @if (dashboard.LatestChecks.Count == 0)
                 {
-                    <tr>
-                        <td>@c.CheckedAt.ToString("g")</td>
-                        <td><a href="domains/@c.DomainId">@c.Hostname</a></td>
-                        <td>@string.Join(" ; ", c.Changes)</td>
-                    </tr>
+                    <div class="empty-state">
+                        <span class="empty-state-title">Aucun contrôle pour le moment.</span>
+                        Les contrôles apparaîtront ici dès leur exécution.
+                    </div>
                 }
-            </tbody>
-        </table>
-    }
+                else
+                {
+                    <div class="panel-body p-0">
+                        <table class="table table-sm table-compact align-middle">
+                            <thead><tr><th scope="col">Date</th><th scope="col">Domaine</th><th scope="col">État</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in dashboard.LatestChecks)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap-cell">@c.CheckedAt.ToString("g")</td>
+                                        <td><a href="domains/@c.DomainId"><HostnameLabel Hostname="@c.Hostname" /></a></td>
+                                        <td><SslStatusBadge Status="c.Status" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
+
+        <div class="col-12">
+            <section class="panel">
+                <div class="panel-title">
+                    <h2>Dernières modifications DNS</h2>
+                </div>
+                @if (dashboard.LatestDnsChanges.Count == 0)
+                {
+                    <div class="empty-state">
+                        <span class="empty-state-title">Aucune modification détectée.</span>
+                        Les changements d'enregistrements DNS seront listés ici.
+                    </div>
+                }
+                else
+                {
+                    <div class="panel-body p-0">
+                        <table class="table table-sm table-compact align-middle">
+                            <thead><tr><th scope="col">Date</th><th scope="col">Domaine</th><th scope="col">Modifications</th></tr></thead>
+                            <tbody>
+                                @foreach (var c in dashboard.LatestDnsChanges)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap-cell">@c.CheckedAt.ToString("g")</td>
+                                        <td><a href="domains/@c.DomainId"><HostnameLabel Hostname="@c.Hostname" /></a></td>
+                                        <td>@string.Join(" ; ", c.Changes)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        </div>
+    </div>
 }
 
 @code {
+    private sealed record Segment(string Label, int Count, string SegmentCss, string DotCss);
+
     private Dashboard? dashboard;
+    private List<Segment> segments = [];
+    private int total;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync() =>
+    protected override async Task OnInitializedAsync()
+    {
         dashboard = await Monitoring.GetDashboardAsync(HttpContext.RequestAborted);
+        segments =
+        [
+            new("Valides", Count(SslStatus.Valid), "seg-success", "stat-success"),
+            new("Expirent bientôt", Count(SslStatus.Notice) + Count(SslStatus.Warning) + Count(SslStatus.Critical), "seg-warning", "stat-warning"),
+            new("Expirés", Count(SslStatus.Expired), "seg-danger", "stat-danger"),
+            new("Invalides", Count(SslStatus.Invalid), "seg-orange", "stat-orange"),
+            new("Injoignables", Count(SslStatus.Unreachable), "seg-dark", "stat-dark"),
+            new("Non vérifiés", Count(SslStatus.NotChecked), "seg-muted", "stat-muted"),
+        ];
+        total = segments.Sum(s => s.Count);
+    }
 
     private int Count(SslStatus status) => dashboard!.StatusCounts[status];
+
+    private IEnumerable<(Segment Segment, double Start, double Width)> BarSegments()
+    {
+        if (total == 0)
+        {
+            yield break;
+        }
+
+        var start = 0d;
+        foreach (var segment in segments.Where(s => s.Count > 0))
+        {
+            var width = 100d * segment.Count / total;
+            yield return (segment, start, width);
+            start += width;
+        }
+    }
+
+    private string BarDescription() =>
+        "Répartition des certificats SSL : " + string.Join(", ", segments.Select(s => $"{s.Label} {s.Count}"));
+
+    private string Share(int count) =>
+        total == 0 ? "—" : (100d * count / total).ToString("0", CultureInfo.InvariantCulture) + " %";
+
+    private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string DaysCss(int? days) => days switch
+    {
+        <= 7 => "text-danger fw-semibold",
+        <= 14 => "text-warning-emphasis fw-semibold",
+        _ => "",
+    };
 }
