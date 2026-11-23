@@ -24,6 +24,8 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<DomainRegistrationSnapshot> DomainRegistrationSnapshots => Set<DomainRegistrationSnapshot>();
 
+    public DbSet<Alert> Alerts => Set<Alert>();
+
     public DbSet<MonitoringSettings> MonitoringSettings => Set<MonitoringSettings>();
 
     public DbSet<WorkerHeartbeat> WorkerHeartbeats => Set<WorkerHeartbeat>();
@@ -77,6 +79,11 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
             s.MspAccountId == TenantMspAccountId
             && (!TenantIsRestrictedToMemberships
                 || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
+
+        builder.Entity<Alert>().HasQueryFilter(a =>
+            a.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == a.MonitoredDomainId)));
 
         // Settings concern the whole MSP account: only its administrators and operators read them.
         builder.Entity<MonitoringSettings>().HasQueryFilter(s =>

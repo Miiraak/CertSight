@@ -15,6 +15,10 @@ public sealed partial class MonitoringWorker(
     IServiceScopeFactory scopeFactory, IOptions<MonitoringOptions> options, TimeProvider timeProvider, ILogger<MonitoringWorker> logger)
     : BackgroundService
 {
+    private static readonly TimeSpan _pruneInterval = TimeSpan.FromHours(1);
+
+    private DateTimeOffset _lastPrune = DateTimeOffset.MinValue;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(options.Value.PollInterval, timeProvider);
@@ -25,6 +29,7 @@ public sealed partial class MonitoringWorker(
             try
             {
                 checks = await RunDueChecksAsync(stoppingToken);
+                await PruneHistoryAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -35,6 +40,41 @@ public sealed partial class MonitoringWorker(
             await RecordHeartbeatAsync(checks, error, stoppingToken);
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task PruneHistoryAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        if (now - _lastPrune < _pruneInterval)
+        {
+            return;
+        }
+
+        _lastPrune = now;
+        List<Guid> accountIds;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+        {
+            accountIds = await scope.ServiceProvider.GetRequiredService<CertSightDbContext>()
+                .MspAccounts.Select(a => a.Id).ToListAsync(cancellationToken);
+        }
+
+        foreach (var accountId in accountIds)
+        {
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                scope.ServiceProvider.GetRequiredService<TenantContext>().SetSystem(accountId);
+                var deleted = await scope.ServiceProvider.GetRequiredService<RetentionService>().PruneAsync(cancellationToken);
+                if (deleted > 0)
+                {
+                    LogPruned(deleted, accountId);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogPruneFailed(ex, accountId);
+            }
+        }
     }
 
     private async Task RecordHeartbeatAsync(int checks, string? error, CancellationToken cancellationToken)
@@ -120,6 +160,12 @@ public sealed partial class MonitoringWorker(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Monitoring cycle failed.")]
     private partial void LogCycleFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} old history row(s) deleted for MSP account {AccountId}.")]
+    private partial void LogPruned(int count, Guid accountId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pruning the history of MSP account {AccountId} failed.")]
+    private partial void LogPruneFailed(Exception ex, Guid accountId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Recording the Worker heartbeat failed.")]
     private partial void LogHeartbeatFailed(Exception ex);

@@ -179,6 +179,17 @@ Gestion depuis l'interface :
 - **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage (`PollInterval`).
 - **Bannière Worker** (accueil, domaines, paramètres) : avertit si le Worker n'a pas terminé de cycle depuis 3 min (ou 3 × `PollInterval`), ou si son dernier cycle a échoué. Sans Worker, seuls les boutons manuels fonctionnent ; les contrôles périodiques sont à l'arrêt.
 
+**Alertes** (menu « Alertes », tuile et tableau sur l'accueil) : après chaque contrôle, les alertes sont recalculées à partir des derniers résultats. Une seule alerte non résolue existe par domaine et type ; elle monte en gravité si la situation s'aggrave et se résout toute seule quand la condition disparaît. Les administrateurs et opérateurs MSP peuvent la « prendre en charge » ou la « résoudre » ; les clients la consultent seulement.
+
+| Type | Gravité |
+|---|---|
+| Certificat ou nom de domaine : 30 / 14 / 7 jours ou expiré | Information / Important / Critique |
+| Certificat invalide (chaîne non fiable, nom d'hôte non couvert) | Critique |
+| Certificat modifié, enregistrements DNS modifiés | Information |
+| 3 échecs consécutifs (SSL ou DNS) | Important |
+
+Rétention : le Worker supprime chaque heure l'historique plus vieux que `RetentionPeriod` (90 jours par défaut, `0` pour désactiver) en gardant toujours le dernier résultat de chaque domaine.
+
 Réglages techniques (section `Monitoring`, Worker) :
 
 | Clé | Défaut | Rôle |
@@ -188,6 +199,7 @@ Réglages techniques (section `Monitoring`, Worker) :
 | `MaxParallelChecks` | `4` | Contrôles simultanés |
 | `RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
+| `RetentionPeriod` | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
 | `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
 
 Mise en route locale :

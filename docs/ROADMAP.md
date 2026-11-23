@@ -209,6 +209,8 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S04-08 | Politique de rétention de l'historique (durée configurable) |
 | S04-09 | Tests : planification avec horloge simulée ; deux Workers simultanés sur PostgreSQL n'exécutent jamais le même contrôle |
 
+> **État :** S04-04, S04-05 (échecs consécutifs via les alertes), S04-06, S04-07 et S04-08 sont livrées. S04-01 à S04-03 et S04-09 restent à faire : le Worker planifie aujourd'hui par domaine (`NextCheckAt`) sans entité `DomainMonitor` ni verrou `SKIP LOCKED`, donc un seul Worker par base.
+
 **Critères d'acceptation :**
 
 - Les contrôles s'exécutent selon leur fréquence, même lorsque l'application web est arrêtée.
@@ -233,6 +235,8 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S05-08 | Envoi fiable via une table d'envoi (outbox) traitée par le Worker (bibliothèque MailKit) ; notification à l'ouverture et à l'escalade uniquement |
 | S05-09 | Tableau de bord : organisations, domaines, certificats valides, certificats et domaines proches de l'expiration, alertes ouvertes, derniers contrôles, dernières modifications DNS |
 | S05-10 | Tests : cycle de vie des alertes, déduplication, envoi SMTP contre un serveur de test |
+
+> **État :** S05-01 à S05-05 et S05-09 sont livrées, ainsi que S05-10 pour les alertes. Les notifications SMTP (S05-06 à S05-08) restent à faire.
 
 **Critères d'acceptation :**
 

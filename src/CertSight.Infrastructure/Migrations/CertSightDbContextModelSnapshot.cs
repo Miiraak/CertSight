@@ -22,6 +22,62 @@ namespace CertSight.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.Alert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoredDomainId", "Type")
+                        .IsUnique()
+                        .HasFilter("\"State\" <> 'Resolved'");
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.HasIndex("MspAccountId", "State");
+
+                    b.ToTable("Alerts");
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.DnsRecordSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -536,6 +592,16 @@ namespace CertSight.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.Alert", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.DnsRecordSnapshot", b =>

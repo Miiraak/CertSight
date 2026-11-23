@@ -30,10 +30,12 @@ public sealed record Dashboard(
     IReadOnlyList<DashboardCheck> LatestChecks,
     IReadOnlyList<DashboardDnsChange> LatestDnsChanges,
     IReadOnlyList<DashboardRegistration> RegistrationsExpiring,
-    int PendingChecks);
+    int PendingChecks,
+    int OpenAlerts,
+    IReadOnlyList<AlertListItem> LatestAlerts);
 
 /// <summary>Monitoring results of the current tenant (tenant query filters apply).</summary>
-public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainService domains, TimeProvider timeProvider)
+public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainService domains, AlertService alerts, TimeProvider timeProvider)
 {
     private const int HistorySize = 20;
     private const int DashboardListSize = 10;
@@ -148,6 +150,10 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
             .ToList();
         var pendingChecks = await dbContext.MonitoredDomains.CountAsync(d => d.CheckRequestedAt != null, cancellationToken);
 
-        return new Dashboard(organizationCount, allDomains.Count, counts, needingAttention, latestChecks, dnsChanges, registrations, pendingChecks);
+        var openAlerts = await alerts.CountOpenAsync(cancellationToken);
+        var latestAlerts = (await alerts.ListAsync(null, unresolvedOnly: true, cancellationToken)).Take(DashboardListSize).ToList();
+
+        return new Dashboard(
+            organizationCount, allDomains.Count, counts, needingAttention, latestChecks, dnsChanges, registrations, pendingChecks, openAlerts, latestAlerts);
     }
 }

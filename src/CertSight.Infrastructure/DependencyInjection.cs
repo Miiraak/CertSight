@@ -52,6 +52,8 @@ public static class DependencyInjection
             new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3 }),
             provider.GetRequiredService<IOptions<MonitoringOptions>>(),
             provider.GetRequiredService<TimeProvider>()));
+        services.AddScoped<AlertService>();
+        services.AddScoped<RetentionService>();
         services.AddScoped<DomainCheckRunner>();
         services.AddScoped<MonitoringSettingsService>();
         services.AddScoped<ManualCheckService>();

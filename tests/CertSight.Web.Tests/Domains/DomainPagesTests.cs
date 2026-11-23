@@ -267,6 +267,39 @@ public sealed class DomainPagesTests
         Assert.NotEqual(HttpStatusCode.OK, forbidden.StatusCode);
     }
 
+    [Fact]
+    public async Task AlertsArePerOrganizationAndOnlyOperatorsHandleThem()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        var domain1 = await scenario.AddDomainAsync(a1, "www.client-a1.ch", cancellationToken);
+        var domain2 = await scenario.AddDomainAsync(a2, "www.client-a2.ch", cancellationToken);
+        var alert1 = await scenario.AddAlertAsync(domain1, "Le certificat expire dans 5 jour(s)", cancellationToken);
+        await scenario.AddAlertAsync(domain2, "Le certificat expire dans 6 jour(s)", cancellationToken);
+        var client = await scenario.SignInAsync("client@a1.ch", Roles.ClientUser, cancellationToken, memberOf: a1);
+
+        var adminPage = await GetPageAsync(scenario.Admin, "/alerts", cancellationToken);
+        var clientPage = await GetPageAsync(client, "/alerts", cancellationToken);
+        var dashboard = await GetPageAsync(scenario.Admin, "/", cancellationToken);
+        using var denied = await FormClient.SubmitAsync(client, "/alerts", $"resolve-{alert1}", [], cancellationToken, tokenPath: "/");
+        var stateAfterDenied = await scenario.AlertStateAsync(alert1, cancellationToken);
+        using var acknowledged = await FormClient.SubmitAsync(scenario.Admin, "/alerts", $"ack-{alert1}", [], cancellationToken);
+        var stateAfterAck = await scenario.AlertStateAsync(alert1, cancellationToken);
+        using var resolved = await FormClient.SubmitAsync(scenario.Admin, "/alerts", $"resolve-{alert1}", [], cancellationToken);
+
+        Assert.Contains("client-a1", adminPage, StringComparison.Ordinal);
+        Assert.Contains("client-a2", adminPage, StringComparison.Ordinal);
+        Assert.Contains("client-a1", clientPage, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-a2", clientPage, StringComparison.Ordinal);
+        Assert.DoesNotContain("Prendre en charge", clientPage, StringComparison.Ordinal);
+        Assert.Contains("Alertes ouvertes", dashboard, StringComparison.Ordinal);
+        Assert.Equal(AlertState.Open, stateAfterDenied);
+        Assert.Equal(AlertState.Acknowledged, stateAfterAck);
+        Assert.Equal(AlertState.Resolved, await scenario.AlertStateAsync(alert1, cancellationToken));
+    }
+
     private sealed class FakeSslChecker : ISslCertificateChecker
     {
         public Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken)
@@ -384,6 +417,22 @@ public sealed class DomainPagesTests
             context.Add(new DnsRecordSnapshot(
                 domain, now, new DnsCheckResult(true, null, [new("A", "192.0.2.2")]), before, first.Fingerprint));
             await context.SaveChangesAsync(cancellationToken);
+        }
+
+        public async Task<Guid> AddAlertAsync(Guid domainId, string message, CancellationToken cancellationToken)
+        {
+            await using var context = Database.CreateContext();
+            var domain = await context.MonitoredDomains.IgnoreQueryFilters().SingleAsync(d => d.Id == domainId, cancellationToken);
+            var alert = new Alert(domain, new(AlertType.SslExpiration, AlertSeverity.Critical, message), DateTimeOffset.UtcNow);
+            context.Add(alert);
+            await context.SaveChangesAsync(cancellationToken);
+            return alert.Id;
+        }
+
+        public async Task<AlertState> AlertStateAsync(Guid id, CancellationToken cancellationToken)
+        {
+            await using var context = Database.CreateContext();
+            return (await context.Alerts.IgnoreQueryFilters().SingleAsync(a => a.Id == id, cancellationToken)).State;
         }
 
         public async Task<int> PendingChecksAsync(CancellationToken cancellationToken)
