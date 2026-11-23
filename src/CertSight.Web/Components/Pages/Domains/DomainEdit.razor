@@ -8,7 +8,9 @@
 
 @if (domain is not null)
 {
-    <h1>Modifier le domaine</h1>
+    <div class="page-header">
+        <h1>Modifier le domaine</h1>
+    </div>
     <p>Organisation : <strong>@domain.OrganizationName</strong></p>
 
     <div class="row">
@@ -17,17 +19,21 @@
             {
                 <div class="alert alert-danger" role="alert">@error</div>
             }
-            <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-domain">
-                <DataAnnotationsValidator />
-                <ValidationSummary class="text-danger" role="alert" />
-                <DomainFields Input="Input" />
-                <div class="form-check mb-3">
-                    <InputCheckbox @bind-Value="Input.IsEnabled" id="Input.IsEnabled" class="form-check-input" />
-                    <label class="form-check-label" for="Input.IsEnabled">Surveillance active</label>
+            <div class="panel">
+                <div class="panel-body">
+                    <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-domain">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger" role="alert" />
+                        <DomainFields Input="Input" />
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Input.IsEnabled" id="Input.IsEnabled" class="form-check-input" />
+                            <label class="form-check-label" for="Input.IsEnabled">Surveillance active</label>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Enregistrer</button>
+                        <a class="btn btn-link" href="domains">Annuler</a>
+                    </EditForm>
                 </div>
-                <button type="submit" class="btn btn-primary">Enregistrer</button>
-                <a class="btn btn-link" href="domains">Annuler</a>
-            </EditForm>
+            </div>
         </div>
     </div>
 }

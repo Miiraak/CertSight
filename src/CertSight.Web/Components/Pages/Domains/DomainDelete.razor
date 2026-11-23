@@ -8,15 +8,21 @@
 
 @if (domain is not null)
 {
-    <h1>Supprimer le domaine</h1>
+    <div class="page-header">
+        <h1>Supprimer le domaine</h1>
+    </div>
 
-    <p>Voulez-vous vraiment arrêter de surveiller <strong><HostnameLabel Hostname="@domain.Hostname" /></strong> (port @domain.Port) pour l'organisation <strong>@domain.OrganizationName</strong> ?</p>
+    <div class="panel panel-narrow">
+        <div class="panel-body">
+            <p>Voulez-vous vraiment arrêter de surveiller <strong><HostnameLabel Hostname="@domain.Hostname" /></strong> (port @domain.Port) pour l'organisation <strong>@domain.OrganizationName</strong> ?</p>
 
-    <form method="post" @formname="delete-domain" @onsubmit="DeleteAsync">
-        <AntiforgeryToken />
-        <button type="submit" class="btn btn-danger">Supprimer</button>
-        <a class="btn btn-link" href="domains">Annuler</a>
-    </form>
+            <form method="post" @formname="delete-domain" @onsubmit="DeleteAsync">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-danger">Supprimer</button>
+                <a class="btn btn-link" href="domains">Annuler</a>
+            </form>
+        </div>
+    </div>
 }
 
 @code {

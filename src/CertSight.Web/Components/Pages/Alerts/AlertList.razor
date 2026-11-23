@@ -8,8 +8,12 @@
 
 <PageTitle>Alertes</PageTitle>
 
-<h1>Alertes</h1>
-<p>Une alerte par domaine et par type de problème. Elle s'aggrave si la situation empire et se résout d'elle-même quand le problème disparaît.</p>
+<div class="page-header">
+    <div>
+        <h1>Alertes</h1>
+        <p class="page-subtitle">Une alerte par domaine et par type de problème. Elle s'aggrave si la situation empire et se résout d'elle-même quand le problème disparaît.</p>
+    </div>
+</div>
 
 <ul class="nav nav-pills mb-3">
     <li class="nav-item"><a class="nav-link @(Filter is null ? "active" : "")" href="alerts">En cours</a></li>
@@ -20,7 +24,12 @@
 
 @if (alerts.Count == 0)
 {
-    <p>Aucune alerte.</p>
+    <div class="panel">
+        <div class="empty-state">
+            <span class="empty-state-title">Aucune alerte.</span>
+            Aucun problème à signaler pour ce filtre.
+        </div>
+    </div>
 }
 else
 {

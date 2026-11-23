@@ -12,11 +12,15 @@
 
 @if (detail is not null)
 {
-    <h1><HostnameLabel Hostname="@detail.Domain.Hostname" /></h1>
-    <p>
-        Organisation : <strong>@detail.Domain.OrganizationName</strong> — port @detail.Domain.Port —
-        domaine enregistré : @detail.Domain.RegistrableDomain
-    </p>
+    <div class="page-header">
+        <div>
+            <h1><HostnameLabel Hostname="@detail.Domain.Hostname" /></h1>
+            <p class="page-subtitle">
+                Organisation : <strong>@detail.Domain.OrganizationName</strong> — port @detail.Domain.Port —
+                domaine enregistré : @detail.Domain.RegistrableDomain
+            </p>
+        </div>
+    </div>
 
     @if (Checked is { } checkedKinds && Describe((CheckKinds)checkedKinds & CheckKinds.All) is { Length: > 0 } description)
     {
@@ -24,7 +28,7 @@
     }
 
     <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap gap-2 mb-3">
             <form method="post" @formname="check-domain" @onsubmit="() => CheckAsync(CheckKinds.All)">
                 <AntiforgeryToken />
                 <button type="submit" class="btn btn-primary">Tout vérifier</button>
@@ -46,149 +50,161 @@
     </AuthorizeView>
     @if (detail.CheckPending)
     {
-        <p class="text-body-secondary mt-2">Une vérification est en attente : le Worker l'exécutera au prochain cycle.</p>
+        <p class="text-body-secondary">Une vérification est en attente : le Worker l'exécutera au prochain cycle.</p>
     }
 
-    <h2 class="mt-4">Certificat SSL/TLS</h2>
-    @if (detail.LatestSsl is null)
-    {
-        <p>Aucun contrôle pour le moment.</p>
-    }
-    else
-    {
-        var ssl = detail.LatestSsl;
-        <p>
-            <SslStatusBadge Status="@SslStatusEvaluator.Evaluate(ssl, now)" />
-            Contrôlé le @ssl.CheckedAt.ToString("g")
-            @if (ssl.CertificateChanged)
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>Certificat SSL/TLS</h2></div>
+        <div class="panel-body">
+            @if (detail.LatestSsl is null)
             {
-                <span class="badge text-bg-warning">Certificat remplacé</span>
+                <p>Aucun contrôle pour le moment.</p>
             }
-        </p>
-        @if (!ssl.Succeeded)
-        {
-            <div class="alert alert-danger" role="alert">@ssl.Error</div>
-        }
-        else
-        {
-            <dl class="row">
-                <dt class="col-sm-3">Sujet</dt><dd class="col-sm-9">@ssl.Subject</dd>
-                <dt class="col-sm-3">Émetteur</dt><dd class="col-sm-9">@ssl.Issuer</dd>
-                <dt class="col-sm-3">Validité</dt>
-                <dd class="col-sm-9">
-                    du @ssl.NotBefore?.ToString("d") au @ssl.NotAfter?.ToString("d")
-                    (@ExpirationEvaluator.DaysRemaining(ssl.NotAfter!.Value, now) jours restants)
-                </dd>
-                <dt class="col-sm-3">Empreinte SHA-256</dt><dd class="col-sm-9"><code>@ssl.Thumbprint</code></dd>
-                <dt class="col-sm-3">SAN</dt><dd class="col-sm-9">@(ssl.SubjectAlternativeNames.Length == 0 ? "—" : string.Join(", ", ssl.SubjectAlternativeNames))</dd>
-                <dt class="col-sm-3">Chaîne</dt>
-                <dd class="col-sm-9">@(ssl.ChainValid ? "Valide" : "Invalide : " + ssl.ChainStatus)</dd>
-                <dt class="col-sm-3">Nom d'hôte</dt>
-                <dd class="col-sm-9">@(ssl.HostnameMatches ? "Couvert par le certificat" : "Non couvert par le certificat")</dd>
-            </dl>
-        }
-
-        <h3>Historique SSL/TLS</h3>
-        <table class="table table-sm">
-            <thead><tr><th>Date</th><th>État</th><th>Expiration</th><th>Émetteur</th></tr></thead>
-            <tbody>
-                @foreach (var s in detail.SslHistory)
+            else
+            {
+                var ssl = detail.LatestSsl;
+                <p>
+                    <SslStatusBadge Status="@SslStatusEvaluator.Evaluate(ssl, now)" />
+                    Contrôlé le @ssl.CheckedAt.ToString("g")
+                    @if (ssl.CertificateChanged)
+                    {
+                        <span class="badge text-bg-warning">Certificat remplacé</span>
+                    }
+                </p>
+                @if (!ssl.Succeeded)
                 {
-                    <tr>
-                        <td>@s.CheckedAt.ToString("g")</td>
-                        <td><SslStatusBadge Status="@SslStatusEvaluator.Evaluate(s, now)" /></td>
-                        <td>@(s.NotAfter?.ToString("d") ?? "—")</td>
-                        <td>@(s.Issuer ?? s.Error)</td>
-                    </tr>
+                    <div class="alert alert-danger" role="alert">@ssl.Error</div>
                 }
-            </tbody>
-        </table>
-    }
+                else
+                {
+                    <dl class="row">
+                        <dt class="col-sm-3">Sujet</dt><dd class="col-sm-9">@ssl.Subject</dd>
+                        <dt class="col-sm-3">Émetteur</dt><dd class="col-sm-9">@ssl.Issuer</dd>
+                        <dt class="col-sm-3">Validité</dt>
+                        <dd class="col-sm-9">
+                            du @ssl.NotBefore?.ToString("d") au @ssl.NotAfter?.ToString("d")
+                            (@ExpirationEvaluator.DaysRemaining(ssl.NotAfter!.Value, now) jours restants)
+                        </dd>
+                        <dt class="col-sm-3">Empreinte SHA-256</dt><dd class="col-sm-9"><code>@ssl.Thumbprint</code></dd>
+                        <dt class="col-sm-3">SAN</dt><dd class="col-sm-9">@(ssl.SubjectAlternativeNames.Length == 0 ? "—" : string.Join(", ", ssl.SubjectAlternativeNames))</dd>
+                        <dt class="col-sm-3">Chaîne</dt>
+                        <dd class="col-sm-9">@(ssl.ChainValid ? "Valide" : "Invalide : " + ssl.ChainStatus)</dd>
+                        <dt class="col-sm-3">Nom d'hôte</dt>
+                        <dd class="col-sm-9">@(ssl.HostnameMatches ? "Couvert par le certificat" : "Non couvert par le certificat")</dd>
+                    </dl>
+                }
 
-    <h2 class="mt-4">Enregistrement du nom de domaine (RDAP)</h2>
-    @if (detail.RegistrationHistory.Count == 0)
-    {
-        <p>Aucun contrôle pour le moment.</p>
-    }
-    else
-    {
-        var registration = detail.RegistrationHistory[0];
-        <p>Domaine <strong>@detail.Domain.RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")</p>
-        @if (!registration.Succeeded)
-        {
-            <div class="alert alert-warning" role="alert">@registration.Error</div>
-        }
-        else
-        {
-            <dl class="row">
-                <dt class="col-sm-3">Registraire</dt><dd class="col-sm-9">@(registration.Registrar ?? "Non disponible")</dd>
-                <dt class="col-sm-3">Création</dt><dd class="col-sm-9">@(registration.RegisteredAt?.ToString("d") ?? "Non disponible")</dd>
-                <dt class="col-sm-3">Expiration</dt>
-                <dd class="col-sm-9">
-                    @if (registration.ExpiresAt is { } expiresAt)
-                    {
-                        @expiresAt.ToString("d")
-                        <span> (@ExpirationEvaluator.DaysRemaining(expiresAt, now) jours restants)</span>
-                    }
-                    else
-                    {
-                        <span>Non disponible (certains registres, comme ceux de .ch et .li, ne publient pas la date d'expiration)</span>
-                    }
-                </dd>
-                <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
-            </dl>
-        }
-    }
-
-    <h2 class="mt-4">DNS</h2>
-    @if (detail.DnsHistory.Count == 0)
-    {
-        <p>Aucun contrôle pour le moment.</p>
-    }
-    else
-    {
-        var dns = detail.DnsHistory[0];
-        <p>Contrôlé le @dns.CheckedAt.ToString("g")</p>
-        @if (!dns.Succeeded)
-        {
-            <div class="alert alert-danger" role="alert">@dns.Error</div>
-        }
-        else if (dns.Records.Length == 0)
-        {
-            <p>Aucun enregistrement A, AAAA, CNAME, MX ou NS.</p>
-        }
-        else
-        {
-            <table class="table table-sm">
-                <thead><tr><th>Enregistrement</th></tr></thead>
-                <tbody>
-                    @foreach (var record in dns.Records)
-                    {
-                        <tr><td><code>@record</code></td></tr>
-                    }
-                </tbody>
-            </table>
-        }
-
-        <h3>Modifications DNS</h3>
-        @if (!detail.DnsHistory.Any(s => s.HasChanges))
-        {
-            <p>Aucune modification détectée.</p>
-        }
-        else
-        {
-            @foreach (var s in detail.DnsHistory.Where(s => s.HasChanges))
-            {
-                <p class="mb-1"><strong>@s.CheckedAt.ToString("g")</strong></p>
-                <ul>
-                    @foreach (var change in s.Changes)
-                    {
-                        <li class="@(change.StartsWith('+') ? "text-success" : "text-danger")"><code>@change</code></li>
-                    }
-                </ul>
+                <h3>Historique SSL/TLS</h3>
+                <table class="table table-sm">
+                    <thead><tr><th>Date</th><th>État</th><th>Expiration</th><th>Émetteur</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in detail.SslHistory)
+                        {
+                            <tr>
+                                <td>@s.CheckedAt.ToString("g")</td>
+                                <td><SslStatusBadge Status="@SslStatusEvaluator.Evaluate(s, now)" /></td>
+                                <td>@(s.NotAfter?.ToString("d") ?? "—")</td>
+                                <td>@(s.Issuer ?? s.Error)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
             }
-        }
-    }
+        </div>
+    </section>
+
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>Enregistrement du nom de domaine (RDAP)</h2></div>
+        <div class="panel-body">
+            @if (detail.RegistrationHistory.Count == 0)
+            {
+                <p>Aucun contrôle pour le moment.</p>
+            }
+            else
+            {
+                var registration = detail.RegistrationHistory[0];
+                <p>Domaine <strong>@detail.Domain.RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")</p>
+                @if (!registration.Succeeded)
+                {
+                    <div class="alert alert-warning" role="alert">@registration.Error</div>
+                }
+                else
+                {
+                    <dl class="row">
+                        <dt class="col-sm-3">Registraire</dt><dd class="col-sm-9">@(registration.Registrar ?? "Non disponible")</dd>
+                        <dt class="col-sm-3">Création</dt><dd class="col-sm-9">@(registration.RegisteredAt?.ToString("d") ?? "Non disponible")</dd>
+                        <dt class="col-sm-3">Expiration</dt>
+                        <dd class="col-sm-9">
+                            @if (registration.ExpiresAt is { } expiresAt)
+                            {
+                                @expiresAt.ToString("d")
+                                <span> (@ExpirationEvaluator.DaysRemaining(expiresAt, now) jours restants)</span>
+                            }
+                            else
+                            {
+                                <span>Non disponible (certains registres, comme ceux de .ch et .li, ne publient pas la date d'expiration)</span>
+                            }
+                        </dd>
+                        <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
+                    </dl>
+                }
+            }
+        </div>
+    </section>
+
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>DNS</h2></div>
+        <div class="panel-body">
+            @if (detail.DnsHistory.Count == 0)
+            {
+                <p>Aucun contrôle pour le moment.</p>
+            }
+            else
+            {
+                var dns = detail.DnsHistory[0];
+                <p>Contrôlé le @dns.CheckedAt.ToString("g")</p>
+                @if (!dns.Succeeded)
+                {
+                    <div class="alert alert-danger" role="alert">@dns.Error</div>
+                }
+                else if (dns.Records.Length == 0)
+                {
+                    <p>Aucun enregistrement A, AAAA, CNAME, MX ou NS.</p>
+                }
+                else
+                {
+                    <table class="table table-sm">
+                        <thead><tr><th>Enregistrement</th></tr></thead>
+                        <tbody>
+                            @foreach (var record in dns.Records)
+                            {
+                                <tr><td><code>@record</code></td></tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <h3>Modifications DNS</h3>
+                @if (!detail.DnsHistory.Any(s => s.HasChanges))
+                {
+                    <p>Aucune modification détectée.</p>
+                }
+                else
+                {
+                    @foreach (var s in detail.DnsHistory.Where(s => s.HasChanges))
+                    {
+                        <p class="mb-1"><strong>@s.CheckedAt.ToString("g")</strong></p>
+                        <ul>
+                            @foreach (var change in s.Changes)
+                            {
+                                <li class="@(change.StartsWith('+') ? "text-success" : "text-danger")"><code>@change</code></li>
+                            }
+                        </ul>
+                    }
+                }
+            }
+        </div>
+    </section>
 }
 
 @code {
