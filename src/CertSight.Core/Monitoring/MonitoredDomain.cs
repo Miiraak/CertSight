@@ -34,6 +34,13 @@ public sealed class MonitoredDomain : ITenantOwned
 
     public bool IsEnabled { get; private set; }
 
+    /// <summary>Set when a user asks for an immediate check; the Worker runs it and clears the request.</summary>
+    public DateTimeOffset? CheckRequestedAt { get; private set; }
+
+    public void RequestCheck(DateTimeOffset now) => CheckRequestedAt ??= now;
+
+    public void ClearCheckRequest() => CheckRequestedAt = null;
+
     public void ChangeAddress(string hostname, int port, string registrableDomain)
     {
         Hostname = Validate.Text(hostname, HostnameMaxLength);

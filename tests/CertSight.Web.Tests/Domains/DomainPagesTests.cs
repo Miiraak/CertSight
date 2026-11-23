@@ -198,6 +198,7 @@ public sealed class DomainPagesTests
         {
             services.AddSingleton<ISslCertificateChecker, FakeSslChecker>();
             services.AddSingleton<IDnsChecker, FakeDnsChecker>();
+            services.AddSingleton<IDomainRegistrationChecker, FakeRegistrationChecker>();
         });
         var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
         var domainId = await scenario.AddDomainAsync(organizationId, "www.client-a1.ch", cancellationToken);
@@ -210,9 +211,59 @@ public sealed class DomainPagesTests
 
         Assert.Equal(0, deniedCount);
         Assert.Equal($"/domains/{domainId}", FormClient.RedirectPath(checkedNow));
-        Assert.Equal(2, await scenario.SnapshotCountAsync(cancellationToken));
+        Assert.Equal(3, await scenario.SnapshotCountAsync(cancellationToken));
+        Assert.Contains("Registrar SA", detail, StringComparison.Ordinal);
         Assert.Contains("CN=fake", detail, StringComparison.Ordinal);
         Assert.Contains("A 192.0.2.1", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OperatorChecksOnlyOneKindAndRequestsAllChecksForTheWorker()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken, services =>
+        {
+            services.AddSingleton<ISslCertificateChecker, FakeSslChecker>();
+            services.AddSingleton<IDnsChecker, FakeDnsChecker>();
+            services.AddSingleton<IDomainRegistrationChecker, FakeRegistrationChecker>();
+        });
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var domainId = await scenario.AddDomainAsync(organizationId, "www.client-a1.ch", cancellationToken);
+
+        using var dns = await FormClient.SubmitAsync(scenario.Admin, $"/domains/{domainId}", "check-dns", [], cancellationToken);
+        var afterDns = await scenario.SnapshotCountAsync(cancellationToken);
+        using var all = await FormClient.SubmitAsync(scenario.Admin, "/domains", "check-all", [], cancellationToken);
+        var pending = await scenario.PendingChecksAsync(cancellationToken);
+        var list = await GetPageAsync(scenario.Admin, "/domains?requested=1", cancellationToken);
+
+        Assert.Equal(1, afterDns);
+        Assert.Equal("/domains", FormClient.RedirectPath(all));
+        Assert.Equal(1, pending);
+        Assert.Contains("1 vérification(s) demandée(s)", list, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OnlyAdministratorsSeeAndSaveSettings()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var operatorClient = await scenario.SignInAsync("operator@contoso.ch", Roles.MspOperator, cancellationToken);
+
+        var page = await GetPageAsync(scenario.Admin, "/settings", cancellationToken);
+        using var invalid = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
+            [new("Input.CheckIntervalMinutes", "5"), new("Input.SslEnabled", "true")], cancellationToken);
+        using var saved = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
+            [new("Input.CheckIntervalMinutes", "60"), new("Input.SslEnabled", "true"), new("Input.RegistrationEnabled", "true")], cancellationToken);
+        await using var context = scenario.Database.CreateContext();
+        var settings = await context.MonitoringSettings.IgnoreQueryFilters().SingleAsync(cancellationToken);
+        using var forbidden = await operatorClient.GetAsync("/settings", cancellationToken);
+
+        Assert.Contains("value=\"360\"", page, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        Assert.Contains("L'intervalle doit être compris entre", await ReadAsync(invalid, cancellationToken), StringComparison.Ordinal);
+        Assert.Equal("/settings", FormClient.RedirectPath(saved));
+        Assert.Equal((60, true, false, true), (settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled));
+        Assert.NotEqual(HttpStatusCode.OK, forbidden.StatusCode);
     }
 
     private sealed class FakeSslChecker : ISslCertificateChecker
@@ -222,6 +273,12 @@ public sealed class DomainPagesTests
             var notAfter = DateTimeOffset.UtcNow.AddDays(90);
             return Task.FromResult(new SslCheckResult(true, null, "CN=fake", "CN=issuer", notAfter.AddDays(-30), notAfter, "AB", [hostname], true, null, true));
         }
+    }
+
+    private sealed class FakeRegistrationChecker : IDomainRegistrationChecker
+    {
+        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>
+            Task.FromResult(new DomainRegistrationResult(true, null, "Registrar SA", null, DateTimeOffset.UtcNow.AddDays(200), []));
     }
 
     private sealed class FakeDnsChecker : IDnsChecker
@@ -328,11 +385,18 @@ public sealed class DomainPagesTests
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        public async Task<int> PendingChecksAsync(CancellationToken cancellationToken)
+        {
+            await using var context = Database.CreateContext();
+            return await context.MonitoredDomains.IgnoreQueryFilters().CountAsync(d => d.CheckRequestedAt != null, cancellationToken);
+        }
+
         public async Task<int> SnapshotCountAsync(CancellationToken cancellationToken)
         {
             await using var context = Database.CreateContext();
             return await context.SslCertificateSnapshots.IgnoreQueryFilters().CountAsync(cancellationToken)
-                + await context.DnsRecordSnapshots.IgnoreQueryFilters().CountAsync(cancellationToken);
+                + await context.DnsRecordSnapshots.IgnoreQueryFilters().CountAsync(cancellationToken)
+                + await context.DomainRegistrationSnapshots.IgnoreQueryFilters().CountAsync(cancellationToken);
         }
 
         public async Task<List<MonitoredDomain>> DomainsAsync(CancellationToken cancellationToken)

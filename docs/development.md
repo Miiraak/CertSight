@@ -170,14 +170,22 @@ Le processus de contribution (branches, commits, pull requests) est décrit dans
 
 ## Surveillance (MVP)
 
-Le Worker vérifie périodiquement (SSL/TLS puis DNS) chaque domaine actif ; le bouton « Vérifier maintenant » de la page d'un domaine fait de même à la demande. Réglages (section `Monitoring`, Worker) :
+Le Worker vérifie périodiquement chaque domaine actif : certificat SSL/TLS, DNS et expiration du nom de domaine (RDAP, au plus une fois par 24 h).
+
+Gestion depuis l'interface :
+
+- **Paramètres** (menu, administrateur MSP) : intervalle de contrôle (15 min à 7 jours, 6 h par défaut) et activation de chaque type de contrôle (SSL, DNS, nom de domaine), par compte MSP.
+- **Page d'un domaine** : boutons « Tout vérifier », « Vérifier le SSL », « Vérifier le DNS » et « Vérifier le nom de domaine » (exécution immédiate).
+- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » met tous les domaines en file ; le Worker les traite à son prochain passage (`PollInterval`).
+
+Réglages techniques (section `Monitoring`, Worker) :
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `CheckInterval` | `06:00:00` | Délai entre deux contrôles d'un domaine |
 | `PollInterval` | `00:01:00` | Fréquence de recherche des domaines à contrôler |
 | `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
 | `MaxParallelChecks` | `4` | Contrôles simultanés |
+| `RdapBaseUrl` | `https://rdap.org/domain/` | Service RDAP interrogé pour l'expiration du nom |
 | `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
 
 Mise en route locale :
@@ -185,6 +193,6 @@ Mise en route locale :
 1. Démarrer PostgreSQL et définir `ConnectionStrings__CertSight` (Web et Worker).
 2. Appliquer le schéma : `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`.
 3. Lancer `src/CertSight.Web` et `src/CertSight.Worker`.
-4. Créer le compte MSP, une organisation, puis un domaine ; ouvrir sa page et cliquer « Vérifier maintenant » (le Worker contrôle ensuite le domaine automatiquement).
+4. Créer le compte MSP, une organisation, puis un domaine ; ouvrir sa page et cliquer « Tout vérifier » (le Worker contrôle ensuite le domaine automatiquement). Régler l'intervalle dans **Paramètres**.
 
 Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine) et un résolveur DNS.

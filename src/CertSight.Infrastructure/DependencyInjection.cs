@@ -48,7 +48,11 @@ public static class DependencyInjection
         services.Configure<MonitoringOptions>(configuration.GetSection(MonitoringOptions.SectionName));
         services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
         services.AddSingleton<IDnsChecker, DnsChecker>();
+        services.AddSingleton<IDomainRegistrationChecker>(provider => new RdapChecker(
+            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3 }),
+            provider.GetRequiredService<IOptions<MonitoringOptions>>()));
         services.AddScoped<DomainCheckRunner>();
+        services.AddScoped<MonitoringSettingsService>();
         services.AddScoped<MonitoringQueryService>();
         return services;
     }

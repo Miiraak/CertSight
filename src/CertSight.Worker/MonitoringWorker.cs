@@ -1,3 +1,4 @@
+using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
@@ -33,7 +34,7 @@ public sealed partial class MonitoringWorker(
 
     private async Task RunDueChecksAsync(CancellationToken cancellationToken)
     {
-        var due = await FindDueDomainsAsync(cancellationToken);
+        var due = await FindDueChecksAsync(cancellationToken);
         if (due.Count == 0)
         {
             return;
@@ -46,31 +47,51 @@ public sealed partial class MonitoringWorker(
             CheckAsync);
     }
 
-    private async Task<List<(Guid DomainId, Guid MspAccountId)>> FindDueDomainsAsync(CancellationToken cancellationToken)
+    private async Task<List<DueCheck>> FindDueChecksAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
-        var threshold = timeProvider.GetUtcNow() - options.Value.CheckInterval;
+        var now = timeProvider.GetUtcNow();
 
-        var due = await dbContext.MonitoredDomains
+        var settings = (await dbContext.MonitoringSettings.IgnoreQueryFilters().ToListAsync(cancellationToken))
+            .ToDictionary(s => s.MspAccountId);
+        var domains = await dbContext.MonitoredDomains
             .IgnoreQueryFilters()
-            .Where(d => d.IsEnabled
-                && !dbContext.SslCertificateSnapshots.IgnoreQueryFilters()
-                    .Any(s => s.MonitoredDomainId == d.Id && s.CheckedAt > threshold))
-            .Select(d => new { d.Id, d.MspAccountId })
+            .Where(d => d.IsEnabled)
+            .Select(d => new
+            {
+                d.Id,
+                d.MspAccountId,
+                Requested = d.CheckRequestedAt != null,
+                LastSsl = dbContext.SslCertificateSnapshots.IgnoreQueryFilters()
+                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
+                LastDns = dbContext.DnsRecordSnapshots.IgnoreQueryFilters()
+                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
+                LastRegistration = dbContext.DomainRegistrationSnapshots.IgnoreQueryFilters()
+                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
+            })
             .ToListAsync(cancellationToken);
 
-        return due.Select(d => (d.Id, d.MspAccountId)).ToList();
+        return domains
+            .Select(d => new DueCheck(
+                d.Id,
+                d.MspAccountId,
+                CheckPlanner.Plan(
+                    settings.GetValueOrDefault(d.MspAccountId) ?? new MonitoringSettings(d.MspAccountId),
+                    new CheckState(d.LastSsl, d.LastDns, d.LastRegistration, d.Requested),
+                    now)))
+            .Where(c => c.Kinds != CheckKinds.None)
+            .ToList();
     }
 
     // One failing domain must not stop the others.
-    private async ValueTask CheckAsync((Guid DomainId, Guid MspAccountId) item, CancellationToken cancellationToken)
+    private async ValueTask CheckAsync(DueCheck item, CancellationToken cancellationToken)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<TenantContext>().SetSystem(item.MspAccountId);
-            await scope.ServiceProvider.GetRequiredService<DomainCheckRunner>().RunAsync(item.DomainId, cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<DomainCheckRunner>().RunAsync(item.DomainId, item.Kinds, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -87,3 +108,5 @@ public sealed partial class MonitoringWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Check of domain {DomainId} failed.")]
     private partial void LogCheckFailed(Exception ex, Guid domainId);
 }
+
+internal sealed record DueCheck(Guid DomainId, Guid MspAccountId, CheckKinds Kinds);

@@ -64,10 +64,57 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("DnsRecordSnapshots");
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DomainRegistrationSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("RegisteredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Registrar")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<string[]>("Statuses")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoredDomainId", "CheckedAt");
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.ToTable("DomainRegistrationSnapshots");
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CheckRequestedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Hostname")
                         .IsRequired()
@@ -99,6 +146,28 @@ namespace CertSight.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("MonitoredDomains");
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.MonitoringSettings", b =>
+                {
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CheckIntervalMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("DnsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("RegistrationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SslEnabled")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("MspAccountId");
+
+                    b.ToTable("MonitoringSettings");
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.SslCertificateSnapshot", b =>
@@ -458,6 +527,16 @@ namespace CertSight.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DomainRegistrationSnapshot", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>
                 {
                     b.HasOne("CertSight.Core.Tenancy.Organization", null)
@@ -465,6 +544,15 @@ namespace CertSight.Infrastructure.Migrations
                         .HasForeignKey("MspAccountId", "OrganizationId")
                         .HasPrincipalKey("MspAccountId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.MonitoringSettings", b =>
+                {
+                    b.HasOne("CertSight.Core.Tenancy.MspAccount", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
