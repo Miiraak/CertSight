@@ -31,6 +31,7 @@ Contenu d'une archive :
 web/                     # CertSight Web
 worker/                  # CertSight Worker
 migrate/certsight-migrate(.exe)
+deploy/                  # Unités systemd (Linux) ou script d'installation des services (Windows)
 ```
 
 Vérifier l'intégrité de l'archive avant installation :
@@ -92,45 +93,10 @@ sudo -u certsight bash -c 'set -a; source /etc/certsight/certsight.env; /opt/cer
 
 ### 3.4. Services
 
-`/etc/systemd/system/certsight-web.service` :
-
-```ini
-[Unit]
-Description=CertSight Web
-After=network-online.target
-
-[Service]
-Type=notify
-User=certsight
-WorkingDirectory=/opt/certsight/web
-ExecStart=/opt/certsight/web/CertSight.Web
-EnvironmentFile=/etc/certsight/certsight.env
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-`/etc/systemd/system/certsight-worker.service` :
-
-```ini
-[Unit]
-Description=CertSight Worker
-After=network-online.target
-
-[Service]
-Type=notify
-User=certsight
-WorkingDirectory=/opt/certsight/worker
-ExecStart=/opt/certsight/worker/CertSight.Worker
-EnvironmentFile=/etc/certsight/certsight.env
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
+L'archive fournit les unités `certsight-web.service` et `certsight-worker.service` (compte `certsight`, configuration lue dans `/etc/certsight/certsight.env`, redémarrage automatique après 5 s, durcissement systemd) :
 
 ```bash
+sudo cp /opt/certsight/deploy/certsight-*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now certsight-web certsight-worker
 sudo systemctl status certsight-web certsight-worker
@@ -173,13 +139,13 @@ C:\CertSight\migrate\certsight-migrate.exe --connection $cs
 
 ### 4.4. Services
 
+Le script fourni crée (ou met à jour) les services `CertSightWeb` et `CertSightWorker` en démarrage automatique, configure leur redémarrage après 5 s en cas d'arrêt inattendu ou de redémarrage du Worker demandé depuis la console **Serveur**, puis les démarre :
+
 ```powershell
-New-Service -Name CertSightWeb -DisplayName "CertSight Web" -StartupType Automatic `
-  -BinaryPathName '"C:\CertSight\web\CertSight.Web.exe" --urls https://0.0.0.0:443'
-New-Service -Name CertSightWorker -DisplayName "CertSight Worker" -StartupType Automatic `
-  -BinaryPathName '"C:\CertSight\worker\CertSight.Worker.exe"'
-Start-Service CertSightWeb, CertSightWorker
+C:\CertSight\deploy\install-services.ps1 -InstallDir C:\CertSight -Urls https://0.0.0.0:443
 ```
+
+Le script est réexécutable après une mise à jour ; `-Uninstall` supprime les deux services sans toucher aux fichiers ni à la base.
 
 ### 4.5. HTTPS
 
@@ -200,7 +166,7 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 
 1. Sauvegarder la base de données (voir §7).
 2. Arrêter les services Web et Worker.
-3. Remplacer les dossiers `web/`, `worker/` et `migrate/` par ceux de la nouvelle version.
+3. Remplacer les dossiers `web/`, `worker/`, `migrate/` et `deploy/` par ceux de la nouvelle version.
 4. Exécuter `certsight-migrate` (voir §3.3 ou §4.3).
 5. Redémarrer les services.
 

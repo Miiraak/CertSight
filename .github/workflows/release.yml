@@ -73,6 +73,15 @@ jobs:
             --output "staging/migrate/certsight-migrate${ext}" \
             --force
 
+      - name: Ajouter les fichiers de service
+        run: |
+          mkdir -p staging/deploy
+          if [ "$RID" = "win-x64" ]; then
+            cp deploy/windows/install-services.ps1 staging/deploy/
+          else
+            cp deploy/linux/*.service staging/deploy/
+          fi
+
       - name: Créer l'archive
         run: |
           name="certsight-${GITHUB_REF_NAME#v}-${RID}"

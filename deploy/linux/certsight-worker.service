@@ -1,0 +1,23 @@
+# CertSight Worker — installation : docs/deployment.md §3.4
+[Unit]
+Description=CertSight Worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+User=certsight
+Group=certsight
+WorkingDirectory=/opt/certsight/worker
+ExecStart=/opt/certsight/worker/CertSight.Worker
+EnvironmentFile=/etc/certsight/certsight.env
+# Redémarre aussi après un arrêt demandé depuis la console Serveur.
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

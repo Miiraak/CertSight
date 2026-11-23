@@ -4,6 +4,7 @@ using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Worker;
@@ -18,11 +19,14 @@ public sealed partial class MonitoringWorker(
     IServiceScopeFactory scopeFactory,
     WorkerHeartbeatService heartbeat,
     IHostApplicationLifetime lifetime,
+    IHostLifetime hostLifetime,
     IOptions<MonitoringOptions> options,
     TimeProvider timeProvider,
     ILogger<MonitoringWorker> logger)
     : BackgroundService
 {
+    private const int RestartExitCode = 1;
+
     private static readonly TimeSpan _pruneInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan _startRetryDelay = TimeSpan.FromSeconds(5);
 
@@ -99,6 +103,12 @@ public sealed partial class MonitoringWorker(
         {
             _handledRestart = orders.RestartRequestedAt;
             LogRestartRequested();
+            if (OperatingSystem.IsWindows() && hostLifetime is WindowsServiceLifetime service)
+            {
+                // A non-zero exit code makes the service manager apply its recovery actions (deploy/windows/install-services.ps1).
+                service.ExitCode = RestartExitCode;
+            }
+
             lifetime.StopApplication();
             return;
         }
