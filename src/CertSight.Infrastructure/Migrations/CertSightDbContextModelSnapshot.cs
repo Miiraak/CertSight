@@ -22,6 +22,48 @@ namespace CertSight.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DnsRecordSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string[]>("Changes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string[]>("Records")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoredDomainId", "CheckedAt");
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.ToTable("DnsRecordSnapshots");
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>
                 {
                     b.Property<Guid>("Id")
@@ -57,6 +99,71 @@ namespace CertSight.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("MonitoredDomains");
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.SslCertificateSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("CertificateChanged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ChainStatus")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("ChainValid")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("HostnameMatches")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("NotAfter")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NotBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<string[]>("SubjectAlternativeNames")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Thumbprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoredDomainId", "CheckedAt");
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.ToTable("SslCertificateSnapshots");
                 });
 
             modelBuilder.Entity("CertSight.Core.Tenancy.MspAccount", b =>
@@ -341,6 +448,16 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DnsRecordSnapshot", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>
                 {
                     b.HasOne("CertSight.Core.Tenancy.Organization", null)
@@ -348,6 +465,16 @@ namespace CertSight.Infrastructure.Migrations
                         .HasForeignKey("MspAccountId", "OrganizationId")
                         .HasPrincipalKey("MspAccountId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.SslCertificateSnapshot", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

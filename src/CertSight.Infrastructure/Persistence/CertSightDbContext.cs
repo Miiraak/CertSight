@@ -18,6 +18,10 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<MonitoredDomain> MonitoredDomains => Set<MonitoredDomain>();
 
+    public DbSet<SslCertificateSnapshot> SslCertificateSnapshots => Set<SslCertificateSnapshot>();
+
+    public DbSet<DnsRecordSnapshot> DnsRecordSnapshots => Set<DnsRecordSnapshot>();
+
     // Read at query execution: the model is shared, the tenant is per context instance.
     private Guid? TenantMspAccountId => tenant.MspAccountId;
 
@@ -52,5 +56,15 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
             d.MspAccountId == TenantMspAccountId
             && (!TenantIsRestrictedToMemberships
                 || OrganizationMemberships.Any(m => m.OrganizationId == d.OrganizationId && m.AppUserId == TenantUserId)));
+
+        builder.Entity<SslCertificateSnapshot>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
+
+        builder.Entity<DnsRecordSnapshot>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
     }
 }

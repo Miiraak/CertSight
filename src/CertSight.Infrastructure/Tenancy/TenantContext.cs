@@ -35,5 +35,16 @@ public sealed class TenantContext(IOptions<IdentityOptions> identityOptions) : I
                 : _none;
     }
 
+    /// <summary>Tenant of a background job (Worker): the whole MSP account, without a user.</summary>
+    public void SetSystem(Guid mspAccountId)
+    {
+        if (mspAccountId == Guid.Empty)
+        {
+            throw new ArgumentException("Identifier must not be empty.", nameof(mspAccountId));
+        }
+
+        _current = new Tenant(mspAccountId, null, IsRestrictedToMemberships: false);
+    }
+
     private sealed record Tenant(Guid? MspAccountId, Guid? UserId, bool IsRestrictedToMemberships);
 }

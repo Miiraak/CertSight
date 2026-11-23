@@ -1,0 +1,30 @@
+@using CertSight.Core.Monitoring
+
+<span class="badge @CssClass">@Label(Status)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public SslStatus Status { get; set; }
+
+    public static string Label(SslStatus status) => status switch
+    {
+        SslStatus.Valid => "Valide",
+        SslStatus.Notice => "Expire sous 30 j",
+        SslStatus.Warning => "Expire sous 14 j",
+        SslStatus.Critical => "Expire sous 7 j",
+        SslStatus.Expired => "Expiré",
+        SslStatus.Invalid => "Invalide",
+        SslStatus.Unreachable => "Injoignable",
+        _ => "Non vérifié",
+    };
+
+    private string CssClass => Status switch
+    {
+        SslStatus.Valid => "text-bg-success",
+        SslStatus.Notice => "text-bg-info",
+        SslStatus.Warning => "text-bg-warning",
+        SslStatus.Critical or SslStatus.Expired or SslStatus.Invalid => "text-bg-danger",
+        SslStatus.Unreachable => "text-bg-dark",
+        _ => "text-bg-secondary",
+    };
+}

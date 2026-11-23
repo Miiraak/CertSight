@@ -1,0 +1,112 @@
+using CertSight.Core.Monitoring;
+using CertSight.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CertSight.Infrastructure.Monitoring;
+
+public sealed record DomainMonitoringDetail(
+    DomainListItem Domain,
+    SslCertificateSnapshot? LatestSsl,
+    IReadOnlyList<SslCertificateSnapshot> SslHistory,
+    IReadOnlyList<DnsRecordSnapshot> DnsHistory);
+
+public sealed record DashboardDomain(
+    Guid DomainId, string Hostname, int Port, string OrganizationName, SslStatus Status, DateTimeOffset? NotAfter, int? DaysRemaining);
+
+public sealed record DashboardCheck(Guid DomainId, string Hostname, DateTimeOffset CheckedAt, SslStatus Status);
+
+public sealed record DashboardDnsChange(Guid DomainId, string Hostname, DateTimeOffset CheckedAt, IReadOnlyList<string> Changes);
+
+public sealed record Dashboard(
+    int OrganizationCount,
+    int DomainCount,
+    IReadOnlyDictionary<SslStatus, int> StatusCounts,
+    IReadOnlyList<DashboardDomain> NeedingAttention,
+    IReadOnlyList<DashboardCheck> LatestChecks,
+    IReadOnlyList<DashboardDnsChange> LatestDnsChanges);
+
+/// <summary>Monitoring results of the current tenant (tenant query filters apply).</summary>
+public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainService domains, TimeProvider timeProvider)
+{
+    private const int HistorySize = 20;
+    private const int DashboardListSize = 10;
+
+    public async Task<Dictionary<Guid, SslCertificateSnapshot>> LatestSslAsync(CancellationToken cancellationToken)
+    {
+        var snapshots = await dbContext.SslCertificateSnapshots
+            .Where(s => s.CheckedAt == dbContext.SslCertificateSnapshots
+                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
+                .Max(x => x.CheckedAt))
+            .ToListAsync(cancellationToken);
+
+        return snapshots.GroupBy(s => s.MonitoredDomainId).ToDictionary(g => g.Key, g => g.First());
+    }
+
+    public async Task<DomainMonitoringDetail?> GetDetailAsync(Guid domainId, CancellationToken cancellationToken)
+    {
+        var domain = await domains.FindAsync(domainId, cancellationToken);
+        if (domain is null)
+        {
+            return null;
+        }
+
+        var ssl = await dbContext.SslCertificateSnapshots
+            .Where(s => s.MonitoredDomainId == domainId)
+            .OrderByDescending(s => s.CheckedAt)
+            .Take(HistorySize)
+            .ToListAsync(cancellationToken);
+        var dns = await dbContext.DnsRecordSnapshots
+            .Where(s => s.MonitoredDomainId == domainId)
+            .OrderByDescending(s => s.CheckedAt)
+            .Take(HistorySize)
+            .ToListAsync(cancellationToken);
+
+        return new DomainMonitoringDetail(domain, ssl.FirstOrDefault(), ssl, dns);
+    }
+
+    public async Task<Dashboard> GetDashboardAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var organizationCount = await dbContext.Organizations.CountAsync(cancellationToken);
+        var allDomains = await domains.ListAsync(cancellationToken);
+        var latest = await LatestSslAsync(cancellationToken);
+
+        var rows = allDomains
+            .Where(d => d.IsEnabled)
+            .Select(d =>
+            {
+                latest.TryGetValue(d.Id, out var snapshot);
+                var notAfter = snapshot?.Succeeded == true ? snapshot.NotAfter : null;
+                return new DashboardDomain(
+                    d.Id, d.Hostname, d.Port, d.OrganizationName, SslStatusEvaluator.Evaluate(snapshot, now), notAfter,
+                    notAfter is { } na ? ExpirationEvaluator.DaysRemaining(na, now) : null);
+            })
+            .ToList();
+
+        var counts = Enum.GetValues<SslStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s));
+        var needingAttention = rows
+            .Where(r => r.Status != SslStatus.Valid)
+            .OrderBy(r => r.Status)
+            .ThenBy(r => r.NotAfter)
+            .Take(DashboardListSize)
+            .ToList();
+
+        var hostnames = allDomains.ToDictionary(d => d.Id, d => d.Hostname);
+        var latestChecks = latest.Values
+            .OrderByDescending(s => s.CheckedAt)
+            .Take(DashboardListSize)
+            .Select(s => new DashboardCheck(s.MonitoredDomainId, hostnames[s.MonitoredDomainId], s.CheckedAt, SslStatusEvaluator.Evaluate(s, now)))
+            .ToList();
+
+        var dnsChanges = (await dbContext.DnsRecordSnapshots
+                .Where(s => s.Changes.Length > 0)
+                .OrderByDescending(s => s.CheckedAt)
+                .Take(DashboardListSize)
+                .ToListAsync(cancellationToken))
+            .Where(s => hostnames.ContainsKey(s.MonitoredDomainId))
+            .Select(s => new DashboardDnsChange(s.MonitoredDomainId, hostnames[s.MonitoredDomainId], s.CheckedAt, s.Changes))
+            .ToList();
+
+        return new Dashboard(organizationCount, allDomains.Count, counts, needingAttention, latestChecks, dnsChanges);
+    }
+}
