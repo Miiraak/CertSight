@@ -84,6 +84,17 @@ internal sealed class WorkerHeartbeatConfiguration : IEntityTypeConfiguration<Wo
         builder.HasKey(h => h.Name);
         builder.Property(h => h.Name).HasMaxLength(50);
         builder.Property(h => h.LastError).HasMaxLength(WorkerHeartbeat.ErrorMaxLength);
+        builder.Property(h => h.Host).HasMaxLength(WorkerHeartbeat.TextMaxLength);
+        builder.Property(h => h.Version).HasMaxLength(WorkerHeartbeat.TextMaxLength);
+    }
+}
+
+internal sealed class WorkerControlConfiguration : IEntityTypeConfiguration<WorkerControl>
+{
+    public void Configure(EntityTypeBuilder<WorkerControl> builder)
+    {
+        builder.HasKey(c => c.Name);
+        builder.Property(c => c.Name).HasMaxLength(50);
     }
 }
 

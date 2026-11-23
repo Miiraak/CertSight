@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using CertSight.Core.Monitoring;
@@ -15,6 +16,10 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
     private static readonly TimeSpan _bootstrapLifetime = TimeSpan.FromDays(1);
     private static readonly TimeSpan _bootstrapRetry = TimeSpan.FromMinutes(15);
 
+    // Several hostnames often share a registrable domain: one answer serves them all, and RDAP servers are rate limited.
+    private static readonly TimeSpan _resultLifetime = TimeSpan.FromMinutes(10);
+
+    private readonly ConcurrentDictionary<string, (DateTimeOffset ExpiresAt, DomainRegistrationResult Result)> _results = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _bootstrapLock = new(1, 1);
     private Dictionary<string, string> _registries = [];
     private DateTimeOffset _bootstrapRefreshAt = DateTimeOffset.MinValue;
@@ -28,6 +33,11 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
 
     public async Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken)
     {
+        if (_results.TryGetValue(registrableDomain, out var cached) && cached.ExpiresAt > timeProvider.GetUtcNow())
+        {
+            return cached.Result;
+        }
+
         var failure = "Aucun serveur RDAP n'a répondu.";
         foreach (var baseUrl in await ServersAsync(registrableDomain, cancellationToken))
         {
@@ -54,7 +64,9 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
 
                 await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
                 using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
-                return Parse(document.RootElement);
+                var result = Parse(document.RootElement);
+                _results[registrableDomain] = (timeProvider.GetUtcNow() + _resultLifetime, result);
+                return result;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
