@@ -262,6 +262,8 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S06-08 | Jeu de données et scénario de démonstration MVP |
 | S06-09 | Version `v1.0.0` |
 
+> **État :** S06-02 (verrouillage, politique de mot de passe, cookies et antiforgery testés), S06-03 (couverture mesurée en CI, ≥ 80 % sur `CertSight.Core`), S06-04, S06-05 et S06-07 sont livrées. Restent la revue de sécurité (S06-01), la validation sur machines vierges (S06-06), la démonstration (S06-08) et la version `v1.0.0` (S06-09).
+
 **Critères d'acceptation :** les critères du [jalon MVP](#22-jalon-mvp--fin-du-sprint-06-v100).
 
 ---
