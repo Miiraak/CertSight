@@ -1,86 +1,99 @@
 @using Microsoft.Extensions.Options
 @inject IOptions<RegistrationOptions> RegistrationOptions
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">CertSight</a>
-    </div>
+<div class="brand-row">
+    <a class="navbar-brand" href="" aria-label="CertSight – Accueil">
+        <svg class="brand-logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+            <path d="M16 2.5 5 6.5v8.2c0 6.6 4.5 11.6 11 14.3 6.5-2.7 11-7.7 11-14.3V6.5z" fill="#2dd4bf" />
+            <rect x="10.5" y="14" width="11" height="8.5" rx="2" fill="#141c2e" />
+            <path d="M12.75 14v-2.25a3.25 3.25 0 0 1 6.5 0V14" fill="none" stroke="#141c2e" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span class="brand-name">CertSight</span>
+    </a>
 </div>
 
 <input type="checkbox" title="Menu de navigation" class="navbar-toggler" />
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
-        <AuthorizeView>
-            <Authorized>
-                <div class="nav-item px-3">
+    <AuthorizeView>
+        <Authorized>
+            <nav class="nav flex-column" aria-label="Navigation principale">
+                <div class="nav-heading">Surveillance</div>
+                <div class="nav-item">
                     <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
                         <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Accueil
                     </NavLink>
                 </div>
-                <div class="nav-item px-3">
+                <div class="nav-item">
                     <NavLink class="nav-link" href="domains">
                         <span class="bi bi-globe-nav-menu" aria-hidden="true"></span> Domaines
                     </NavLink>
                 </div>
-                <div class="nav-item px-3">
+                <div class="nav-item">
                     <NavLink class="nav-link" href="alerts">
                         <span class="bi bi-bell-nav-menu" aria-hidden="true"></span> Alertes
                     </NavLink>
                 </div>
                 <AuthorizeView Policy="@AuthorizationPolicies.RequireMspAdmin" Context="admin">
-                    <div class="nav-item px-3">
+                    <div class="nav-heading">Administration</div>
+                    <div class="nav-item">
                         <NavLink class="nav-link" href="organizations">
                             <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Organisations
                         </NavLink>
                     </div>
-                    <div class="nav-item px-3">
+                    <div class="nav-item">
                         <NavLink class="nav-link" href="users">
                             <span class="bi bi-person-nav-menu" aria-hidden="true"></span> Utilisateurs
                         </NavLink>
                     </div>
-                    <div class="nav-item px-3">
+                    <div class="nav-item">
                         <NavLink class="nav-link" href="settings">
                             <span class="bi bi-sliders-nav-menu" aria-hidden="true"></span> Paramètres
                         </NavLink>
                     </div>
                 </AuthorizeView>
                 <AuthorizeView Policy="@AuthorizationPolicies.RequireServerAdmin" Context="server">
-                    <div class="nav-item px-3">
+                    <div class="nav-item">
                         <NavLink class="nav-link" href="admin/server">
                             <span class="bi bi-hdd-rack-nav-menu" aria-hidden="true"></span> Serveur
                         </NavLink>
                     </div>
                 </AuthorizeView>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/ChangePassword" title="Changer le mot de passe">
-                        <span class="bi bi-person-fill-nav-menu" aria-hidden="true"></span> @context.User.Identity?.Name
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <form action="Account/Logout" method="post">
-                        <AntiforgeryToken />
-                        <button type="submit" class="nav-link">
-                            <span class="bi bi-arrow-bar-left-nav-menu" aria-hidden="true"></span> Se déconnecter
-                        </button>
-                    </form>
-                </div>
-            </Authorized>
-            <NotAuthorized>
-                <div class="nav-item px-3">
+            </nav>
+            <div class="sidebar-footer">
+                <NavLink class="user-chip" href="Account/ChangePassword" title="Changer le mot de passe">
+                    <span class="user-avatar" aria-hidden="true">@Initial(context.User.Identity?.Name)</span>
+                    <span class="user-name">@context.User.Identity?.Name</span>
+                </NavLink>
+                <form action="Account/Logout" method="post">
+                    <AntiforgeryToken />
+                    <button type="submit" class="logout-button">
+                        <span class="bi bi-arrow-bar-left-nav-menu" aria-hidden="true"></span> Se déconnecter
+                    </button>
+                </form>
+            </div>
+        </Authorized>
+        <NotAuthorized>
+            <nav class="nav flex-column" aria-label="Navigation principale">
+                <div class="nav-item">
                     <NavLink class="nav-link" href="Account/Login">
                         <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> Se connecter
                     </NavLink>
                 </div>
                 @if (RegistrationOptions.Value.Enabled)
                 {
-                    <div class="nav-item px-3">
+                    <div class="nav-item">
                         <NavLink class="nav-link" href="Account/Register">
                             <span class="bi bi-person-nav-menu" aria-hidden="true"></span> Créer un compte MSP
                         </NavLink>
                     </div>
                 }
-            </NotAuthorized>
-        </AuthorizeView>
-    </nav>
+            </nav>
+        </NotAuthorized>
+    </AuthorizeView>
 </div>
+
+@code {
+    private static string Initial(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "?" : char.ToUpperInvariant(name.Trim()[0]).ToString();
+}

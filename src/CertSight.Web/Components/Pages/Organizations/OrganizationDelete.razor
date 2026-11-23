@@ -9,7 +9,9 @@
 
 @if (organization is not null)
 {
-    <h1>Supprimer l'organisation</h1>
+    <div class="page-header">
+        <h1>Supprimer l'organisation</h1>
+    </div>
 
     @if (hasDomains)
     {
@@ -18,13 +20,17 @@
         </div>
     }
 
-    <p>Voulez-vous vraiment supprimer l'organisation <strong>@organization.Name</strong> ? Les accès de ses utilisateurs clients à cette organisation seront retirés.</p>
+    <div class="panel panel-narrow">
+        <div class="panel-body">
+            <p>Voulez-vous vraiment supprimer l'organisation <strong>@organization.Name</strong> ? Les accès de ses utilisateurs clients à cette organisation seront retirés.</p>
 
-    <form method="post" @formname="delete-organization" @onsubmit="DeleteAsync">
-        <AntiforgeryToken />
-        <button type="submit" class="btn btn-danger">Supprimer</button>
-        <a class="btn btn-link" href="organizations">Annuler</a>
-    </form>
+            <form method="post" @formname="delete-organization" @onsubmit="DeleteAsync">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-danger">Supprimer</button>
+                <a class="btn btn-link" href="organizations">Annuler</a>
+            </form>
+        </div>
+    </div>
 }
 
 @code {

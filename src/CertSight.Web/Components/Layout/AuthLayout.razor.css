@@ -1,0 +1,63 @@
+.auth-page {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem 1rem;
+    background:
+        radial-gradient(60rem 28rem at 15% -10%, rgba(45, 212, 191, 0.16), transparent 60%),
+        radial-gradient(50rem 26rem at 100% 110%, rgba(36, 87, 197, 0.28), transparent 60%),
+        var(--cs-sidebar);
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 26rem;
+    padding: 2rem 2rem 1.75rem;
+    background-color: #fff;
+    border-radius: 1rem;
+    box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.5);
+}
+
+.auth-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--cs-ink);
+}
+
+.auth-brand svg {
+    padding: 0.2rem;
+    border-radius: 0.5rem;
+    background-color: var(--cs-sidebar);
+    box-sizing: content-box;
+}
+
+.auth-tagline {
+    margin: 0.4rem 0 1.5rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color);
+}
+
+.auth-body ::deep h1 {
+    margin-bottom: 0.4rem;
+    font-size: 1.35rem;
+    text-align: center;
+}
+
+.auth-body ::deep .auth-intro {
+    text-align: center;
+    color: var(--bs-secondary-color);
+    font-size: 0.9rem;
+}
+
+.auth-body ::deep .auth-links {
+    margin: 1.25rem 0 0;
+    text-align: center;
+    font-size: 0.9rem;
+}

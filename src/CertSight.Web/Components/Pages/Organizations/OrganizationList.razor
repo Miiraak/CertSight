@@ -6,18 +6,28 @@
 
 <PageTitle>Organisations</PageTitle>
 
-<h1>Organisations</h1>
-<p>Les organisations sont les clients de votre MSP.</p>
-
-<p><a class="btn btn-primary" href="organizations/new">Nouvelle organisation</a></p>
+<div class="page-header">
+    <div>
+        <h1>Organisations</h1>
+        <p class="page-subtitle">Les organisations sont les clients de votre MSP.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="organizations/new">Nouvelle organisation</a>
+    </div>
+</div>
 
 @if (organizations.Count == 0)
 {
-    <p>Aucune organisation pour le moment.</p>
+    <div class="panel">
+        <div class="empty-state">
+            <span class="empty-state-title">Aucune organisation pour le moment.</span>
+            Créez la première organisation pour y rattacher des domaines.
+        </div>
+    </div>
 }
 else
 {
-    <table class="table">
+    <table class="table align-middle">
         <thead>
             <tr>
                 <th scope="col">Nom</th>

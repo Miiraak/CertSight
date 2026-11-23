@@ -1,10 +1,26 @@
-<div class="col-6 col-lg-3">
-    <div class="card @Css">
-        <div class="card-body">
-            <div class="fs-2 fw-bold">@Value</div>
-            <div>@Title</div>
+<div class="col-6 col-xl-3">
+    @if (Href is null)
+    {
+        <div class="stat-card @Css">
+            <div class="stat-value">@Value</div>
+            <div class="stat-label">@Title</div>
+            @if (Hint is not null)
+            {
+                <div class="stat-hint">@Hint</div>
+            }
         </div>
-    </div>
+    }
+    else
+    {
+        <a class="stat-card @Css" href="@Href">
+            <div class="stat-value">@Value</div>
+            <div class="stat-label">@Title</div>
+            @if (Hint is not null)
+            {
+                <div class="stat-hint">@Hint</div>
+            }
+        </a>
+    }
 </div>
 
 @code {
@@ -14,6 +30,14 @@
     [Parameter, EditorRequired]
     public int Value { get; set; }
 
+    /// <summary>Colour variant: <c>stat-success</c>, <c>stat-warning</c>, <c>stat-danger</c>, <c>stat-muted</c> (default: accent).</summary>
     [Parameter]
     public string? Css { get; set; }
+
+    /// <summary>Makes the whole tile a link.</summary>
+    [Parameter]
+    public string? Href { get; set; }
+
+    [Parameter]
+    public string? Hint { get; set; }
 }
