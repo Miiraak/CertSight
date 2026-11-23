@@ -86,3 +86,28 @@ internal sealed class WorkerHeartbeatConfiguration : IEntityTypeConfiguration<Wo
         builder.Property(h => h.LastError).HasMaxLength(WorkerHeartbeat.ErrorMaxLength);
     }
 }
+
+internal sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
+{
+    public void Configure(EntityTypeBuilder<Alert> builder)
+    {
+        builder.Property(a => a.Id).ValueGeneratedNever();
+        builder.Property(a => a.Type).HasConversion<string>().HasMaxLength(30);
+        builder.Property(a => a.Severity).HasConversion<string>().HasMaxLength(20);
+        builder.Property(a => a.State).HasConversion<string>().HasMaxLength(20);
+        builder.Property(a => a.Message).HasMaxLength(Alert.MessageMaxLength);
+        builder.Ignore(a => a.IsResolved);
+
+        // One unresolved alert per domain and type: concurrent checks cannot create duplicates.
+        builder.HasIndex(a => new { a.MonitoredDomainId, a.Type })
+            .IsUnique()
+            .HasFilter("\"State\" <> 'Resolved'");
+        builder.HasIndex(a => new { a.MspAccountId, a.State });
+
+        builder.HasOne<MonitoredDomain>()
+            .WithMany()
+            .HasForeignKey(a => new { a.MspAccountId, a.MonitoredDomainId })
+            .HasPrincipalKey(d => new { d.MspAccountId, d.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}

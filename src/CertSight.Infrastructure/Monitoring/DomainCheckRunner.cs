@@ -14,6 +14,7 @@ public sealed class DomainCheckRunner(
     ISslCertificateChecker sslChecker,
     IDnsChecker dnsChecker,
     IDomainRegistrationChecker registrationChecker,
+    AlertService alertService,
     TimeProvider timeProvider)
 {
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
@@ -54,6 +55,7 @@ public sealed class DomainCheckRunner(
 
         domain.ClearCheckRequest();
         await dbContext.SaveChangesAsync(cancellationToken);
+        await alertService.EvaluateAsync(domain, cancellationToken);
         return true;
     }
 

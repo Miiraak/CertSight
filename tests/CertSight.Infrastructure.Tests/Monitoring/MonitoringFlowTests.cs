@@ -180,6 +180,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         .AddScoped<CertSight.Infrastructure.Tenancy.TenantContext>()
         .AddScoped<ITenantContext>(p => p.GetRequiredService<CertSight.Infrastructure.Tenancy.TenantContext>())
         .AddDbContext<CertSight.Infrastructure.Persistence.CertSightDbContext>(o => o.UseNpgsql(_database.ConnectionString))
+        .AddScoped<AlertService>()
         .AddScoped<DomainCheckRunner>()
         .BuildServiceProvider();
 
@@ -190,7 +191,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     {
         await using var context = _database.CreateContext(tenant);
         var domains = new DomainService(context, tenant, new PublicSuffixList());
-        return await new MonitoringQueryService(context, domains, TimeProvider.System)
+        return await new MonitoringQueryService(context, domains, new AlertService(context, TimeProvider.System), TimeProvider.System)
             .GetDashboardAsync(TestContext.Current.CancellationToken);
     }
 
@@ -200,7 +201,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         var tenant = TestTenant.None();
         tenant.SetSystem(domain.MspAccountId);
         await using var context = _database.CreateContext(tenant);
-        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new FixedTime(at));
+        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new AlertService(context, new FixedTime(at)), new FixedTime(at));
         Assert.True(await runner.RunAsync(domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 

@@ -131,3 +131,67 @@ public sealed class WorkerHeartbeatTests
         Assert.True(heartbeat.IsAlive(_now, TimeSpan.FromMinutes(10)));
     }
 }
+
+public sealed class AlertTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private static readonly MonitoredDomain _domain = new(Guid.CreateVersion7(), Guid.CreateVersion7(), "www.a.example", 443, "a.example");
+
+    private static SslCertificateSnapshot Ssl(DateTimeOffset notAfter, bool chainValid = true, bool hostnameMatches = true, bool changed = false) =>
+        new(_domain, _now, new SslCheckResult(true, null, "CN=a", "CN=ca", notAfter.AddDays(-90), notAfter, "T", [], chainValid, "UntrustedRoot", hostnameMatches), changed);
+
+    private static SslCertificateSnapshot SslFailure() => new(_domain, _now, SslCheckResult.Failure("refusé"), false);
+
+    [Theory]
+    [InlineData(60, null)]
+    [InlineData(20, AlertSeverity.Info)]
+    [InlineData(10, AlertSeverity.Warning)]
+    [InlineData(5, AlertSeverity.Critical)]
+    [InlineData(-1, AlertSeverity.Critical)]
+    public void CertificateExpirationMapsToAlertSeverity(int days, AlertSeverity? expected)
+    {
+        var conditions = AlertEvaluator.Evaluate(new(Ssl(_now.AddDays(days)), null, null, 0, 0), _now);
+
+        Assert.Equal(expected, conditions.SingleOrDefault(c => c.Type == AlertType.SslExpiration)?.Severity);
+    }
+
+    [Fact]
+    public void InvalidChainHostnameAndChangedCertificateAreReported()
+    {
+        var conditions = AlertEvaluator.Evaluate(new(Ssl(_now.AddDays(60), chainValid: false, hostnameMatches: false, changed: true), null, null, 0, 0), _now);
+
+        Assert.Equal([AlertType.SslInvalid, AlertType.SslChanged], conditions.Select(c => c.Type));
+        Assert.Contains("non fiable", conditions[0].Message, StringComparison.Ordinal);
+        Assert.Contains("non couvert", conditions[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnknownRegistrationExpiryRaisesNothing()
+    {
+        var registration = new DomainRegistrationSnapshot(_domain, _now, new(true, null, "Registrar", null, null, []));
+
+        Assert.Empty(AlertEvaluator.Evaluate(new(null, null, registration, 0, 0), _now));
+    }
+
+    [Fact]
+    public void RepeatedFailuresNeedTheThreshold()
+    {
+        Assert.Empty(AlertEvaluator.Evaluate(new(SslFailure(), null, null, 2, 0), _now));
+
+        var condition = Assert.Single(AlertEvaluator.Evaluate(new(SslFailure(), null, null, 3, 0), _now));
+        Assert.Equal(AlertType.RepeatedFailures, condition.Type);
+    }
+
+    [Fact]
+    public void AcknowledgedAlertReopensOnlyWhenItEscalates()
+    {
+        var alert = new Alert(_domain, new(AlertType.SslExpiration, AlertSeverity.Warning, "10 j"), _now);
+        alert.Acknowledge(_now);
+
+        Assert.False(alert.Observe(new(AlertType.SslExpiration, AlertSeverity.Warning, "9 j"), _now.AddDays(1)));
+        Assert.Equal(AlertState.Acknowledged, alert.State);
+        Assert.True(alert.Observe(new(AlertType.SslExpiration, AlertSeverity.Critical, "6 j"), _now.AddDays(4)));
+        Assert.Equal(AlertState.Open, alert.State);
+        Assert.Null(alert.AcknowledgedAt);
+    }
+}

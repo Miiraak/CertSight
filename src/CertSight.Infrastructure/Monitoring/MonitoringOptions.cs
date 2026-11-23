@@ -15,6 +15,9 @@ public sealed class MonitoringOptions
     /// <summary>RDAP service used when the registry of an extension is unknown or does not answer (it redirects to the registry).</summary>
     public string RdapBaseUrl { get; set; } = "https://rdap.org/domain/";
 
+    /// <summary>How long check history and resolved alerts are kept. <see cref="TimeSpan.Zero"/> keeps everything.</summary>
+    public TimeSpan RetentionPeriod { get; set; } = TimeSpan.FromDays(90);
+
     public int MaxParallelChecks { get; set; } = 4;
 
     /// <summary>Allows private and reserved addresses. Only for tests and lab setups: it disables the SSRF guard.</summary>

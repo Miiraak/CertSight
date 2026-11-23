@@ -6,6 +6,8 @@ using CertSight.Web.Security;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseWindowsService(options => options.ServiceName = "CertSightWeb");
+builder.Host.UseSystemd();
 
 // Add services to the container.
 builder.Services.AddCertSightDatabase(builder.Configuration);

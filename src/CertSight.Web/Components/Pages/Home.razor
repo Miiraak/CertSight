@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
+@using CertSight.Web.Components.Pages.Alerts
 @using CertSight.Web.Components.Pages.Domains
 @inject MonitoringQueryService Monitoring
 @inject TimeProvider TimeProvider
@@ -22,6 +23,7 @@
     <div class="row g-3 mb-4">
         <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
         <Tile Title="Domaines" Value="dashboard.DomainCount" />
+        <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Css="@(dashboard.OpenAlerts > 0 ? "text-bg-danger" : "text-bg-success")" />
         <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Css="text-bg-success" />
         <Tile Title="Expirent bientôt" Value="Count(SslStatus.Notice) + Count(SslStatus.Warning) + Count(SslStatus.Critical)" Css="text-bg-warning" />
         <Tile Title="Expirés" Value="Count(SslStatus.Expired)" Css="text-bg-danger" />
@@ -30,6 +32,30 @@
         <Tile Title="Non vérifiés" Value="Count(SslStatus.NotChecked)" Css="text-bg-secondary" />
         <Tile Title="Noms de domaine à renouveler" Value="dashboard.RegistrationsExpiring.Count" Css="text-bg-warning" />
     </div>
+
+    <h2>Alertes en cours</h2>
+    @if (dashboard.LatestAlerts.Count == 0)
+    {
+        <p>Aucune alerte en cours.</p>
+    }
+    else
+    {
+        <table class="table table-sm">
+            <thead><tr><th>Gravité</th><th>Organisation</th><th>Domaine</th><th>Problème</th></tr></thead>
+            <tbody>
+                @foreach (var a in dashboard.LatestAlerts)
+                {
+                    <tr>
+                        <td><AlertBadges Severity="a.Severity" /></td>
+                        <td>@a.OrganizationName</td>
+                        <td><a href="domains/@a.DomainId">@a.Hostname</a></td>
+                        <td>@a.Message</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p><a href="alerts">Toutes les alertes</a></p>
+    }
 
     <h2>Certificats à surveiller</h2>
     @if (dashboard.NeedingAttention.Count == 0)

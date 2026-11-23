@@ -1,0 +1,22 @@
+@using CertSight.Core.Monitoring
+
+<span class="badge @SeverityCss">@SeverityText</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public AlertSeverity Severity { get; set; }
+
+    private string SeverityCss => Severity switch
+    {
+        AlertSeverity.Critical => "text-bg-danger",
+        AlertSeverity.Warning => "text-bg-warning",
+        _ => "text-bg-info",
+    };
+
+    private string SeverityText => Severity switch
+    {
+        AlertSeverity.Critical => "Critique",
+        AlertSeverity.Warning => "Important",
+        _ => "Information",
+    };
+}

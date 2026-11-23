@@ -1,0 +1,99 @@
+using System.Globalization;
+
+namespace CertSight.Core.Monitoring;
+
+/// <summary>Latest results of a domain. <c>*Failures</c> count the consecutive failed checks, most recent first.</summary>
+public sealed record DomainSignals(
+    SslCertificateSnapshot? Ssl,
+    DnsRecordSnapshot? Dns,
+    DomainRegistrationSnapshot? Registration,
+    int SslFailures,
+    int DnsFailures);
+
+/// <summary>Turns the latest results of a domain into the alert conditions that currently hold (docs/ROADMAP.md, S05-03).</summary>
+public static class AlertEvaluator
+{
+    public const int RepeatedFailureThreshold = 3;
+
+    public static IReadOnlyList<AlertCondition> Evaluate(DomainSignals signals, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(signals);
+        var conditions = new List<AlertCondition>();
+
+        if (signals.Ssl is { Succeeded: true, NotAfter: { } notAfter } ssl)
+        {
+            if (ExpirationSeverityToAlert(ExpirationEvaluator.Evaluate(notAfter, now)) is { } severity)
+            {
+                conditions.Add(new(AlertType.SslExpiration, severity, ExpirationText("Le certificat", notAfter, now)));
+            }
+
+            if (!ssl.ChainValid || !ssl.HostnameMatches)
+            {
+                var reasons = new List<string>();
+                if (!ssl.ChainValid)
+                {
+                    reasons.Add("chaîne de certification non fiable" + (ssl.ChainStatus is { Length: > 0 } status ? $" ({status})" : ""));
+                }
+
+                if (!ssl.HostnameMatches)
+                {
+                    reasons.Add("nom d'hôte non couvert par le certificat");
+                }
+
+                conditions.Add(new(AlertType.SslInvalid, AlertSeverity.Critical, "Certificat invalide : " + string.Join(" ; ", reasons) + "."));
+            }
+
+            if (ssl.CertificateChanged)
+            {
+                conditions.Add(new(AlertType.SslChanged, AlertSeverity.Info, "Le certificat présenté a changé depuis le contrôle précédent."));
+            }
+        }
+
+        if (signals.Dns is { Succeeded: true, HasChanges: true } dns)
+        {
+            conditions.Add(new(AlertType.DnsChanged, AlertSeverity.Info, "Modification DNS : " + string.Join(" ; ", dns.Changes) + "."));
+        }
+
+        if (signals.Registration is { Succeeded: true, ExpiresAt: { } expiresAt }
+            && ExpirationSeverityToAlert(ExpirationEvaluator.Evaluate(expiresAt, now)) is { } registrationSeverity)
+        {
+            conditions.Add(new(AlertType.DomainExpiration, registrationSeverity, ExpirationText("Le nom de domaine", expiresAt, now)));
+        }
+
+        var failing = new List<string>();
+        if (signals.SslFailures >= RepeatedFailureThreshold)
+        {
+            failing.Add("SSL/TLS");
+        }
+
+        if (signals.DnsFailures >= RepeatedFailureThreshold)
+        {
+            failing.Add("DNS");
+        }
+
+        if (failing.Count > 0)
+        {
+            var error = (signals.SslFailures >= RepeatedFailureThreshold ? signals.Ssl?.Error : signals.Dns?.Error) is { Length: > 0 } e ? $" Dernière erreur : {e}" : "";
+            conditions.Add(new(
+                AlertType.RepeatedFailures, AlertSeverity.Warning,
+                $"Les contrôles {string.Join(" et ", failing)} échouent de façon répétée.{error}"));
+        }
+
+        return conditions;
+    }
+
+    private static AlertSeverity? ExpirationSeverityToAlert(ExpirationSeverity severity) => severity switch
+    {
+        ExpirationSeverity.Notice => AlertSeverity.Info,
+        ExpirationSeverity.Warning => AlertSeverity.Warning,
+        ExpirationSeverity.Critical or ExpirationSeverity.Expired => AlertSeverity.Critical,
+        _ => null,
+    };
+
+    private static string ExpirationText(string subject, DateTimeOffset expiresAt, DateTimeOffset now)
+    {
+        var days = ExpirationEvaluator.DaysRemaining(expiresAt, now);
+        var date = expiresAt.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        return days < 0 ? $"{subject} a expiré le {date}." : $"{subject} expire dans {days} jour(s) ({date}).";
+    }
+}

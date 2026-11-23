@@ -1,0 +1,127 @@
+@page "/alerts"
+@using CertSight.Core.Tenancy
+@using CertSight.Web.Components.Pages.Domains
+@using CertSight.Core.Monitoring
+@using CertSight.Infrastructure.Monitoring
+@inject AlertService Alerts
+@inject NavigationManager NavigationManager
+
+<PageTitle>Alertes</PageTitle>
+
+<h1>Alertes</h1>
+<p>Une alerte par domaine et par type de problème. Elle s'aggrave si la situation empire et se résout d'elle-même quand le problème disparaît.</p>
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item"><a class="nav-link @(Filter is null ? "active" : "")" href="alerts">En cours</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "open" ? "active" : "")" href="alerts?filter=open">Ouvertes</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "acknowledged" ? "active" : "")" href="alerts?filter=acknowledged">Prises en charge</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "resolved" ? "active" : "")" href="alerts?filter=resolved">Résolues</a></li>
+</ul>
+
+@if (alerts.Count == 0)
+{
+    <p>Aucune alerte.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Gravité</th>
+                    <th scope="col">Organisation</th>
+                    <th scope="col">Domaine</th>
+                    <th scope="col">Problème</th>
+                    <th scope="col">Depuis</th>
+                    <th scope="col">État</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var alert in alerts)
+                {
+                    <tr>
+                        <td><AlertBadges Severity="alert.Severity" /></td>
+                        <td>@alert.OrganizationName</td>
+                        <td><a href="domains/@alert.DomainId"><HostnameLabel Hostname="@alert.Hostname" /></a></td>
+                        <td>@alert.Message</td>
+                        <td>@alert.FirstSeenAt.ToLocalTime().ToString("g")</td>
+                        <td>@StateText(alert)</td>
+                        <td class="text-end">
+                            <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+                                @if (alert.State == AlertState.Open)
+                                {
+                                    <form method="post" class="d-inline" @formname="@($"ack-{alert.Id}")" @onsubmit="() => AcknowledgeAsync(alert.Id)">
+                                        <AntiforgeryToken />
+                                        <button type="submit" class="btn btn-sm btn-outline-primary">Prendre en charge</button>
+                                    </form>
+                                }
+                                @if (alert.State != AlertState.Resolved)
+                                {
+                                    <form method="post" class="d-inline" @formname="@($"resolve-{alert.Id}")" @onsubmit="() => ResolveAsync(alert.Id)">
+                                        <AntiforgeryToken />
+                                        <button type="submit" class="btn btn-sm btn-outline-success">Résoudre</button>
+                                    </form>
+                                }
+                            </AuthorizeView>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<AlertListItem> alerts = [];
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Filter { get; set; }
+
+    private static string StateText(AlertListItem alert) => alert.State switch
+    {
+        AlertState.Acknowledged => "Prise en charge",
+        AlertState.Resolved => $"Résolue le {alert.ResolvedAt?.ToLocalTime():g}",
+        _ => "Ouverte",
+    };
+
+    private Task AcknowledgeAsync(Guid id) => HandleAsync(id, Alerts.AcknowledgeAsync);
+
+    private Task ResolveAsync(Guid id) => HandleAsync(id, Alerts.ResolveAsync);
+
+    private async Task HandleAsync(Guid id, Func<Guid, CancellationToken, Task<bool>> action)
+    {
+        var user = (await AuthenticationState).User;
+        if (!user.IsInRole(Roles.MspAdmin) && !user.IsInRole(Roles.MspOperator))
+        {
+            NavigationManager.NavigateTo("Account/AccessDenied");
+            return;
+        }
+
+        if (!await action(id, HttpContext.RequestAborted))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        AlertState? state = Filter switch
+        {
+            "open" => AlertState.Open,
+            "acknowledged" => AlertState.Acknowledged,
+            "resolved" => AlertState.Resolved,
+            _ => null,
+        };
+        alerts = await Alerts.ListAsync(state, unresolvedOnly: true, HttpContext.RequestAborted);
+    }
+}
