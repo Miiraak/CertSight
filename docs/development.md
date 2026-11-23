@@ -179,3 +179,12 @@ Le Worker vérifie périodiquement (SSL/TLS puis DNS) chaque domaine actif ; le 
 | `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
 | `MaxParallelChecks` | `4` | Contrôles simultanés |
 | `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
+
+Mise en route locale :
+
+1. Démarrer PostgreSQL et définir `ConnectionStrings__CertSight` (Web et Worker).
+2. Appliquer le schéma : `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`.
+3. Lancer `src/CertSight.Web` et `src/CertSight.Worker`.
+4. Créer le compte MSP, une organisation, puis un domaine ; ouvrir sa page et cliquer « Vérifier maintenant » (le Worker contrôle ensuite le domaine automatiquement).
+
+Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine) et un résolveur DNS.
