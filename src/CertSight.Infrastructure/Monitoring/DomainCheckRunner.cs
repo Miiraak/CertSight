@@ -25,21 +25,31 @@ public sealed class DomainCheckRunner(
             return false;
         }
 
-        if (kinds.HasFlag(CheckKinds.Ssl))
+        // The network calls of the selected kinds run concurrently; results are then stored one after the other.
+        var ssl = kinds.HasFlag(CheckKinds.Ssl)
+            ? GuardAsync(() => sslChecker.CheckAsync(domain.Hostname, domain.Port, cancellationToken), SslCheckResult.Failure, cancellationToken)
+            : null;
+        var dns = kinds.HasFlag(CheckKinds.Dns)
+            ? GuardAsync(() => dnsChecker.CheckAsync(domain.Hostname, cancellationToken), DnsCheckResult.Failure, cancellationToken)
+            : null;
+        var registration = kinds.HasFlag(CheckKinds.Registration)
+            ? GuardAsync(
+                () => registrationChecker.CheckAsync(domain.RegistrableDomain, cancellationToken), DomainRegistrationResult.Failure, cancellationToken)
+            : null;
+
+        if (ssl is not null)
         {
-            await CheckSslAsync(domain, cancellationToken);
+            await StoreSslAsync(domain, await ssl, cancellationToken);
         }
 
-        if (kinds.HasFlag(CheckKinds.Dns))
+        if (dns is not null)
         {
-            await CheckDnsAsync(domain, cancellationToken);
+            await StoreDnsAsync(domain, await dns, cancellationToken);
         }
 
-        if (kinds.HasFlag(CheckKinds.Registration))
+        if (registration is not null)
         {
-            var result = await GuardAsync(
-                () => registrationChecker.CheckAsync(domain.RegistrableDomain, cancellationToken), DomainRegistrationResult.Failure, cancellationToken);
-            dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), result));
+            dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), await registration));
         }
 
         domain.ClearCheckRequest();
@@ -47,10 +57,8 @@ public sealed class DomainCheckRunner(
         return true;
     }
 
-    private async Task CheckSslAsync(MonitoredDomain domain, CancellationToken cancellationToken)
+    private async Task StoreSslAsync(MonitoredDomain domain, SslCheckResult result, CancellationToken cancellationToken)
     {
-        var result = await GuardAsync(
-            () => sslChecker.CheckAsync(domain.Hostname, domain.Port, cancellationToken), SslCheckResult.Failure, cancellationToken);
         var previous = await dbContext.SslCertificateSnapshots
             .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
             .OrderByDescending(s => s.CheckedAt)
@@ -60,9 +68,8 @@ public sealed class DomainCheckRunner(
             domain, timeProvider.GetUtcNow(), result, result.Succeeded && previous is not null && previous != result.Thumbprint));
     }
 
-    private async Task CheckDnsAsync(MonitoredDomain domain, CancellationToken cancellationToken)
+    private async Task StoreDnsAsync(MonitoredDomain domain, DnsCheckResult result, CancellationToken cancellationToken)
     {
-        var result = await GuardAsync(() => dnsChecker.CheckAsync(domain.Hostname, cancellationToken), DnsCheckResult.Failure, cancellationToken);
         var previous = await dbContext.DnsRecordSnapshots
             .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
             .OrderByDescending(s => s.CheckedAt)

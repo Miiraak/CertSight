@@ -9,7 +9,10 @@ public sealed class MonitoringOptions
 
     public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>RDAP bootstrap service, which redirects to the registry of each extension.</summary>
+    /// <summary>IANA file that lists the RDAP registry of each extension.</summary>
+    public string RdapBootstrapUrl { get; set; } = "https://data.iana.org/rdap/dns.json";
+
+    /// <summary>RDAP service used when the registry of an extension is unknown or does not answer (it redirects to the registry).</summary>
     public string RdapBaseUrl { get; set; } = "https://rdap.org/domain/";
 
     public int MaxParallelChecks { get; set; } = 4;

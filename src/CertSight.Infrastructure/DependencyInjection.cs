@@ -50,9 +50,12 @@ public static class DependencyInjection
         services.AddSingleton<IDnsChecker, DnsChecker>();
         services.AddSingleton<IDomainRegistrationChecker>(provider => new RdapChecker(
             new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3 }),
-            provider.GetRequiredService<IOptions<MonitoringOptions>>()));
+            provider.GetRequiredService<IOptions<MonitoringOptions>>(),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddScoped<DomainCheckRunner>();
         services.AddScoped<MonitoringSettingsService>();
+        services.AddScoped<ManualCheckService>();
+        services.AddScoped<WorkerHeartbeatService>();
         services.AddScoped<MonitoringQueryService>();
         return services;
     }

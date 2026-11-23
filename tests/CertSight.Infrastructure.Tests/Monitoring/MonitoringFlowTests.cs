@@ -2,6 +2,8 @@ using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Tests.Monitoring;
 
@@ -89,9 +91,14 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         }
 
         var tenant = Tenant(_accountA);
-        await using var requestContext = _database.CreateContext(tenant);
-        var settings = new MonitoringSettingsService(requestContext, tenant, TimeProvider.System);
-        Assert.Equal(2, await settings.RequestAllChecksAsync(TestContext.Current.CancellationToken));
+        await using (var requestContext = _database.CreateContext())
+        {
+            var domains = await requestContext.MonitoredDomains.IgnoreQueryFilters()
+                .Where(d => d.MspAccountId == _accountA.Id).ToListAsync(TestContext.Current.CancellationToken);
+            domains.ForEach(d => d.RequestCheck(now));
+            await requestContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         Assert.Equal(2, (await DashboardAsync(tenant)).PendingChecks);
 
         await RunAsync(_domainA1, now.AddMinutes(1), CheckKinds.Ssl);
@@ -108,16 +115,16 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         var tenantA = Tenant(_accountA);
         await using (var context = _database.CreateContext(tenantA))
         {
-            var service = new MonitoringSettingsService(context, tenantA, TimeProvider.System);
+            var service = new MonitoringSettingsService(context, tenantA);
             Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, (await service.GetAsync(TestContext.Current.CancellationToken)).CheckIntervalMinutes);
             await service.SaveAsync(new(30, true, false, true), TestContext.Current.CancellationToken);
         }
 
         var tenantB = Tenant(_accountB);
         await using var contextB = _database.CreateContext(tenantB);
-        var other = await new MonitoringSettingsService(contextB, tenantB, TimeProvider.System).GetAsync(TestContext.Current.CancellationToken);
+        var other = await new MonitoringSettingsService(contextB, tenantB).GetAsync(TestContext.Current.CancellationToken);
         await using var contextA = _database.CreateContext(Tenant(_accountA));
-        var saved = await new MonitoringSettingsService(contextA, Tenant(_accountA), TimeProvider.System).GetAsync(TestContext.Current.CancellationToken);
+        var saved = await new MonitoringSettingsService(contextA, Tenant(_accountA)).GetAsync(TestContext.Current.CancellationToken);
         var client = TestTenant.For(_accountA.Id, Guid.CreateVersion7(), Roles.ClientUser);
         await using var clientContext = _database.CreateContext(client);
 
@@ -125,6 +132,56 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         Assert.Equal(new MonitoringSettingsValues(30, true, false, true), saved);
         Assert.Empty(await clientContext.MonitoringSettings.ToListAsync(TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task CheckAllChecksActiveDomainsOfTheTenantAtOnceAndHonoursSettings()
+    {
+        var tenant = Tenant(_accountA);
+        await using var context = _database.CreateContext(tenant);
+        var settings = new MonitoringSettingsService(context, tenant);
+        using var provider = CheckServices();
+        var service = new ManualCheckService(
+            context, tenant, settings, provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new MonitoringOptions()), TimeProvider.System);
+
+        Assert.Equal(new BulkCheckResult(2, 0), await service.CheckAllAsync(TestContext.Current.CancellationToken));
+        await settings.SaveAsync(new(60, true, false, false), TestContext.Current.CancellationToken);
+        Assert.Equal(new BulkCheckResult(2, 0), await service.CheckAllAsync(TestContext.Current.CancellationToken));
+
+        await using var all = _database.CreateContext();
+        Assert.Equal(4, await all.SslCertificateSnapshots.IgnoreQueryFilters().CountAsync(s => s.MspAccountId == _accountA.Id, TestContext.Current.CancellationToken));
+        Assert.Equal(2, await all.DnsRecordSnapshots.IgnoreQueryFilters().CountAsync(s => s.MspAccountId == _accountA.Id, TestContext.Current.CancellationToken));
+        Assert.Equal(2, await all.DomainRegistrationSnapshots.IgnoreQueryFilters().CountAsync(s => s.MspAccountId == _accountA.Id, TestContext.Current.CancellationToken));
+        Assert.Equal(0, await all.SslCertificateSnapshots.IgnoreQueryFilters().CountAsync(s => s.MspAccountId == _accountB.Id, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WorkerHeartbeatTellsWhetherTheWorkerIsRunning()
+    {
+        using var provider = CheckServices();
+        var service = new WorkerHeartbeatService(provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new MonitoringOptions()), TimeProvider.System);
+        Assert.False((await service.GetStatusAsync(TestContext.Current.CancellationToken)).Running);
+
+        await service.RecordAsync(3, null, TestContext.Current.CancellationToken);
+        await service.RecordAsync(0, "boom", TestContext.Current.CancellationToken);
+
+        var status = await service.GetStatusAsync(TestContext.Current.CancellationToken);
+        Assert.True(status.Running);
+        Assert.Equal("boom", status.LastError);
+        await using var context = _database.CreateContext();
+        Assert.Single(await context.WorkerHeartbeats.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    private ServiceProvider CheckServices() => new ServiceCollection()
+        .AddOptions()
+        .AddSingleton<ISslCertificateChecker>(_ssl)
+        .AddSingleton<IDnsChecker>(_dns)
+        .AddSingleton<IDomainRegistrationChecker>(_registration)
+        .AddSingleton(TimeProvider.System)
+        .AddScoped<CertSight.Infrastructure.Tenancy.TenantContext>()
+        .AddScoped<ITenantContext>(p => p.GetRequiredService<CertSight.Infrastructure.Tenancy.TenantContext>())
+        .AddDbContext<CertSight.Infrastructure.Persistence.CertSightDbContext>(o => o.UseNpgsql(_database.ConnectionString))
+        .AddScoped<DomainCheckRunner>()
+        .BuildServiceProvider();
 
     private static CertSight.Infrastructure.Tenancy.TenantContext Tenant(MspAccount account) =>
         TestTenant.For(account.Id, Guid.CreateVersion7(), Roles.MspAdmin);

@@ -235,6 +235,27 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("SslCertificateSnapshots");
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.WorkerHeartbeat", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTimeOffset>("LastCycleAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LastCycleChecks")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("WorkerHeartbeats");
+                });
+
             modelBuilder.Entity("CertSight.Core.Tenancy.MspAccount", b =>
                 {
                     b.Property<Guid>("Id")

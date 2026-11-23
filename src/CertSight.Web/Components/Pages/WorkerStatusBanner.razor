@@ -1,0 +1,45 @@
+@using CertSight.Infrastructure.Monitoring
+@inject WorkerHeartbeatService Heartbeat
+
+@if (status is not null)
+{
+    @if (!status.Running)
+    {
+        <div class="alert alert-warning" role="alert">
+            <strong>Surveillance automatique inactive.</strong>
+            @if (status.LastCycleAt is { } last)
+            {
+                <span>Le Worker ne répond plus (dernier passage : @last.ToLocalTime().ToString("g")).</span>
+            }
+            else
+            {
+                <span>Le Worker n'a jamais démarré.</span>
+            }
+            Les boutons « Vérifier » fonctionnent sans lui ; il est nécessaire pour les contrôles périodiques.
+            Pour le lancer : <code>dotnet run --project src/CertSight.Worker</code>
+        </div>
+    }
+    else if (status.LastError is not null)
+    {
+        <div class="alert alert-danger" role="alert">
+            Le dernier cycle du Worker a échoué : @status.LastError
+        </div>
+    }
+    else if (ShowWhenRunning)
+    {
+        <p class="text-body-secondary"><span class="badge text-bg-success">Worker actif</span> dernier passage : @status.LastCycleAt?.ToLocalTime().ToString("T")</p>
+    }
+}
+
+@code {
+    private WorkerStatus? status;
+
+    [Parameter]
+    public bool ShowWhenRunning { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() =>
+        status = await Heartbeat.GetStatusAsync(HttpContext.RequestAborted);
+}

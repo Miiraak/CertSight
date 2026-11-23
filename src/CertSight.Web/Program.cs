@@ -1,7 +1,9 @@
 using CertSight.Infrastructure;
+using CertSight.Infrastructure.Persistence;
 using CertSight.Web.Components;
 using CertSight.Web.Components.Account;
 using CertSight.Web.Security;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +14,13 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+// Development convenience: a fresh clone (or a pulled migration) works without running "dotnet ef database update".
+if (app.Environment.IsDevelopment())
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<CertSightDbContext>().Database.MigrateAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

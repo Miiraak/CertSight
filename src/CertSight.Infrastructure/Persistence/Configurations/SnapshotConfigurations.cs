@@ -76,3 +76,13 @@ internal sealed class MonitoringSettingsConfiguration : IEntityTypeConfiguration
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+internal sealed class WorkerHeartbeatConfiguration : IEntityTypeConfiguration<WorkerHeartbeat>
+{
+    public void Configure(EntityTypeBuilder<WorkerHeartbeat> builder)
+    {
+        builder.HasKey(h => h.Name);
+        builder.Property(h => h.Name).HasMaxLength(50);
+        builder.Property(h => h.LastError).HasMaxLength(WorkerHeartbeat.ErrorMaxLength);
+    }
+}

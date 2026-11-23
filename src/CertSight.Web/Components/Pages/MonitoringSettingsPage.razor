@@ -3,7 +3,8 @@
 @using System.ComponentModel.DataAnnotations
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
-@inject MonitoringSettingsService Settings
+@inject MonitoringSettingsService SettingsService
+@inject ManualCheckService ManualChecks
 @inject NavigationManager NavigationManager
 
 <PageTitle>Paramètres</PageTitle>
@@ -15,10 +16,18 @@
     <div class="alert alert-success" role="alert">Paramètres enregistrés.</div>
 }
 
-@if (Requested is { } requested)
+@if (Checked is { } done)
 {
-    <div class="alert alert-success" role="alert">@requested vérification(s) demandée(s) : le Worker les exécutera au prochain cycle.</div>
+    <div class="alert alert-success" role="alert">
+        @done domaine(s) vérifié(s).
+        @if (Queued > 0)
+        {
+            <span>@Queued autre(s) sont en file : le Worker les vérifiera à son prochain passage.</span>
+        }
+    </div>
 }
+
+<WorkerStatusBanner ShowWhenRunning="true" />
 
 @if (ready)
 {
@@ -51,7 +60,7 @@
     </div>
 
     <h2 class="mt-4">Vérification immédiate</h2>
-    <p>Demande au Worker de contrôler tous les domaines actifs, sans attendre le prochain cycle.</p>
+    <p>Contrôle immédiatement les domaines actifs (SSL/TLS, DNS, nom de domaine selon les types activés ci-dessus). Au-delà de @ManualCheckService.MaxImmediateChecks domaines, le reste est confié au Worker.</p>
     <form method="post" @formname="check-all-domains" @onsubmit="CheckAllAsync">
         <AntiforgeryToken />
         <button type="submit" class="btn btn-outline-primary">Tout vérifier maintenant</button>
@@ -71,11 +80,14 @@
     private bool Saved { get; set; }
 
     [SupplyParameterFromQuery]
-    private int? Requested { get; set; }
+    private int? Checked { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int Queued { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        var values = await Settings.GetAsync(HttpContext.RequestAborted);
+        var values = await SettingsService.GetAsync(HttpContext.RequestAborted);
         Input ??= new()
         {
             CheckIntervalMinutes = values.CheckIntervalMinutes,
@@ -88,15 +100,15 @@
 
     private async Task SaveAsync()
     {
-        await Settings.SaveAsync(
+        await SettingsService.SaveAsync(
             new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled), HttpContext.RequestAborted);
         NavigationManager.NavigateTo("settings?saved=true");
     }
 
     private async Task CheckAllAsync()
     {
-        var count = await Settings.RequestAllChecksAsync(HttpContext.RequestAborted);
-        NavigationManager.NavigateTo($"settings?requested={count}");
+        var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted);
+        NavigationManager.NavigateTo($"settings?checked={result.Checked}&queued={result.Queued}");
     }
 
     private sealed class InputModel

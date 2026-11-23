@@ -176,7 +176,8 @@ Gestion depuis l'interface :
 
 - **Paramètres** (menu, administrateur MSP) : intervalle de contrôle (15 min à 7 jours, 6 h par défaut) et activation de chaque type de contrôle (SSL, DNS, nom de domaine), par compte MSP.
 - **Page d'un domaine** : boutons « Tout vérifier », « Vérifier le SSL », « Vérifier le DNS » et « Vérifier le nom de domaine » (exécution immédiate).
-- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » met tous les domaines en file ; le Worker les traite à son prochain passage (`PollInterval`).
+- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage (`PollInterval`).
+- **Bannière Worker** (accueil, domaines, paramètres) : avertit si le Worker n'a pas terminé de cycle depuis 3 min (ou 3 × `PollInterval`), ou si son dernier cycle a échoué. Sans Worker, seuls les boutons manuels fonctionnent ; les contrôles périodiques sont à l'arrêt.
 
 Réglages techniques (section `Monitoring`, Worker) :
 
@@ -185,14 +186,17 @@ Réglages techniques (section `Monitoring`, Worker) :
 | `PollInterval` | `00:01:00` | Fréquence de recherche des domaines à contrôler |
 | `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
 | `MaxParallelChecks` | `4` | Contrôles simultanés |
-| `RdapBaseUrl` | `https://rdap.org/domain/` | Service RDAP interrogé pour l'expiration du nom |
+| `RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
+| `RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
 | `AllowPrivateAddresses` | `false` | Désactive la garde anti-SSRF (tests et laboratoire uniquement) |
 
 Mise en route locale :
 
 1. Démarrer PostgreSQL et définir `ConnectionStrings__CertSight` (Web et Worker).
-2. Appliquer le schéma : `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`.
-3. Lancer `src/CertSight.Web` et `src/CertSight.Worker`.
+2. Lancer `src/CertSight.Web` en `Development` : il applique les migrations au démarrage (ailleurs : `dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web`).
+3. Dans un second terminal, lancer `src/CertSight.Worker`.
 4. Créer le compte MSP, une organisation, puis un domaine ; ouvrir sa page et cliquer « Tout vérifier » (le Worker contrôle ensuite le domaine automatiquement). Régler l'intervalle dans **Paramètres**.
 
-Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine) et un résolveur DNS.
+Certains registres (par ex. .ch et .li) ne publient pas la date d'expiration par RDAP : le domaine reste alors sans date d'expiration.
+
+Le Web et le Worker doivent pouvoir joindre les domaines surveillés (TCP, port du domaine) et un résolveur DNS.

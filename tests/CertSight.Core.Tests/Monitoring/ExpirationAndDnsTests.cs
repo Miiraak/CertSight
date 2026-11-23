@@ -106,3 +106,28 @@ public sealed class CheckPlannerTests
     public void RejectsIntervalsOutsideBounds(int minutes) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new MonitoringSettings(_account).Change(minutes, true, true, true));
 }
+
+public sealed class WorkerHeartbeatTests
+{
+    private static readonly DateTimeOffset _now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(4, false)]
+    public void WorkerIsAliveForThreeMinutesAfterItsLastCycle(int minutesAgo, bool alive)
+    {
+        var heartbeat = new WorkerHeartbeat(WorkerHeartbeat.MonitoringName);
+        heartbeat.Record(_now.AddMinutes(-minutesAgo), 0, null);
+
+        Assert.Equal(alive, heartbeat.IsAlive(_now, TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
+    public void LongPollIntervalsExtendTheAliveWindow()
+    {
+        var heartbeat = new WorkerHeartbeat(WorkerHeartbeat.MonitoringName);
+        heartbeat.Record(_now.AddMinutes(-20), 0, null);
+
+        Assert.True(heartbeat.IsAlive(_now, TimeSpan.FromMinutes(10)));
+    }
+}
