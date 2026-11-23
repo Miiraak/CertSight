@@ -6,7 +6,7 @@
 **Type de projet :** Application web de supervision et de gestion des certificats, DNS et domaines  
 **Public cible :** MSP (Managed Service Providers), prestataires informatiques et hébergeurs  
 **Modèle de déploiement :** Self-hosted  
-**Statut :** Projet en phase de conception  
+**Statut :** MVP en développement : surveillance SSL/TLS, DNS et noms de domaine, alertes, tableau de bord, gestion des comptes et console serveur livrés ; notifications SMTP à venir  
 **Technologies principales :** C#, .NET, Blazor, PostgreSQL
 
 ## Documentation du projet
@@ -17,6 +17,7 @@
 | [Architecture](docs/architecture.md) | Structure de la solution, modèle de données, décisions techniques |
 | [Sécurité](docs/security.md) | Isolation multi-clients, protection SSRF, secrets |
 | [Développement](docs/development.md) | Environnement local, tests, intégration continue |
+| [Surveillance et administration](docs/surveillance.md) | Fonctionnement du Worker, paramètres, comptes, console serveur, domaines de test |
 | [Déploiement](docs/deployment.md) | Installation sous Windows et Linux |
 | [Contribuer](CONTRIBUTING.md) | Branches, commits, pull requests, releases |
 | [Politique de sécurité](SECURITY.md) | Signalement des vulnérabilités |
