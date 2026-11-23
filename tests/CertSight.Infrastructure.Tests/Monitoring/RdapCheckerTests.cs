@@ -53,11 +53,72 @@ public sealed class RdapCheckerTests
         Assert.Contains(message, result.Error, StringComparison.Ordinal);
     }
 
+    private const string Bootstrap = """
+        { "services": [ [["ch", "li"], ["http://insecure.example/", "https://rdap.nic.ch/"]], [["com"], ["https://rdap.verisign.com/com/v1/"]] ] }
+        """;
+
+    [Fact]
+    public async Task QueriesTheRegistryListedInTheBootstrapFile()
+    {
+        var requests = new List<string>();
+        using var client = new HttpClient(new RoutingHandler(request =>
+        {
+            requests.Add(request.RequestUri!.ToString());
+            return request.RequestUri.Host == "data.iana.org" ? Json(Bootstrap) : Json(Response);
+        }));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+
+        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+        await checker.CheckAsync("other.ch", TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(
+            ["https://data.iana.org/rdap/dns.json", "https://rdap.nic.ch/domain/client.ch", "https://rdap.nic.ch/domain/other.ch"], requests);
+    }
+
+    [Fact]
+    public async Task FallsBackToTheConfiguredServerWhenTheRegistryIsDown()
+    {
+        using var client = new HttpClient(new RoutingHandler(request => request.RequestUri!.Host switch
+        {
+            "data.iana.org" => Json(Bootstrap),
+            "rdap.nic.ch" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            _ => Json(Response),
+        }));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+
+        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("Registrar SA", result.Registrar);
+    }
+
+    [Fact]
+    public async Task ReportsTheServerThatCouldNotBeReached()
+    {
+        using var client = new HttpClient(new RoutingHandler(_ => throw new HttpRequestException("no route")));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+
+        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("rdap.org", result.Error, StringComparison.Ordinal);
+        Assert.Contains("no route", result.Error, StringComparison.Ordinal);
+    }
+
+    private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
+
     private static async Task<CertSight.Core.Monitoring.DomainRegistrationResult> CheckAsync(HttpStatusCode status, string body)
     {
         using var client = new HttpClient(new StubHandler(status, body));
-        return await new RdapChecker(client, Options.Create(new MonitoringOptions()))
-            .CheckAsync("client.ch", TestContext.Current.CancellationToken);
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+        return await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+    }
+
+    private sealed class RoutingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler

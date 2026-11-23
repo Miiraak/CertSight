@@ -3,7 +3,7 @@
 @using CertSight.Infrastructure.Monitoring
 @inject DomainService Domains
 @inject MonitoringQueryService Monitoring
-@inject MonitoringSettingsService Settings
+@inject ManualCheckService ManualChecks
 @inject NavigationManager NavigationManager
 @inject TimeProvider TimeProvider
 
@@ -12,9 +12,17 @@
 <h1>Domaines</h1>
 <p>Les noms d'hôte surveillés pour chaque organisation.</p>
 
-@if (Requested is { } requested)
+<WorkerStatusBanner />
+
+@if (Checked is { } done)
 {
-    <div class="alert alert-success" role="alert">@requested vérification(s) demandée(s) : le Worker les exécutera au prochain cycle.</div>
+    <div class="alert alert-success" role="alert">
+        @done domaine(s) vérifié(s).
+        @if (Queued > 0)
+        {
+            <span>@Queued autre(s) sont en file : le Worker les vérifiera à son prochain passage.</span>
+        }
+    </div>
 }
 
 <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
@@ -91,7 +99,10 @@ else
     private DateTimeOffset now;
 
     [SupplyParameterFromQuery]
-    private int? Requested { get; set; }
+    private int? Checked { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int Queued { get; set; }
 
     private string RegistrationOf(DomainListItem domain) =>
         registrations.GetValueOrDefault(domain.Id) is { Succeeded: true, ExpiresAt: { } expiresAt }
@@ -100,8 +111,8 @@ else
 
     private async Task CheckAllAsync()
     {
-        var count = await Settings.RequestAllChecksAsync(HttpContext.RequestAborted);
-        NavigationManager.NavigateTo($"domains?requested={count}");
+        var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted);
+        NavigationManager.NavigateTo($"domains?checked={result.Checked}&queued={result.Queued}");
     }
 
     private SslStatus StatusOf(DomainListItem domain) =>

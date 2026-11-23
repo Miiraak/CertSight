@@ -18,11 +18,16 @@
         domaine enregistré : @detail.Domain.RegistrableDomain
     </p>
 
+    @if (Checked is { } checkedKinds && Describe((CheckKinds)checkedKinds & CheckKinds.All) is { Length: > 0 } description)
+    {
+        <div class="alert alert-success" role="alert">Vérification effectuée : @description.</div>
+    }
+
     <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
         <div class="d-flex flex-wrap gap-2">
             <form method="post" @formname="check-domain" @onsubmit="() => CheckAsync(CheckKinds.All)">
                 <AntiforgeryToken />
-                <button type="submit" class="btn btn-primary">Vérifier maintenant</button>
+                <button type="submit" class="btn btn-primary">Tout vérifier</button>
             </form>
             <form method="post" @formname="check-ssl" @onsubmit="() => CheckAsync(CheckKinds.Ssl)">
                 <AntiforgeryToken />
@@ -34,7 +39,7 @@
             </form>
             <form method="post" @formname="check-registration" @onsubmit="() => CheckAsync(CheckKinds.Registration)">
                 <AntiforgeryToken />
-                <button type="submit" class="btn btn-outline-primary">Vérifier l'enregistrement</button>
+                <button type="submit" class="btn btn-outline-primary">Vérifier le nom de domaine</button>
             </form>
             <a class="btn btn-link" href="domains/@Id/edit">Modifier le domaine</a>
         </div>
@@ -127,7 +132,7 @@
                     }
                     else
                     {
-                        <span>Non disponible</span>
+                        <span>Non disponible (certains registres, comme ceux de .ch et .li, ne publient pas la date d'expiration)</span>
                     }
                 </dd>
                 <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
@@ -193,6 +198,9 @@
     [Parameter]
     public Guid Id { get; set; }
 
+    [SupplyParameterFromQuery]
+    private int? Checked { get; set; }
+
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
@@ -228,6 +236,15 @@
             return;
         }
 
-        NavigationManager.NavigateTo($"domains/{Id}");
+        NavigationManager.NavigateTo($"domains/{Id}?checked={(int)kinds}");
     }
+
+    private static string Describe(CheckKinds kinds) => kinds == CheckKinds.All
+        ? "SSL/TLS, DNS et nom de domaine"
+        : string.Join(", ", new[]
+        {
+            kinds.HasFlag(CheckKinds.Ssl) ? "SSL/TLS" : null,
+            kinds.HasFlag(CheckKinds.Dns) ? "DNS" : null,
+            kinds.HasFlag(CheckKinds.Registration) ? "nom de domaine" : null,
+        }.OfType<string>());
 }

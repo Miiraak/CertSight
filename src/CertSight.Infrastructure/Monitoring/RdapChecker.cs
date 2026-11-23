@@ -5,42 +5,162 @@ using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Monitoring;
 
-/// <summary>Domain registration lookup through RDAP. Redirects are followed by the HTTP client (HTTPS only, bounded).</summary>
-public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOptions> options) : IDomainRegistrationChecker
+/// <summary>
+/// Domain registration lookup through RDAP. The registry of the extension is found in the IANA bootstrap file (cached for a day);
+/// <see cref="MonitoringOptions.RdapBaseUrl"/> is the fallback. Redirects are followed by the HTTP client (bounded).
+/// </summary>
+public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOptions> options, TimeProvider timeProvider)
+    : IDomainRegistrationChecker, IDisposable
 {
+    private static readonly TimeSpan _bootstrapLifetime = TimeSpan.FromDays(1);
+    private static readonly TimeSpan _bootstrapRetry = TimeSpan.FromMinutes(15);
+
+    private readonly SemaphoreSlim _bootstrapLock = new(1, 1);
+    private Dictionary<string, string> _registries = [];
+    private DateTimeOffset _bootstrapRefreshAt = DateTimeOffset.MinValue;
+
+    public RdapChecker(HttpClient httpClient, IOptions<MonitoringOptions> options)
+        : this(httpClient, options, TimeProvider.System)
+    {
+    }
+
+    public void Dispose() => _bootstrapLock.Dispose();
+
     public async Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(options.Value.CheckTimeout);
+        var failure = "Aucun serveur RDAP n'a répondu.";
+        foreach (var baseUrl in await ServersAsync(registrableDomain, cancellationToken))
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(options.Value.CheckTimeout);
+            var host = new Uri(baseUrl).Host;
 
+            try
+            {
+                using var response = await httpClient.GetAsync(baseUrl.TrimEnd('/') + "/" + Uri.EscapeDataString(registrableDomain), timeout.Token);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return DomainRegistrationResult.Failure(
+                        $"Le registre RDAP ({host}) ne connaît pas {registrableDomain} (extension non prise en charge ou domaine inexistant).");
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    failure = response.StatusCode == HttpStatusCode.TooManyRequests
+                        ? $"Limite de requêtes du serveur RDAP {host} atteinte : réessayer plus tard."
+                        : $"Réponse inattendue du serveur RDAP {host} ({(int)response.StatusCode}).";
+                    continue;
+                }
+
+                await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+                return Parse(document.RootElement);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                failure = ex switch
+                {
+                    OperationCanceledException => $"Délai dépassé en interrogeant le serveur RDAP {host}.",
+                    JsonException => $"Réponse illisible du serveur RDAP {host}.",
+                    _ => $"Serveur RDAP {host} injoignable : {ex.Message}",
+                };
+            }
+        }
+
+        return DomainRegistrationResult.Failure(failure);
+    }
+
+    private async Task<List<string>> ServersAsync(string registrableDomain, CancellationToken cancellationToken)
+    {
+        var servers = new List<string>();
+        var extension = registrableDomain[(registrableDomain.LastIndexOf('.') + 1)..].ToLowerInvariant();
+        if ((await RegistriesAsync(cancellationToken)).TryGetValue(extension, out var registry))
+        {
+            servers.Add(registry + "domain");
+        }
+
+        var fallback = options.Value.RdapBaseUrl;
+        if (Uri.TryCreate(fallback, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            && !servers.Contains(fallback.TrimEnd('/'), StringComparer.OrdinalIgnoreCase))
+        {
+            servers.Add(fallback.TrimEnd('/'));
+        }
+
+        return servers;
+    }
+
+    // Extension (without dot) to the base URL of its RDAP registry; empty when the bootstrap file cannot be read.
+    private async Task<Dictionary<string, string>> RegistriesAsync(CancellationToken cancellationToken)
+    {
+        if (timeProvider.GetUtcNow() < _bootstrapRefreshAt)
+        {
+            return _registries;
+        }
+
+        await _bootstrapLock.WaitAsync(cancellationToken);
         try
         {
-            var url = options.Value.RdapBaseUrl.TrimEnd('/') + "/" + Uri.EscapeDataString(registrableDomain);
-            using var response = await httpClient.GetAsync(url, timeout.Token);
-
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (timeProvider.GetUtcNow() < _bootstrapRefreshAt)
             {
-                return DomainRegistrationResult.Failure("Aucun serveur RDAP ne publie ce nom de domaine (extension non prise en charge ou domaine inconnu).");
+                return _registries;
             }
 
-            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            _bootstrapRefreshAt = timeProvider.GetUtcNow() + _bootstrapRetry;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(options.Value.CheckTimeout);
+            try
             {
-                return DomainRegistrationResult.Failure("Limite de requêtes du serveur RDAP atteinte : réessayer plus tard.");
+                await using var stream = await httpClient.GetStreamAsync(options.Value.RdapBootstrapUrl, timeout.Token);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
+                _registries = ParseBootstrap(document.RootElement);
+                _bootstrapRefreshAt = timeProvider.GetUtcNow() + _bootstrapLifetime;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                // Keep the previous map and use the fallback server until the next retry.
             }
 
-            if (!response.IsSuccessStatusCode)
-            {
-                return DomainRegistrationResult.Failure($"Réponse RDAP inattendue ({(int)response.StatusCode}).");
-            }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
-            return Parse(document.RootElement);
+            return _registries;
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        finally
         {
-            return DomainRegistrationResult.Failure(ex is OperationCanceledException ? "Délai dépassé." : "Réponse RDAP inutilisable : " + ex.Message);
+            _bootstrapLock.Release();
         }
+    }
+
+    internal static Dictionary<string, string> ParseBootstrap(JsonElement root)
+    {
+        var registries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!root.TryGetProperty("services", out var services) || services.ValueKind != JsonValueKind.Array)
+        {
+            return registries;
+        }
+
+        foreach (var service in services.EnumerateArray())
+        {
+            if (service.ValueKind != JsonValueKind.Array || service.GetArrayLength() < 2)
+            {
+                continue;
+            }
+
+            var url = service[1].EnumerateArray()
+                .Select(u => u.GetString())
+                .FirstOrDefault(u => u is not null && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+            if (url is null)
+            {
+                continue;
+            }
+
+            foreach (var extension in service[0].EnumerateArray())
+            {
+                if (extension.GetString() is { } name)
+                {
+                    registries[name] = url.EndsWith('/') ? url : url + "/";
+                }
+            }
+        }
+
+        return registries;
     }
 
     internal static DomainRegistrationResult Parse(JsonElement root)

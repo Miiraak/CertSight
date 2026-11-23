@@ -20,24 +20,42 @@ public sealed partial class MonitoringWorker(
         using var timer = new PeriodicTimer(options.Value.PollInterval, timeProvider);
         do
         {
+            var checks = 0;
+            string? error = null;
             try
             {
-                await RunDueChecksAsync(stoppingToken);
+                checks = await RunDueChecksAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 LogCycleFailed(ex);
+                error = ex.Message;
             }
+
+            await RecordHeartbeatAsync(checks, error, stoppingToken);
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task RunDueChecksAsync(CancellationToken cancellationToken)
+    private async Task RecordHeartbeatAsync(int checks, string? error, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<WorkerHeartbeatService>().RecordAsync(checks, error, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogHeartbeatFailed(ex);
+        }
+    }
+
+    private async Task<int> RunDueChecksAsync(CancellationToken cancellationToken)
     {
         var due = await FindDueChecksAsync(cancellationToken);
         if (due.Count == 0)
         {
-            return;
+            return 0;
         }
 
         LogDue(due.Count);
@@ -45,6 +63,7 @@ public sealed partial class MonitoringWorker(
             due,
             new ParallelOptions { MaxDegreeOfParallelism = options.Value.MaxParallelChecks, CancellationToken = cancellationToken },
             CheckAsync);
+        return due.Count;
     }
 
     private async Task<List<DueCheck>> FindDueChecksAsync(CancellationToken cancellationToken)
@@ -101,6 +120,9 @@ public sealed partial class MonitoringWorker(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Monitoring cycle failed.")]
     private partial void LogCycleFailed(Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Recording the Worker heartbeat failed.")]
+    private partial void LogHeartbeatFailed(Exception ex);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Count} domain(s) due for a check.")]
     private partial void LogDue(int count);

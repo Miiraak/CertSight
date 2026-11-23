@@ -182,10 +182,10 @@ public sealed class DomainPagesTests
         Assert.Contains("Expire sous 7 j", adminDashboard, StringComparison.Ordinal);
         Assert.Contains("+ A 192.0.2.2", adminDetail, StringComparison.Ordinal);
         Assert.Contains("CN=www.client-a1.ch", adminDetail, StringComparison.Ordinal);
-        Assert.Contains("Vérifier maintenant", adminDetail, StringComparison.Ordinal);
+        Assert.Contains("Tout vérifier", adminDetail, StringComparison.Ordinal);
         Assert.Contains("Expire sous 7 j", clientDashboard, StringComparison.Ordinal);
         Assert.DoesNotContain("client-a2", clientDashboard, StringComparison.Ordinal);
-        Assert.DoesNotContain("Vérifier maintenant", clientDetail, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tout vérifier", clientDetail, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, hiddenDetail.StatusCode);
         Assert.Contains("Valide", list, StringComparison.Ordinal);
     }
@@ -218,7 +218,7 @@ public sealed class DomainPagesTests
     }
 
     [Fact]
-    public async Task OperatorChecksOnlyOneKindAndRequestsAllChecksForTheWorker()
+    public async Task OperatorChecksOnlyOneKindAndThenEveryDomainAtOnce()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var scenario = await Scenario.CreateAsync(cancellationToken, services =>
@@ -233,13 +233,14 @@ public sealed class DomainPagesTests
         using var dns = await FormClient.SubmitAsync(scenario.Admin, $"/domains/{domainId}", "check-dns", [], cancellationToken);
         var afterDns = await scenario.SnapshotCountAsync(cancellationToken);
         using var all = await FormClient.SubmitAsync(scenario.Admin, "/domains", "check-all", [], cancellationToken);
-        var pending = await scenario.PendingChecksAsync(cancellationToken);
-        var list = await GetPageAsync(scenario.Admin, "/domains?requested=1", cancellationToken);
+        var list = await GetPageAsync(scenario.Admin, "/domains?checked=1&queued=0", cancellationToken);
 
         Assert.Equal(1, afterDns);
         Assert.Equal("/domains", FormClient.RedirectPath(all));
-        Assert.Equal(1, pending);
-        Assert.Contains("1 vérification(s) demandée(s)", list, StringComparison.Ordinal);
+        Assert.Equal(4, await scenario.SnapshotCountAsync(cancellationToken));
+        Assert.Equal(0, await scenario.PendingChecksAsync(cancellationToken));
+        Assert.Contains("1 domaine(s) vérifié(s)", list, StringComparison.Ordinal);
+        Assert.Contains("Surveillance automatique inactive", list, StringComparison.Ordinal);
     }
 
     [Fact]
