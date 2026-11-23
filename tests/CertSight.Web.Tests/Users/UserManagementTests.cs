@@ -187,6 +187,115 @@ public sealed class UserManagementTests
     }
 
     [Fact]
+    public async Task ResetPasswordForcesAChangeAndClosesSessions()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(
+            cancellationToken, services => services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero));
+        var clientId = await TestUsers.CreateAsync(scenario.Factory, scenario.AccountId, ClientEmail, Roles.ClientUser);
+        using var session = scenario.Factory.CreateHttpsClient();
+        using var later = scenario.Factory.CreateHttpsClient();
+        (await FormClient.LoginAsync(session, ClientEmail, TestUsers.Password, cancellationToken)).Dispose();
+
+        using var reset = await FormClient.SubmitAsync(scenario.Admin, $"/users/{clientId}", "user-reset-password", [new("PasswordInput.Password", NewPassword)], cancellationToken);
+        using var tooShort = await FormClient.SubmitAsync(scenario.Admin, $"/users/{clientId}", "user-reset-password", [new("PasswordInput.Password", "short")], cancellationToken);
+        using var afterReset = await session.GetAsync("/", cancellationToken);
+        using var oldPassword = await FormClient.LoginAsync(later, ClientEmail, TestUsers.Password, cancellationToken);
+        using var newPassword = await FormClient.LoginAsync(later, ClientEmail, NewPassword, cancellationToken);
+        using var home = await later.GetAsync("/", cancellationToken);
+
+        Assert.Equal($"/users/{clientId}", FormClient.RedirectPath(reset));
+        Assert.Contains("alert-danger", await ReadAsync(tooShort, cancellationToken), StringComparison.Ordinal);
+        Assert.Equal("/Account/Login", FormClient.RedirectPath(afterReset));
+        Assert.Contains("Adresse e-mail ou mot de passe incorrect.", await ReadAsync(oldPassword, cancellationToken), StringComparison.Ordinal);
+        Assert.Equal("/Account/ChangePassword", FormClient.RedirectPath(home));
+    }
+
+    [Fact]
+    public async Task LockedUserIsShownAndCanBeUnlocked()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var clientId = await TestUsers.CreateAsync(scenario.Factory, scenario.AccountId, ClientEmail, Roles.ClientUser);
+        await using (var scope = scenario.Factory.Services.CreateAsyncScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var user = await userManager.FindByIdAsync(clientId.ToString());
+            await userManager.SetLockoutEndDateAsync(user!, DateTimeOffset.UtcNow.AddHours(1));
+        }
+
+        var locked = await GetPageAsync(scenario.Admin, "/users", cancellationToken);
+        using var unlock = await FormClient.SubmitAsync(scenario.Admin, $"/users/{clientId}", "unlock-user", [], cancellationToken);
+        var unlocked = await GetPageAsync(scenario.Admin, "/users", cancellationToken);
+
+        Assert.Contains("Verrouillé", locked, StringComparison.Ordinal);
+        Assert.Equal($"/users/{clientId}", FormClient.RedirectPath(unlock));
+        Assert.DoesNotContain("Verrouillé", unlocked, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SignInIsRecordedAndUsersCanBeFiltered()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var clientId = await TestUsers.CreateAsync(scenario.Factory, scenario.AccountId, ClientEmail, Roles.ClientUser);
+        using var secondSession = scenario.Factory.CreateHttpsClient();
+        (await FormClient.LoginAsync(secondSession, AdminEmail, TestUsers.Password, cancellationToken)).Dispose();
+        await using var context = scenario.Database.CreateContext();
+        var admin = await context.Users.SingleAsync(u => u.Email == AdminEmail, cancellationToken);
+        var clientLink = $"href=\"users/{clientId}\"";
+        var adminLink = $"href=\"users/{admin.Id}\"";
+
+        var all = await GetPageAsync(scenario.Admin, "/users", cancellationToken);
+        var onlyClients = await GetPageAsync(scenario.Admin, $"/users?role={Roles.ClientUser}", cancellationToken);
+        var search = await GetPageAsync(scenario.Admin, "/users?search=ADMIN%40", cancellationToken);
+
+        Assert.True(all.Contains(clientLink, StringComparison.Ordinal) && all.Contains(adminLink, StringComparison.Ordinal));
+        Assert.Contains(clientLink, onlyClients, StringComparison.Ordinal);
+        Assert.DoesNotContain(adminLink, onlyClients, StringComparison.Ordinal);
+        Assert.Contains(adminLink, search, StringComparison.Ordinal);
+        Assert.DoesNotContain(clientLink, search, StringComparison.Ordinal);
+        Assert.NotNull(admin.LastSignInAt);
+    }
+
+    [Fact]
+    public async Task AdminChangesRoleAndDeletesUsersButNotAdministrators()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var clientId = await TestUsers.CreateAsync(scenario.Factory, scenario.AccountId, ClientEmail, Roles.ClientUser);
+        var otherAdminId = await TestUsers.CreateAsync(scenario.Factory, scenario.AccountId, "other-admin@contoso.ch", Roles.MspAdmin);
+        (await SetOrganizationsAsync(scenario.Admin, clientId, [organizationId], cancellationToken)).Dispose();
+
+        using var toOperator = await FormClient.SubmitAsync(scenario.Admin, $"/users/{clientId}", "user-role", [new("RoleInput.Role", Roles.MspOperator)], cancellationToken);
+        var memberships = await scenario.MembershipsAsync(cancellationToken);
+        using var deleteAdmin = await FormClient.SubmitAsync(scenario.Admin, $"/users/{otherAdminId}", "delete-user", [], cancellationToken, tokenPath: "/users/new");
+        using var delete = await FormClient.SubmitAsync(scenario.Admin, $"/users/{clientId}", "delete-user", [], cancellationToken);
+
+        Assert.Equal($"/users/{clientId}", FormClient.RedirectPath(toOperator));
+        Assert.Empty(memberships);
+        Assert.InRange((int)deleteAdmin.StatusCode, 400, 499);
+        Assert.Equal("/users", FormClient.RedirectPath(delete));
+        await using var context = scenario.Database.CreateContext();
+        Assert.False(await context.Users.AnyAsync(u => u.Id == clientId, cancellationToken));
+        Assert.True(await context.Users.AnyAsync(u => u.Id == otherAdminId, cancellationToken));
+    }
+
+    [Fact]
+    public async Task AdminRenamesTheMspAccount()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+
+        using var renamed = await FormClient.SubmitAsync(scenario.Admin, "/settings", "rename-account", [new("AccountInput.Name", "Fabrikam MSP")], cancellationToken);
+
+        Assert.Equal("/settings", FormClient.RedirectPath(renamed));
+        await using var context = scenario.Database.CreateContext();
+        Assert.Equal("Fabrikam MSP", (await context.MspAccounts.SingleAsync(cancellationToken)).Name);
+    }
+
+    [Fact]
     public async Task AdministrationOperationsAreLogged()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

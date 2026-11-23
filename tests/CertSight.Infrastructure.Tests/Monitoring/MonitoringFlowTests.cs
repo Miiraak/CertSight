@@ -1,4 +1,4 @@
-﻿using CertSight.Core.Monitoring;
+using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.EntityFrameworkCore;

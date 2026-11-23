@@ -176,8 +176,10 @@ Gestion depuis l'interface :
 
 - **Paramètres** (menu, administrateur MSP) : intervalle de contrôle (15 min à 7 jours, 6 h par défaut) et activation de chaque type de contrôle (SSL, DNS, nom de domaine), par compte MSP.
 - **Page d'un domaine** : boutons « Tout vérifier », « Vérifier le SSL », « Vérifier le DNS » et « Vérifier le nom de domaine » (exécution immédiate).
-- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage (`PollInterval`).
-- **Bannière Worker** (accueil, domaines, paramètres) : avertit si le Worker n'a pas terminé de cycle depuis 3 min (ou 3 × `PollInterval`), ou si son dernier cycle a échoué. Sans Worker, seuls les boutons manuels fonctionnent ; les contrôles périodiques sont à l'arrêt.
+- **Liste des domaines** et **Paramètres** : « Tout vérifier maintenant » contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage (`PollInterval`, 15 s par défaut).
+- **Bannière Worker** (accueil, domaines, paramètres) : reflète l'état réel du Worker et se met à jour seule toutes les 15 s, sans recharger la page. « Surveillance automatique inactive » apparaît si le Worker n'a plus donné signe de vie depuis 3 battements (30 s minimum) ou n'a jamais démarré ; « en pause » si un administrateur du serveur l'a suspendu ; une alerte rouge si son dernier cycle a échoué. Chaque cas disparaît dès que le problème est corrigé (Worker relancé, reprise, cycle réussi).
+- **Comptes** (menu « Utilisateurs », administrateur MSP) : recherche et filtre par rôle, dernière connexion, verrouillage ; sur chaque utilisateur : désactiver/réactiver, réinitialiser le mot de passe (à changer à la prochaine connexion), déverrouiller, fermer les sessions, passer opérateur ↔ client, supprimer (jamais un administrateur ni soi-même). Le nom du compte MSP se change dans **Paramètres**.
+- **Serveur** (menu « Serveur », `/admin/server`) : réservé aux administrateurs du plus ancien compte MSP (propriétaire de l'installation), car le Worker est partagé par tous les comptes. Affiche l'état du Worker (hôte, version, démarrage, dernier cycle et sa durée, dernière purge), de la base (latence, taille, migrations en attente), la file de vérifications et les compteurs globaux ; actions : lancer un cycle, mettre en pause/reprendre, purger l'historique, redémarrer le Worker, lancer un diagnostic (base, DNS, TLS sortant, RDAP). Le Worker applique ces ordres en moins de 10 s. Le redémarrage arrête le Worker : il repart seul sous systemd (`Restart=always`) ou comme service Windows, mais pas avec `dotnet run`.
 
 **Alertes** (menu « Alertes », tuile et tableau sur l'accueil) : après chaque contrôle, les alertes sont recalculées à partir des derniers résultats. Une seule alerte non résolue existe par domaine et type ; elle monte en gravité si la situation s'aggrave et se résout toute seule quand la condition disparaît. Les administrateurs et opérateurs MSP peuvent la « prendre en charge » ou la « résoudre » ; les clients la consultent seulement.
 
@@ -194,9 +196,10 @@ Réglages techniques (section `Monitoring`, Worker) :
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `PollInterval` | `00:01:00` | Fréquence de recherche des domaines à contrôler |
+| `PollInterval` | `00:00:15` | Fréquence de recherche des domaines à contrôler (et des vérifications demandées) |
+| `HeartbeatInterval` | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
 | `CheckTimeout` | `00:00:15` | Délai maximum d'un contrôle |
-| `MaxParallelChecks` | `4` | Contrôles simultanés |
+| `MaxParallelChecks` | `8` | Contrôles simultanés |
 | `RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
 | `RetentionPeriod` | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |

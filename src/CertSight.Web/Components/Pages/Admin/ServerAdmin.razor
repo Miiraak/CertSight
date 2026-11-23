@@ -1,0 +1,260 @@
+@page "/admin/server"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireServerAdmin)]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Monitoring
+@inject ServerStatusService ServerStatus
+@inject WorkerControlService WorkerControl
+@inject ITenantContext Tenant
+@inject NavigationManager NavigationManager
+
+<PageTitle>Serveur</PageTitle>
+
+@if (diagnostics is null)
+{
+    <HeadContent>
+        <meta http-equiv="refresh" content="30" />
+    </HeadContent>
+}
+
+<div class="page-header">
+    <div>
+        <h1>Serveur</h1>
+        <p class="page-subtitle">État des modules et pilotage du Worker. Réservé à l'administrateur du compte propriétaire de l'installation ; la page se rafraîchit toute seule.</p>
+    </div>
+</div>
+
+@if (Done is not null && Messages.TryGetValue(Done, out var message))
+{
+    <div class="alert alert-success" role="alert">@message</div>
+}
+
+@if (overview is not null)
+{
+    var worker = overview.Worker;
+    <div class="row g-3 mb-4">
+        <div class="col-md-6 col-xl-3">
+            <div class="stat-card @(worker.Running ? (worker.Paused ? "stat-warning" : "stat-success") : "stat-danger")">
+                <div class="stat-label">Worker</div>
+                <div class="stat-value">@WorkerLabel(worker)</div>
+                <div class="stat-hint">@(worker.NeverStarted ? "Jamais démarré" : $"Signe de vie : {worker.LastSeenAt!.Value.ToLocalTime():T}")</div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="stat-card @HealthClass(overview.Database.Health)">
+                <div class="stat-label">Base de données</div>
+                <div class="stat-value">@HealthLabel(overview.Database.Health)</div>
+                <div class="stat-hint">@overview.Database.Detail</div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="stat-card @(overview.PendingMigrations == 0 ? "stat-success" : "stat-warning")">
+                <div class="stat-label">Migrations</div>
+                <div class="stat-value">@(overview.PendingMigrations == 0 ? "À jour" : $"{overview.PendingMigrations} en attente")</div>
+                <div class="stat-hint">Taille de la base : @FormatSize(overview.DatabaseSizeBytes)</div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="stat-card @(overview.PendingChecks == 0 ? "stat-muted" : "stat-warning")">
+                <div class="stat-label">Vérifications en file</div>
+                <div class="stat-value">@overview.PendingChecks</div>
+                <div class="stat-hint">Demandées, pas encore traitées</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <section class="panel h-100">
+                <div class="panel-title"><h2>Worker</h2></div>
+<div class="panel-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">État</dt>
+                    <dd class="col-sm-7">@WorkerLabel(worker)</dd>
+                    <dt class="col-sm-5">Hôte / version</dt>
+                    <dd class="col-sm-7">@(worker.Host ?? "—") / @(worker.Version ?? "—")</dd>
+                    <dt class="col-sm-5">Démarré</dt>
+                    <dd class="col-sm-7">@(worker.StartedAt is { } started ? $"{started.ToLocalTime():g} (depuis {FormatDuration(DateTimeOffset.UtcNow - started)})" : "—")</dd>
+                    <dt class="col-sm-5">Intervalle de passage</dt>
+                    <dd class="col-sm-7">@(worker.PollInterval == TimeSpan.Zero ? "—" : $"{worker.PollInterval.TotalSeconds:0} s")</dd>
+                    <dt class="col-sm-5">Dernier cycle</dt>
+                    <dd class="col-sm-7">
+                        @if (worker.LastCycleAt is { } cycle)
+                        {
+                            <span>@cycle.ToLocalTime().ToString("G") : @worker.LastCycleChecks vérification(s) en @FormatDuration(worker.LastCycleDuration)</span>
+                        }
+                        else
+                        {
+                            <span>—</span>
+                        }
+                    </dd>
+                    <dt class="col-sm-5">Dernière erreur</dt>
+                    <dd class="col-sm-7">@(worker.LastError ?? "Aucune")</dd>
+                    <dt class="col-sm-5">Dernière purge</dt>
+                    <dd class="col-sm-7">@(worker.LastPruneAt is { } prune ? $"{prune.ToLocalTime():g} : {worker.LastPruneDeleted} ligne(s) supprimée(s)" : "—")</dd>
+                </dl>
+            </div>
+</section>
+        </div>
+        <div class="col-lg-6">
+            <section class="panel h-100">
+                <div class="panel-title"><h2>Application et données</h2></div>
+<div class="panel-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">Web</dt>
+                    <dd class="col-sm-7">version @overview.WebVersion, démarré le @overview.WebStartedAt.ToLocalTime().ToString("g")</dd>
+                    @foreach (var count in overview.Counts)
+                    {
+                        <dt class="col-sm-5">@count.Label</dt>
+                        <dd class="col-sm-7">@count.Value.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)</dd>
+                    }
+                </dl>
+            </div>
+</section>
+        </div>
+    </div>
+}
+
+<section class="panel mb-4">
+    <div class="panel-title"><h2>Actions sur le Worker</h2></div>
+<div class="panel-body">
+    <div class="d-flex flex-wrap gap-2">
+        <form method="post" @formname="worker-cycle" @onsubmit="() => OrderAsync(WorkerControl.RequestCycleAsync, 'c')">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-primary">Lancer un cycle maintenant</button>
+        </form>
+        @if (overview?.Worker.Paused == true)
+        {
+            <form method="post" @formname="worker-resume" @onsubmit="() => OrderAsync(WorkerControl.ResumeAsync, 'r')">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-success">Reprendre la surveillance</button>
+            </form>
+        }
+        else
+        {
+            <form method="post" @formname="worker-pause" @onsubmit="() => OrderAsync(WorkerControl.PauseAsync, 'p')">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-secondary">Mettre en pause</button>
+            </form>
+        }
+        <form method="post" @formname="worker-prune" @onsubmit="() => OrderAsync(WorkerControl.RequestPruneAsync, 'u')">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-outline-secondary">Purger l'historique maintenant</button>
+        </form>
+        <form method="post" @formname="worker-restart" @onsubmit="() => OrderAsync(WorkerControl.RequestRestartAsync, 'x')">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-outline-danger">Redémarrer le Worker</button>
+        </form>
+    </div>
+    <p class="small text-body-secondary mt-3 mb-0">
+        Le Worker applique ces ordres en moins de 10 secondes. Le redémarrage arrête le Worker : il repart seul s'il tourne comme service
+        (systemd <code>Restart=always</code> ou service Windows avec reprise). Lancé à la main avec <code>dotnet run</code>, il reste arrêté.
+        En pause, le Worker ne lance plus de contrôles périodiques ; les boutons « Vérifier » continuent de fonctionner.
+    </p>
+</div>
+</section>
+
+<section class="panel mb-4">
+    <div class="panel-title"><h2>Diagnostic des modules</h2></div>
+<div class="panel-body">
+    <p>Teste la base de données, la résolution DNS, la connexion TLS sortante et le registre RDAP depuis ce serveur (avec <code>@ServerStatusService.ProbeDomain</code>).</p>
+    <form method="post" @formname="server-diagnostics" @onsubmit="RunDiagnosticsAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="btn btn-outline-primary">Lancer le diagnostic</button>
+    </form>
+    @if (diagnostics is not null)
+    {
+        <table class="table mt-3 mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Module</th>
+                    <th scope="col">Résultat</th>
+                    <th scope="col">Détail</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var module in diagnostics)
+                {
+                    <tr>
+                        <td>@module.Name</td>
+                        <td><span class="badge @(module.Health == ModuleHealth.Ok ? "text-bg-success" : module.Health == ModuleHealth.Warning ? "text-bg-warning" : "text-bg-danger")">@HealthLabel(module.Health)</span></td>
+                        <td>@module.Detail</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+</section>
+
+@code {
+    private static readonly Dictionary<string, string> Messages = new()
+    {
+        ["c"] = "Cycle demandé : le Worker le lance dans quelques secondes.",
+        ["r"] = "Surveillance reprise.",
+        ["p"] = "Surveillance mise en pause.",
+        ["u"] = "Purge demandée : le Worker la lance dans quelques secondes.",
+        ["x"] = "Redémarrage demandé : le Worker s'arrête dans quelques secondes puis doit être relancé par son service.",
+    };
+
+    private ServerOverview? overview;
+    private IReadOnlyList<ModuleStatus>? diagnostics;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var loaded = await ServerStatus.GetOverviewAsync(HttpContext.RequestAborted);
+        // Assigned last: the page may render while the query above is still awaited.
+        overview = loaded;
+    }
+
+    private async Task OrderAsync(Func<Guid?, CancellationToken, Task> order, char code)
+    {
+        await order(Tenant.UserId, HttpContext.RequestAborted);
+        NavigationManager.NavigateTo($"admin/server?done={code}");
+    }
+
+    private async Task RunDiagnosticsAsync()
+    {
+        var results = await ServerStatus.RunDiagnosticsAsync(HttpContext.RequestAborted);
+        diagnostics = results;
+    }
+
+    private static string WorkerLabel(WorkerStatus worker) =>
+        !worker.Running ? (worker.NeverStarted ? "Jamais démarré" : "Arrêté")
+        : worker.RestartPending ? "Redémarrage demandé"
+        : worker.Paused ? "En pause"
+        : worker.Busy ? "Actif (cycle en cours)"
+        : "Actif";
+
+    private static string HealthLabel(ModuleHealth health) => health switch
+    {
+        ModuleHealth.Ok => "OK",
+        ModuleHealth.Warning => "Lent",
+        _ => "Erreur",
+    };
+
+    private static string HealthClass(ModuleHealth health) => health switch
+    {
+        ModuleHealth.Ok => "stat-success",
+        ModuleHealth.Warning => "stat-warning",
+        _ => "stat-danger",
+    };
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1_073_741_824 => $"{bytes / 1_073_741_824.0:0.0} Go",
+        >= 1_048_576 => $"{bytes / 1_048_576.0:0.0} Mo",
+        _ => $"{bytes / 1024.0:0} Ko",
+    };
+
+    private static string FormatDuration(TimeSpan value) =>
+        value.TotalDays >= 1 ? $"{(int)value.TotalDays} j {value.Hours} h"
+        : value.TotalHours >= 1 ? $"{(int)value.TotalHours} h {value.Minutes} min"
+        : value.TotalMinutes >= 1 ? $"{(int)value.TotalMinutes} min {value.Seconds} s"
+        : $"{value.TotalSeconds:0.#} s";
+}

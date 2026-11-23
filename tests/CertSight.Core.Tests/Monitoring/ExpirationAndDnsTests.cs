@@ -1,4 +1,4 @@
-﻿using CertSight.Core.Monitoring;
+using CertSight.Core.Monitoring;
 
 namespace CertSight.Core.Tests.Monitoring;
 

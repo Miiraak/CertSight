@@ -1,44 +1,93 @@
 @page "/users"
 @attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using CertSight.Core.Tenancy
 @using CertSight.Infrastructure.Identity
 @inject UserManagementService Users
 
 <PageTitle>Utilisateurs</PageTitle>
 
-<h1>Utilisateurs</h1>
-<p>Les utilisateurs de votre compte MSP : opérateurs et utilisateurs clients.</p>
+<div class="page-header">
+    <div>
+        <h1>Utilisateurs</h1>
+        <p class="page-subtitle">Les utilisateurs de votre compte MSP : opérateurs et utilisateurs clients.</p>
+    </div>
+</div>
 
-<p><a class="btn btn-primary" href="users/new">Nouvel utilisateur</a></p>
+<form method="get" class="row g-2 mb-3 align-items-end" role="search">
+    <div class="col-sm-6 col-lg-4">
+        <label class="form-label" for="search">Rechercher</label>
+        <input type="search" class="form-control" id="search" name="search" value="@Search" placeholder="Adresse e-mail" />
+    </div>
+    <div class="col-sm-4 col-lg-3">
+        <label class="form-label" for="role">Rôle</label>
+        <select class="form-select" id="role" name="role">
+            <option value="">Tous</option>
+            @foreach (var role in new[] { Roles.MspAdmin, Roles.MspOperator, Roles.ClientUser })
+            {
+                <option value="@role" selected="@(Role == role)">@RoleLabels.For(role)</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary">Filtrer</button>
+        <a class="btn btn-link" href="users">Réinitialiser</a>
+    </div>
+    <div class="col-auto ms-auto">
+        <a class="btn btn-primary" href="users/new">Nouvel utilisateur</a>
+    </div>
+</form>
 
-<table class="table">
+<p class="text-body-secondary">@shown.Count utilisateur(s) affiché(s) sur @users.Count.</p>
+
+<div class="panel"><div class="panel-body p-0">
+<table class="table mb-0">
     <thead>
         <tr>
             <th scope="col">Adresse e-mail</th>
             <th scope="col">Rôle</th>
             <th scope="col">Organisations</th>
+            <th scope="col">Dernière connexion</th>
             <th scope="col">Statut</th>
             <th scope="col"><span class="visually-hidden">Actions</span></th>
         </tr>
     </thead>
     <tbody>
-        @foreach (var user in users)
+        @foreach (var user in shown)
         {
             <tr>
                 <td>@user.Email</td>
                 <td>@RoleLabels.For(user.Role)</td>
                 <td>@(user.Organizations.Count == 0 ? "—" : string.Join(", ", user.Organizations.Select(o => o.Name)))</td>
+                <td>@(user.LastSignInAt is { } last ? last.ToLocalTime().ToString("g") : "jamais")</td>
                 <td><UserStatus User="user" /></td>
                 <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="users/@user.Id">Gérer</a></td>
             </tr>
         }
     </tbody>
 </table>
+</div></div>
 
 @code {
     private List<ManagedUser> users = [];
+    private List<ManagedUser> shown = [];
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    protected override async Task OnInitializedAsync() => users = await Users.ListAsync(HttpContext.RequestAborted);
+    [SupplyParameterFromQuery]
+    private string? Search { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Role { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await Users.ListAsync(HttpContext.RequestAborted);
+        shown =
+        [
+            .. all.Where(u => string.IsNullOrWhiteSpace(Search) || u.Email.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(u => string.IsNullOrEmpty(Role) || u.Role == Role),
+        ];
+        users = all;
+    }
 }

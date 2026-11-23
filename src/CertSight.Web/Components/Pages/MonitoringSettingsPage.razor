@@ -5,6 +5,7 @@
 @using CertSight.Infrastructure.Monitoring
 @inject MonitoringSettingsService SettingsService
 @inject ManualCheckService ManualChecks
+@inject CertSight.Infrastructure.Identity.UserManagementService Accounts
 @inject NavigationManager NavigationManager
 
 <PageTitle>Paramètres</PageTitle>
@@ -14,6 +15,11 @@
 @if (Saved)
 {
     <div class="alert alert-success" role="alert">Paramètres enregistrés.</div>
+}
+
+@if (Renamed)
+{
+    <div class="alert alert-success" role="alert">Nom du compte MSP enregistré.</div>
 }
 
 @if (Checked is { } done)
@@ -59,6 +65,23 @@
         </div>
     </div>
 
+    <h2 class="mt-4">Compte MSP</h2>
+    <p>Le nom de votre compte MSP apparaît dans les journaux d'administration. Créé le @accountCreatedAt.ToLocalTime().ToString("d").</p>
+    <div class="row">
+        <div class="col-lg-6">
+            <EditForm Model="AccountInput" method="post" OnValidSubmit="RenameAsync" FormName="rename-account">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                <div class="form-floating mb-3">
+                    <InputText @bind-Value="AccountInput.Name" id="AccountInput.Name" class="form-control" placeholder="Nom" />
+                    <label for="AccountInput.Name">Nom du compte MSP</label>
+                    <ValidationMessage For="() => AccountInput.Name" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-outline-primary">Renommer</button>
+            </EditForm>
+        </div>
+    </div>
+
     <h2 class="mt-4">Vérification immédiate</h2>
     <p>Contrôle immédiatement les domaines actifs (SSL/TLS, DNS, nom de domaine selon les types activés ci-dessus). Au-delà de @ManualCheckService.MaxImmediateChecks domaines, le reste est confié au Worker.</p>
     <form method="post" @formname="check-all-domains" @onsubmit="CheckAllAsync">
@@ -69,6 +92,7 @@
 
 @code {
     private bool ready;
+    private DateTimeOffset accountCreatedAt;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -76,8 +100,14 @@
     [SupplyParameterFromForm(FormName = "save-settings")]
     private InputModel Input { get; set; } = default!;
 
+    [SupplyParameterFromForm(FormName = "rename-account")]
+    private AccountModel AccountInput { get; set; } = default!;
+
     [SupplyParameterFromQuery]
     private bool Saved { get; set; }
+
+    [SupplyParameterFromQuery]
+    private bool Renamed { get; set; }
 
     [SupplyParameterFromQuery]
     private int? Checked { get; set; }
@@ -87,7 +117,15 @@
 
     protected override async Task OnInitializedAsync()
     {
+        AccountInput ??= new();
         var values = await SettingsService.GetAsync(HttpContext.RequestAborted);
+        var account = await Accounts.GetAccountAsync(HttpContext.RequestAborted);
+        accountCreatedAt = account?.CreatedAt ?? default;
+        if (account is not null && string.IsNullOrEmpty(AccountInput.Name))
+        {
+            AccountInput.Name = account.Name;
+        }
+
         Input ??= new()
         {
             CheckIntervalMinutes = values.CheckIntervalMinutes,
@@ -105,10 +143,23 @@
         NavigationManager.NavigateTo("settings?saved=true");
     }
 
+    private async Task RenameAsync()
+    {
+        await Accounts.RenameAccountAsync(AccountInput.Name, HttpContext.RequestAborted);
+        NavigationManager.NavigateTo("settings?renamed=true");
+    }
+
     private async Task CheckAllAsync()
     {
         var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted);
         NavigationManager.NavigateTo($"settings?checked={result.Checked}&queued={result.Queued}");
+    }
+
+    private sealed class AccountModel
+    {
+        [Required(ErrorMessage = "Le nom est obligatoire.")]
+        [StringLength(CertSight.Core.Tenancy.MspAccount.NameMaxLength, ErrorMessage = "Le nom est trop long.")]
+        public string Name { get; set; } = "";
     }
 
     private sealed class InputModel

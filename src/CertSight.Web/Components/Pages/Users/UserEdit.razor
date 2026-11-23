@@ -1,5 +1,6 @@
 @page "/users/{Id:guid}"
 @attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using System.ComponentModel.DataAnnotations
 @using CertSight.Core.Tenancy
 @using CertSight.Infrastructure.Identity
 @using CertSight.Infrastructure.Tenancy
@@ -14,6 +15,12 @@
 {
     <h1>@user.Email</h1>
     <p>@RoleLabels.For(user.Role) <UserStatus User="user" /></p>
+    <p class="text-body-secondary">Dernière connexion : @(user.LastSignInAt is { } last ? last.ToLocalTime().ToString("g") : "jamais")</p>
+
+    @if (Done is not null && Messages.TryGetValue(Done, out var message))
+    {
+        <div class="alert alert-success" role="alert">@message</div>
+    }
 
     @if (error is not null)
     {
@@ -52,6 +59,66 @@
         }
     }
 
+    @if (user.Id != Tenant.UserId)
+    {
+        @if (user.LockedUntil is { } lockedUntil)
+        {
+            <h2 class="fs-4 mt-4">Verrouillage</h2>
+            <p>Ce compte est verrouillé jusqu'à @lockedUntil.ToLocalTime().ToString("t") après plusieurs échecs de connexion.</p>
+            <form method="post" @formname="unlock-user" @onsubmit="UnlockAsync">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-primary">Déverrouiller</button>
+            </form>
+        }
+
+        <h2 class="fs-4 mt-4">Mot de passe</h2>
+        <p>Définit un nouveau mot de passe initial (12 caractères minimum) : l'utilisateur devra le changer à sa prochaine connexion et ses sessions ouvertes sont fermées.</p>
+        <EditForm Model="PasswordInput" method="post" OnValidSubmit="ResetPasswordAsync" FormName="user-reset-password">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3 col-lg-6 px-0">
+                <InputText type="password" @bind-Value="PasswordInput.Password" id="PasswordInput.Password" class="form-control" autocomplete="new-password" placeholder="mot de passe" />
+                <label for="PasswordInput.Password">Nouveau mot de passe initial</label>
+            </div>
+            <button type="submit" class="btn btn-outline-primary">Réinitialiser le mot de passe</button>
+        </EditForm>
+
+        <h2 class="fs-4 mt-4">Sessions</h2>
+        <p>Ferme toutes les sessions ouvertes de l'utilisateur ; il peut se reconnecter normalement.</p>
+        <form method="post" @formname="revoke-sessions" @onsubmit="RevokeSessionsAsync">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-outline-secondary">Fermer les sessions</button>
+        </form>
+
+        @if (user.Role != Roles.MspAdmin)
+        {
+            <h2 class="fs-4 mt-4">Rôle</h2>
+            <EditForm Model="RoleInput" method="post" OnValidSubmit="ChangeRoleAsync" FormName="user-role">
+                <div class="d-flex gap-2 align-items-center">
+                    <InputSelect @bind-Value="RoleInput.Role" id="RoleInput.Role" class="form-select w-auto" aria-label="Rôle">
+                        @foreach (var role in UserManagementService.AssignableRoles)
+                        {
+                            <option value="@role">@RoleLabels.For(role)</option>
+                        }
+                    </InputSelect>
+                    <button type="submit" class="btn btn-outline-primary">Changer le rôle</button>
+                </div>
+                <p class="small text-body-secondary mt-2">Passer en opérateur retire les rattachements aux organisations.</p>
+            </EditForm>
+
+            <h2 class="fs-4 mt-4">Suppression</h2>
+            <p>Supprime définitivement l'utilisateur. Pour conserver sa trace, préférez la désactivation.</p>
+            <form method="post" @formname="delete-user" @onsubmit="DeleteAsync">
+                <AntiforgeryToken />
+                <div class="form-check mb-2">
+                    <input type="checkbox" class="form-check-input" id="confirm-delete" required />
+                    <label class="form-check-label" for="confirm-delete">Je confirme la suppression de @user.Email</label>
+                </div>
+                <button type="submit" class="btn btn-outline-danger">Supprimer l'utilisateur</button>
+            </form>
+        }
+    }
+
     <p class="mt-4"><a href="users">Retour aux utilisateurs</a></p>
 }
 
@@ -59,6 +126,14 @@
     private ManagedUser? user;
     private List<Organization> organizations = [];
     private string? error;
+
+    private static readonly Dictionary<string, string> Messages = new()
+    {
+        ["password"] = "Mot de passe réinitialisé : communiquez-le à l'utilisateur, il devra le changer à sa prochaine connexion.",
+        ["unlocked"] = "Compte déverrouillé.",
+        ["sessions"] = "Sessions fermées.",
+        ["role"] = "Rôle modifié.",
+    };
 
     [Parameter]
     public Guid Id { get; set; }
@@ -69,8 +144,18 @@
     [SupplyParameterFromForm(FormName = "user-organizations")]
     private InputModel Input { get; set; } = default!;
 
+    [SupplyParameterFromForm(FormName = "user-reset-password")]
+    private PasswordModel PasswordInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "user-role")]
+    private RoleModel RoleInput { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        PasswordInput ??= new();
         // Users of other MSP accounts are not found.
         var found = await Users.FindAsync(Id, HttpContext.RequestAborted);
         if (found is null)
@@ -80,6 +165,7 @@
         }
 
         organizations = await OrganizationService.ListAsync(HttpContext.RequestAborted);
+        RoleInput ??= new() { Role = found.Role == Roles.MspOperator ? Roles.MspOperator : Roles.ClientUser };
         Input ??= new() { Organizations = [.. found.Organizations.Select(o => new OrganizationChoice { Id = o.Id, Selected = true })] };
         // Assigned last: the page may render while the queries above are still awaited.
         user = found;
@@ -91,12 +177,38 @@
     private async Task SetDisabledAsync(bool disabled) =>
         Handle(await Users.SetDisabledAsync(Id, disabled, HttpContext.RequestAborted));
 
-    private void Handle(UserOperationResult result)
+    private async Task ResetPasswordAsync() =>
+        Handle(await Users.ResetPasswordAsync(Id, PasswordInput.Password, HttpContext.RequestAborted), "password");
+
+    private async Task UnlockAsync() => Handle(await Users.UnlockAsync(Id, HttpContext.RequestAborted), "unlocked");
+
+    private async Task RevokeSessionsAsync() => Handle(await Users.RevokeSessionsAsync(Id, HttpContext.RequestAborted), "sessions");
+
+    private async Task ChangeRoleAsync()
+    {
+        if (!UserManagementService.AssignableRoles.Contains(RoleInput.Role))
+        {
+            error = "Le rôle n'est pas valide.";
+            return;
+        }
+
+        Handle(await Users.ChangeRoleAsync(Id, RoleInput.Role, HttpContext.RequestAborted), "role");
+    }
+
+    private async Task DeleteAsync() => Handle(await Users.DeleteAsync(Id, HttpContext.RequestAborted));
+
+    private void Handle(UserOperationResult result, string? stay = null)
     {
         switch (result.Status)
         {
             case UserOperationStatus.Succeeded:
-                NavigationManager.NavigateTo("users");
+                NavigationManager.NavigateTo(stay is null ? "users" : $"users/{Id}?done={stay}");
+                break;
+            case UserOperationStatus.CannotChangeSelf:
+                error = "Vous ne pouvez pas appliquer cette action à votre propre compte.";
+                break;
+            case UserOperationStatus.CannotChangeAdministrator:
+                error = "Cette action n'est pas possible sur un administrateur.";
                 break;
             case UserOperationStatus.NotFound:
                 NavigationManager.NotFound();
@@ -114,6 +226,17 @@
                 error = string.Join(" ", result.Errors.Select(e => e.Description).Distinct());
                 break;
         }
+    }
+
+    private sealed class PasswordModel
+    {
+        [Required(ErrorMessage = "Le nouveau mot de passe est obligatoire.")]
+        public string Password { get; set; } = "";
+    }
+
+    private sealed class RoleModel
+    {
+        public string Role { get; set; } = Roles.ClientUser;
     }
 
     private sealed class InputModel
