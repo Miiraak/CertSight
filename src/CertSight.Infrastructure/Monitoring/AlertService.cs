@@ -1,6 +1,7 @@
 using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CertSight.Infrastructure.Monitoring;
 
@@ -18,7 +19,7 @@ public sealed record AlertListItem(
     DateTimeOffset? ResolvedAt);
 
 /// <summary>Alerts of the current tenant: reconciled after each check, listed and handled by operators.</summary>
-public sealed class AlertService(CertSightDbContext dbContext, TimeProvider timeProvider)
+public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<AlertService> logger)
 {
     /// <summary>Raises, escalates or resolves the alerts of a domain from its latest results. Saves the changes.</summary>
     public async Task EvaluateAsync(MonitoredDomain domain, CancellationToken cancellationToken)
@@ -30,25 +31,33 @@ public sealed class AlertService(CertSightDbContext dbContext, TimeProvider time
         var open = await dbContext.Alerts
             .Where(a => a.MonitoredDomainId == domain.Id && a.State != AlertState.Resolved)
             .ToDictionaryAsync(a => a.Type, cancellationToken);
+        var changes = new List<Action>();
 
         foreach (var (type, condition) in conditions)
         {
             if (open.TryGetValue(type, out var alert))
             {
-                alert.Observe(condition, now);
+                if (alert.Observe(condition, now))
+                {
+                    changes.Add(() => LogEscalated(logger, alert.Id, alert.Type, alert.Severity, domain.Id, domain.MspAccountId));
+                }
             }
             else
             {
-                dbContext.Alerts.Add(new Alert(domain, condition, now));
+                var raised = new Alert(domain, condition, now);
+                dbContext.Alerts.Add(raised);
+                changes.Add(() => LogRaised(logger, raised.Id, raised.Type, raised.Severity, domain.Id, domain.MspAccountId));
             }
         }
 
         foreach (var alert in open.Values.Where(a => !conditions.ContainsKey(a.Type)))
         {
             alert.Resolve(now);
+            changes.Add(() => LogResolved(logger, alert.Id, alert.Type, "condition cleared", domain.Id, domain.MspAccountId));
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        changes.ForEach(log => log());
     }
 
     public async Task<List<AlertListItem>> ListAsync(AlertState? state, bool unresolvedOnly, CancellationToken cancellationToken)
@@ -87,6 +96,7 @@ public sealed class AlertService(CertSightDbContext dbContext, TimeProvider time
 
         alert.Acknowledge(timeProvider.GetUtcNow());
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogAcknowledged(logger, alert.Id, alert.MonitoredDomainId, alert.MspAccountId);
         return true;
     }
 
@@ -101,6 +111,7 @@ public sealed class AlertService(CertSightDbContext dbContext, TimeProvider time
 
         alert.Resolve(timeProvider.GetUtcNow());
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogResolved(logger, alert.Id, alert.Type, "resolved by an operator", alert.MonitoredDomainId, alert.MspAccountId);
         return true;
     }
 
@@ -118,4 +129,22 @@ public sealed class AlertService(CertSightDbContext dbContext, TimeProvider time
             ssl.FirstOrDefault(), dns.FirstOrDefault(), registration,
             ssl.TakeWhile(s => !s.Succeeded).Count(), dns.TakeWhile(s => !s.Succeeded).Count());
     }
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Alert {AlertId} raised: {Type} ({Severity}) on domain {DomainId} in MSP account {MspAccountId}.")]
+    private static partial void LogRaised(
+        ILogger logger, Guid alertId, AlertType type, AlertSeverity severity, Guid domainId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Alert {AlertId} escalated: {Type} ({Severity}) on domain {DomainId} in MSP account {MspAccountId}.")]
+    private static partial void LogEscalated(
+        ILogger logger, Guid alertId, AlertType type, AlertSeverity severity, Guid domainId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Alert {AlertId} ({Type}) {Reason} on domain {DomainId} in MSP account {MspAccountId}.")]
+    private static partial void LogResolved(
+        ILogger logger, Guid alertId, AlertType type, string reason, Guid domainId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Alert {AlertId} acknowledged on domain {DomainId} in MSP account {MspAccountId}.")]
+    private static partial void LogAcknowledged(ILogger logger, Guid alertId, Guid domainId, Guid mspAccountId);
 }

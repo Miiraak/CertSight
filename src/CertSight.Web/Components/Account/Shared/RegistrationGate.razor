@@ -1,0 +1,23 @@
+@inject RegistrationAvailability Registration
+
+@if (available)
+{
+    @ChildContent
+}
+
+@code {
+    private bool available;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Registration.IsAvailableAsync(HttpContext?.RequestAborted ?? CancellationToken.None);
+        // Assigned last: the component may render while the query above is still awaited.
+        available = result;
+    }
+}

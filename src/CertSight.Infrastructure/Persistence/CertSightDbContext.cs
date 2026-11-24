@@ -32,6 +32,8 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<WorkerControl> WorkerControls => Set<WorkerControl>();
 
+    public DbSet<ServerSettings> ServerSettings => Set<ServerSettings>();
+
     // Read at query execution: the model is shared, the tenant is per context instance.
     private Guid? TenantMspAccountId => tenant.MspAccountId;
 

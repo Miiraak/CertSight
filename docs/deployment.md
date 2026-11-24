@@ -31,6 +31,7 @@ Contenu d'une archive :
 web/                     # CertSight Web
 worker/                  # CertSight Worker
 migrate/certsight-migrate(.exe)
+deploy/                  # Unités systemd (Linux) ou script d'installation des services (Windows)
 ```
 
 Vérifier l'intégrité de l'archive avant installation :
@@ -92,45 +93,10 @@ sudo -u certsight bash -c 'set -a; source /etc/certsight/certsight.env; /opt/cer
 
 ### 3.4. Services
 
-`/etc/systemd/system/certsight-web.service` :
-
-```ini
-[Unit]
-Description=CertSight Web
-After=network-online.target
-
-[Service]
-Type=notify
-User=certsight
-WorkingDirectory=/opt/certsight/web
-ExecStart=/opt/certsight/web/CertSight.Web
-EnvironmentFile=/etc/certsight/certsight.env
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-`/etc/systemd/system/certsight-worker.service` :
-
-```ini
-[Unit]
-Description=CertSight Worker
-After=network-online.target
-
-[Service]
-Type=notify
-User=certsight
-WorkingDirectory=/opt/certsight/worker
-ExecStart=/opt/certsight/worker/CertSight.Worker
-EnvironmentFile=/etc/certsight/certsight.env
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
+L'archive fournit les unités `certsight-web.service` et `certsight-worker.service` (compte `certsight`, configuration lue dans `/etc/certsight/certsight.env`, redémarrage automatique après 5 s, durcissement systemd) :
 
 ```bash
+sudo cp /opt/certsight/deploy/certsight-*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now certsight-web certsight-worker
 sudo systemctl status certsight-web certsight-worker
@@ -173,13 +139,13 @@ C:\CertSight\migrate\certsight-migrate.exe --connection $cs
 
 ### 4.4. Services
 
+Le script fourni crée (ou met à jour) les services `CertSightWeb` et `CertSightWorker` en démarrage automatique, configure leur redémarrage après 5 s en cas d'arrêt inattendu ou de redémarrage du Worker demandé depuis la console **Serveur**, puis les démarre :
+
 ```powershell
-New-Service -Name CertSightWeb -DisplayName "CertSight Web" -StartupType Automatic `
-  -BinaryPathName '"C:\CertSight\web\CertSight.Web.exe" --urls https://0.0.0.0:443'
-New-Service -Name CertSightWorker -DisplayName "CertSight Worker" -StartupType Automatic `
-  -BinaryPathName '"C:\CertSight\worker\CertSight.Worker.exe"'
-Start-Service CertSightWeb, CertSightWorker
+C:\CertSight\deploy\install-services.ps1 -InstallDir C:\CertSight -Urls https://0.0.0.0:443
 ```
+
+Le script est réexécutable après une mise à jour ; `-Uninstall` supprime les deux services sans toucher aux fichiers ni à la base.
 
 ### 4.5. HTTPS
 
@@ -190,8 +156,8 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 ## 5. Premier démarrage
 
 1. Ouvrir l'URL de CertSight dans un navigateur.
-2. Créer le compte MSP et son administrateur via l'écran d'inscription.
-3. Si l'instance n'héberge qu'un seul MSP, désactiver les inscriptions : `Registration__Enabled=false`, puis redémarrer le service Web.
+2. Créer le compte MSP et son administrateur via l'écran d'inscription. Ce premier compte est le propriétaire de l'installation : dès sa création, l'écran d'inscription disparaît et les autres utilisateurs se créent depuis **Utilisateurs**.
+3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). `Registration__Enabled=false` ferme l'inscription définitivement, y compris pour le premier compte.
 4. Configurer le serveur SMTP dans les paramètres du compte et envoyer un e-mail de test.
 
 ---
@@ -200,7 +166,7 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 
 1. Sauvegarder la base de données (voir §7).
 2. Arrêter les services Web et Worker.
-3. Remplacer les dossiers `web/`, `worker/` et `migrate/` par ceux de la nouvelle version.
+3. Remplacer les dossiers `web/`, `worker/`, `migrate/` et `deploy/` par ceux de la nouvelle version.
 4. Exécuter `certsight-migrate` (voir §3.3 ou §4.3).
 5. Redémarrer les services.
 
@@ -223,7 +189,7 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | Clé | Projet | Défaut | Rôle |
 |---|---|---|---|
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
-| `Registration:Enabled` | Web | `true` | Autorise la création de nouveaux comptes MSP (`false` : la page d'inscription répond 404) |
+| `Registration:Enabled` | Web | `true` | Autorise l'écran d'inscription : création du premier compte MSP, puis d'autres comptes si la console **Serveur** l'ouvre (`false` : la page d'inscription répond 404 dans tous les cas) |
 | `DataProtection:KeysPath` | Web, Worker | — | Dossier des clés de chiffrement, prévu avec les notifications SMTP ; sans effet aujourd'hui |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |

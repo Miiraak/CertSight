@@ -85,6 +85,10 @@ dotnet test --ignore-exit-code 8
 
 # Tests unitaires uniquement
 dotnet test --filter-not-trait "Category=Integration" --ignore-exit-code 8
+
+# Tous les tests avec couverture de code (PostgreSQL requis)
+dotnet test --ignore-exit-code 8 --results-directory TestResults --coverage --coverage-output-format cobertura
+python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80
 ```
 
 Règles :
@@ -97,7 +101,7 @@ Règles :
 - L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
 - Le code de sortie 8 signifie qu'aucun test n'a été exécuté dans un projet (projet encore vide ou ne contenant que des tests d'intégration) : `--ignore-exit-code 8` le tolère.
 
-La CI exécute les tests d'intégration sur Linux avec un service PostgreSQL 18, et les tests unitaires sur Windows.
+La CI exécute les tests d'intégration sur Linux avec un service PostgreSQL 18, et les tests unitaires sur Windows. Sur Linux, elle mesure la couverture de code (`Microsoft.Testing.Extensions.CodeCoverage`) et échoue si moins de 80 % des lignes de `CertSight.Core` sont couvertes ; le tableau de couverture apparaît dans le résumé du workflow.
 
 ---
 
@@ -147,7 +151,7 @@ Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les dom
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows) |
+| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows), couverture de code (≥ 80 % sur `CertSight.Core`) |
 | `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
 | `release.yml` | Tag `vX.Y.Z` | Tests, publication autonome Windows/Linux, release GitHub |
 

@@ -103,6 +103,12 @@ jobs:
           --ignore-exit-code 8
           --results-directory TestResults
           --report-xunit-trx
+          --coverage
+          --coverage-output-format cobertura
+
+      # Fusionne les rapports des projets de tests ; objectif de docs/ROADMAP.md (S06-03).
+      - name: Vérifier la couverture de code
+        run: python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80 CertSight.Infrastructure=0 CertSight.Web=0
 
       - name: Publier les résultats de tests
         if: always()

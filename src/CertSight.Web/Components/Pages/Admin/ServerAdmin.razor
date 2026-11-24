@@ -1,9 +1,13 @@
 @page "/admin/server"
 @attribute [Authorize(Policy = AuthorizationPolicies.RequireServerAdmin)]
 @using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Identity
 @using CertSight.Infrastructure.Monitoring
+@using Microsoft.Extensions.Options
 @inject ServerStatusService ServerStatus
 @inject WorkerControlService WorkerControl
+@inject ServerSettingsService ServerSettings
+@inject IOptions<RegistrationOptions> RegistrationOptions
 @inject ITenantContext Tenant
 @inject NavigationManager NavigationManager
 
@@ -154,6 +158,52 @@
 </section>
 
 <section class="panel mb-4">
+    <div class="panel-title"><h2>Création de comptes MSP</h2></div>
+<div class="panel-body">
+    @if (!RegistrationOptions.Value.Enabled)
+    {
+        <p class="mb-0">
+            La création de comptes MSP depuis la page de connexion est désactivée par la configuration
+            (<code>Registration:Enabled=false</code>) : ce réglage n'a aucun effet tant qu'elle l'est.
+        </p>
+    }
+    else
+    {
+        <p>
+            Le premier compte MSP (celui de l'installation) a été créé depuis la page de connexion. Les autres utilisateurs
+            se créent depuis <a href="users">Utilisateurs</a>. N'ouvrez la création publique que si cette instance doit héberger
+            plusieurs MSP indépendants : chacun aura alors ses propres données, sans accès à cette console.
+        </p>
+        <p>
+            État actuel :
+            @if (publicRegistration)
+            {
+                <span class="badge text-bg-warning">Ouverte à tous</span>
+            }
+            else
+            {
+                <span class="badge text-bg-success">Fermée</span>
+            }
+        </p>
+        @if (publicRegistration)
+        {
+            <form method="post" @formname="registration-close" @onsubmit="() => SetRegistrationAsync(false, 'f')">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-success">Fermer la création de comptes MSP</button>
+            </form>
+        }
+        else
+        {
+            <form method="post" @formname="registration-open" @onsubmit="() => SetRegistrationAsync(true, 'o')">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-warning">Ouvrir la création de comptes MSP</button>
+            </form>
+        }
+    }
+</div>
+</section>
+
+<section class="panel mb-4">
     <div class="panel-title"><h2>Diagnostic des modules</h2></div>
 <div class="panel-body">
     <p>Teste la base de données, la résolution DNS, la connexion TLS sortante et le registre RDAP depuis ce serveur (avec <code>@ServerStatusService.ProbeDomain</code>).</p>
@@ -194,9 +244,12 @@
         ["p"] = "Surveillance mise en pause.",
         ["u"] = "Purge demandée : le Worker la lance dans quelques secondes.",
         ["x"] = "Redémarrage demandé : le Worker s'arrête dans quelques secondes puis doit être relancé par son service.",
+        ["o"] = "Création de comptes MSP ouverte : le lien apparaît sur la page de connexion.",
+        ["f"] = "Création de comptes MSP fermée.",
     };
 
     private ServerOverview? overview;
+    private bool publicRegistration;
     private IReadOnlyList<ModuleStatus>? diagnostics;
 
     [CascadingParameter]
@@ -207,14 +260,22 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var registration = await ServerSettings.IsPublicRegistrationEnabledAsync(HttpContext.RequestAborted);
         var loaded = await ServerStatus.GetOverviewAsync(HttpContext.RequestAborted);
-        // Assigned last: the page may render while the query above is still awaited.
+        // Assigned last: the page may render while the queries above are still awaited.
+        publicRegistration = registration;
         overview = loaded;
     }
 
     private async Task OrderAsync(Func<Guid?, CancellationToken, Task> order, char code)
     {
         await order(Tenant.UserId, HttpContext.RequestAborted);
+        NavigationManager.NavigateTo($"admin/server?done={code}");
+    }
+
+    private async Task SetRegistrationAsync(bool enabled, char code)
+    {
+        await ServerSettings.SetPublicRegistrationAsync(enabled, Tenant.UserId, HttpContext.RequestAborted);
         NavigationManager.NavigateTo($"admin/server?done={code}");
     }
 

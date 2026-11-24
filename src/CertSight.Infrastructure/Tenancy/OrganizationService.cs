@@ -1,6 +1,7 @@
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace CertSight.Infrastructure.Tenancy;
@@ -16,7 +17,7 @@ public enum OrganizationDeletionResult
 /// Organizations of the current tenant. Reads and changes go through the tenant query filters:
 /// an organization of another MSP account is reported as not found.
 /// </summary>
-public sealed class OrganizationService(CertSightDbContext dbContext, ITenantContext tenant)
+public sealed partial class OrganizationService(CertSightDbContext dbContext, ITenantContext tenant, ILogger<OrganizationService> logger)
 {
     public Task<List<Organization>> ListAsync(CancellationToken cancellationToken) =>
         dbContext.Organizations.AsNoTracking().OrderBy(o => o.Name).ThenBy(o => o.Id).ToListAsync(cancellationToken);
@@ -32,6 +33,7 @@ public sealed class OrganizationService(CertSightDbContext dbContext, ITenantCon
         var organization = new Organization(mspAccountId, name);
         dbContext.Organizations.Add(organization);
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogChanged(logger, organization.Id, "created", tenant.UserId, mspAccountId);
         return organization;
     }
 
@@ -46,6 +48,7 @@ public sealed class OrganizationService(CertSightDbContext dbContext, ITenantCon
 
         organization.Rename(name);
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogChanged(logger, organization.Id, "renamed", tenant.UserId, organization.MspAccountId);
         return true;
     }
 
@@ -67,6 +70,7 @@ public sealed class OrganizationService(CertSightDbContext dbContext, ITenantCon
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+            LogChanged(logger, organization.Id, "deleted", tenant.UserId, organization.MspAccountId);
             return OrganizationDeletionResult.Deleted;
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.RestrictViolation })
@@ -76,4 +80,7 @@ public sealed class OrganizationService(CertSightDbContext dbContext, ITenantCon
             return OrganizationDeletionResult.HasDomains;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Organization {OrganizationId} {Change} by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogChanged(ILogger logger, Guid organizationId, string change, Guid? actorId, Guid mspAccountId);
 }

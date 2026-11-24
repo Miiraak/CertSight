@@ -423,6 +423,25 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("OrganizationMemberships");
                 });
 
+            modelBuilder.Entity("CertSight.Core.Tenancy.ServerSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("PublicRegistrationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ServerSettings", t =>
+                        {
+                            t.HasCheckConstraint("CK_ServerSettings_Singleton", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("CertSight.Infrastructure.Identity.AppUser", b =>
                 {
                     b.Property<Guid>("Id")

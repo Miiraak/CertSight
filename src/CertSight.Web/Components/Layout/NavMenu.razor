@@ -1,5 +1,3 @@
-@using Microsoft.Extensions.Options
-@inject IOptions<RegistrationOptions> RegistrationOptions
 
 <div class="brand-row">
     <a class="navbar-brand" href="" aria-label="CertSight – Accueil">
@@ -80,14 +78,13 @@
                         <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> Se connecter
                     </NavLink>
                 </div>
-                @if (RegistrationOptions.Value.Enabled)
-                {
+                <RegistrationGate>
                     <div class="nav-item">
                         <NavLink class="nav-link" href="Account/Register">
                             <span class="bi bi-person-nav-menu" aria-hidden="true"></span> Créer un compte MSP
                         </NavLink>
                     </div>
-                }
+                </RegistrationGate>
             </nav>
         </NotAuthorized>
     </AuthorizeView>

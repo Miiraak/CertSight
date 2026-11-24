@@ -1,6 +1,7 @@
 using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CertSight.Infrastructure.Monitoring;
 
@@ -9,13 +10,14 @@ namespace CertSight.Infrastructure.Monitoring;
 /// the Web user for a manual check, the MSP account of the domain for the Worker.
 /// A failing kind is recorded as a failed snapshot and does not stop the others.
 /// </summary>
-public sealed class DomainCheckRunner(
+public sealed partial class DomainCheckRunner(
     CertSightDbContext dbContext,
     ISslCertificateChecker sslChecker,
     IDnsChecker dnsChecker,
     IDomainRegistrationChecker registrationChecker,
     AlertService alertService,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<DomainCheckRunner> logger)
 {
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
     public async Task<bool> RunAsync(Guid domainId, CheckKinds kinds, CancellationToken cancellationToken)
@@ -38,23 +40,31 @@ public sealed class DomainCheckRunner(
                 () => registrationChecker.CheckAsync(domain.RegistrableDomain, cancellationToken), DomainRegistrationResult.Failure, cancellationToken)
             : null;
 
+        var failed = CheckKinds.None;
         if (ssl is not null)
         {
-            await StoreSslAsync(domain, await ssl, cancellationToken);
+            var result = await ssl;
+            failed |= result.Succeeded ? 0 : CheckKinds.Ssl;
+            await StoreSslAsync(domain, result, cancellationToken);
         }
 
         if (dns is not null)
         {
-            await StoreDnsAsync(domain, await dns, cancellationToken);
+            var result = await dns;
+            failed |= result.Succeeded ? 0 : CheckKinds.Dns;
+            await StoreDnsAsync(domain, result, cancellationToken);
         }
 
         if (registration is not null)
         {
-            dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), await registration));
+            var result = await registration;
+            failed |= result.Succeeded ? 0 : CheckKinds.Registration;
+            dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), result));
         }
 
         domain.ClearCheckRequest();
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogChecked(logger, domain.Id, kinds, failed, domain.MspAccountId);
         await alertService.EvaluateAsync(domain, cancellationToken);
         return true;
     }
@@ -91,4 +101,8 @@ public sealed class DomainCheckRunner(
             return failure(ex.Message);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Domain {DomainId} checked ({Kinds}); failed: {Failed}; MSP account {MspAccountId}.")]
+    private static partial void LogChecked(ILogger logger, Guid domainId, CheckKinds kinds, CheckKinds failed, Guid mspAccountId);
 }

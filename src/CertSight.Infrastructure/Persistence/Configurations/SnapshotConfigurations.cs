@@ -122,3 +122,12 @@ internal sealed class AlertConfiguration : IEntityTypeConfiguration<Alert>
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+internal sealed class ServerSettingsConfiguration : IEntityTypeConfiguration<ServerSettings>
+{
+    public void Configure(EntityTypeBuilder<ServerSettings> builder)
+    {
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.ToTable(t => t.HasCheckConstraint("CK_ServerSettings_Singleton", $"\"Id\" = {ServerSettings.SingletonId}"));
+    }
+}

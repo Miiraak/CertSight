@@ -5,12 +5,12 @@
 @inject MspRegistrationService Registration
 @inject SignInManager<AppUser> SignInManager
 @inject IdentityRedirectManager RedirectManager
-@inject IOptions<RegistrationOptions> RegistrationOptions
+@inject RegistrationAvailability Availability
 @inject NavigationManager NavigationManager
 
 <PageTitle>Créer un compte MSP</PageTitle>
 
-@if (RegistrationOptions.Value.Enabled)
+@if (available)
 {
     <h1>Créer un compte MSP</h1>
     <p class="auth-intro">Créez le compte de votre MSP et son premier administrateur.</p>
@@ -61,18 +61,25 @@
     [SupplyParameterFromForm]
     private InputModel Input { get; set; } = default!;
 
-    protected override void OnInitialized()
+    private bool available;
+
+    protected override async Task OnInitializedAsync()
     {
         Input ??= new();
-        if (!RegistrationOptions.Value.Enabled)
+        var result = await Availability.IsAvailableAsync(HttpContext.RequestAborted);
+        if (!result)
         {
             NavigationManager.NotFound();
+            return;
         }
+
+        // Assigned last: the page may render while the query above is still awaited.
+        available = result;
     }
 
     private async Task RegisterAsync()
     {
-        if (!RegistrationOptions.Value.Enabled)
+        if (!available)
         {
             return;
         }

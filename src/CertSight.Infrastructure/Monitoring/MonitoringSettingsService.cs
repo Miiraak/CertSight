@@ -2,6 +2,7 @@ using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CertSight.Infrastructure.Monitoring;
 
@@ -12,7 +13,8 @@ public sealed record MonitoringSettingsValues(int CheckIntervalMinutes, bool Ssl
 }
 
 /// <summary>Monitoring settings of the current tenant.</summary>
-public sealed class MonitoringSettingsService(CertSightDbContext dbContext, ITenantContext tenant)
+public sealed partial class MonitoringSettingsService(
+    CertSightDbContext dbContext, ITenantContext tenant, ILogger<MonitoringSettingsService> logger)
 {
     /// <summary>Settings of the account, or the defaults if none were saved yet.</summary>
     public async Task<MonitoringSettingsValues> GetAsync(CancellationToken cancellationToken)
@@ -33,8 +35,13 @@ public sealed class MonitoringSettingsService(CertSightDbContext dbContext, ITen
 
         settings.Change(values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled);
         await dbContext.SaveChangesAsync(cancellationToken);
+        LogSaved(logger, values.CheckIntervalMinutes, values.EnabledKinds, tenant.UserId, settings.MspAccountId);
     }
 
     private Guid RequireAccount() =>
         tenant.MspAccountId ?? throw new InvalidOperationException("Settings can only be read for a tenant.");
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Monitoring settings saved (every {IntervalMinutes} min, checks {Kinds}) by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogSaved(ILogger logger, int intervalMinutes, CheckKinds kinds, Guid? actorId, Guid mspAccountId);
 }

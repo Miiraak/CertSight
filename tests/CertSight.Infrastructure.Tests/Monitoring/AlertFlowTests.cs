@@ -3,6 +3,7 @@ using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Tests.Monitoring;
@@ -91,7 +92,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         })
         {
             await using var context = _database.CreateContext(tenant);
-            var service = new AlertService(context, new FixedTime(_start));
+            var service = new AlertService(context, new FixedTime(_start), NullLogger<AlertService>.Instance);
             Assert.Empty(await service.ListAsync(null, unresolvedOnly: false, TestContext.Current.CancellationToken));
             Assert.Equal(0, await service.CountOpenAsync(TestContext.Current.CancellationToken));
             Assert.False(await service.AcknowledgeAsync(alert.Id, TestContext.Current.CancellationToken));
@@ -129,7 +130,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         tenant.SetSystem(_accountA.Id);
         await using var context = _database.CreateContext(tenant);
         var time = new FixedTime(at);
-        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, new AlertService(context, time), time);
+        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, new AlertService(context, time, NullLogger<AlertService>.Instance), time, NullLogger<DomainCheckRunner>.Instance);
         Assert.True(await runner.RunAsync(_domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 
@@ -137,7 +138,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
     {
         var tenant = TestTenant.For(_accountA.Id, Guid.CreateVersion7(), Roles.MspOperator);
         await using var context = _database.CreateContext(tenant);
-        Assert.True(await new AlertService(context, new FixedTime(at)).AcknowledgeAsync(id, TestContext.Current.CancellationToken));
+        Assert.True(await new AlertService(context, new FixedTime(at), NullLogger<AlertService>.Instance).AcknowledgeAsync(id, TestContext.Current.CancellationToken));
         Assert.Equal(AlertState.Acknowledged, (await context.Alerts.SingleAsync(a => a.Id == id, TestContext.Current.CancellationToken)).State);
     }
 
