@@ -1,5 +1,9 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using CertSight.Infrastructure.Monitoring;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Tests.Monitoring;
@@ -104,6 +108,100 @@ public sealed class RdapCheckerTests
         Assert.False(result.Succeeded);
         Assert.Contains("rdap.org", result.Error, StringComparison.Ordinal);
         Assert.Contains("no route", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RdapHandlerRejectsPrivateDestinationsWithoutUsingAProxy()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(new MonitoringOptions()));
+        using var client = new HttpClient(handler);
+
+        Assert.False(handler.UseProxy);
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            client.GetAsync($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/", TestContext.Current.CancellationToken));
+        Assert.False(listener.Pending());
+    }
+
+    [Fact]
+    public async Task RdapHandlerValidatesEachRedirectDestination()
+    {
+        using var origin = new TcpListener(IPAddress.Loopback, 0);
+        using var target = new TcpListener(IPAddress.Loopback, 0);
+        origin.Start();
+        target.Start();
+        var options = new MonitoringOptions { AllowPrivateAddresses = true };
+        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(options));
+        using var client = new HttpClient(handler);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var targetPort = ((IPEndPoint)target.LocalEndpoint).Port;
+
+        var serve = RedirectAsync();
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync($"http://127.0.0.1:{originPort}/", cancellationToken));
+        await serve;
+        Assert.False(target.Pending());
+
+        async Task RedirectAsync()
+        {
+            using var connection = await origin.AcceptTcpClientAsync(cancellationToken);
+            await using var stream = connection.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            while (!string.IsNullOrEmpty(await reader.ReadLineAsync(cancellationToken)))
+            {
+            }
+
+            options.AllowPrivateAddresses = false;
+            var response = $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{targetPort}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task RdapHandlerFollowsAtMostThreeRedirects()
+    {
+        using var origin = new TcpListener(IPAddress.Loopback, 0);
+        origin.Start();
+        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(new MonitoringOptions { AllowPrivateAddresses = true }));
+        using var client = new HttpClient(handler);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var port = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var requests = 0;
+        var serve = ServeAsync();
+
+        using var response = await client.GetAsync($"http://127.0.0.1:{port}/", cancellationToken);
+        await serve;
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(4, requests);
+
+        async Task ServeAsync()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                using var connection = await origin.AcceptTcpClientAsync(cancellationToken);
+                await using var stream = connection.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(cancellationToken)))
+                {
+                }
+
+                requests++;
+                var redirect = $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/{requests}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(redirect), cancellationToken);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("Monitoring:RdapBootstrapUrl", "http://example.com/")]
+    [InlineData("Monitoring:RdapBaseUrl", "https://user:password@example.com/")]
+    public void RejectsInsecureRdapConfiguration(string key, string value)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [key] = value }).Build();
+        using var services = new ServiceCollection().AddCertSightMonitoring(configuration).BuildServiceProvider();
+        var error = Assert.Throws<OptionsValidationException>(() => services.GetRequiredService<IOptions<MonitoringOptions>>().Value);
+        Assert.Contains("URL HTTPS", error.Message, StringComparison.Ordinal);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };

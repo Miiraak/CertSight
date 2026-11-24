@@ -73,7 +73,7 @@ Le MVP est atteint lorsque l'ensemble des critères de réussite technique de la
 - [ ] Les contrôles s'exécutent automatiquement en arrière-plan via le Worker.
 - [ ] Les résultats sont enregistrés, historisés et consultables.
 - [ ] Les alertes sont générées, dédupliquées et résolues automatiquement.
-- [ ] Les notifications SMTP fonctionnent.
+- [x] Les notifications SMTP fonctionnent.
 - [ ] Les données sont isolées entre les comptes MSP (tests automatisés à l'appui).
 - [ ] Les principaux scénarios sont couverts par des tests automatisés exécutés en CI.
 
@@ -209,7 +209,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S04-08 | Politique de rétention de l'historique (durée configurable) |
 | S04-09 | Tests : planification avec horloge simulée ; deux Workers simultanés sur PostgreSQL n'exécutent jamais le même contrôle |
 
-> **État :** S04-04, S04-05 (échecs consécutifs via les alertes), S04-06, S04-07 (signal de vie indépendant des cycles, console serveur) et S04-08 sont livrées. S04-01 à S04-03 et S04-09 restent à faire : le Worker planifie aujourd'hui à partir de la date du dernier résultat de chaque domaine et de chaque type de contrôle (`CheckPlanner`), sans entité `DomainMonitor` ni verrou `SKIP LOCKED`, donc un seul Worker par base.
+> **État :** S04-01 à S04-04 et S04-06 à S04-09 sont implémentées ; S04-05 enregistre les échecs et les échecs consécutifs via les alertes, avec une nouvelle tentative à l'échéance suivante. Les Workers coordonnent leurs contrôles planifiés en base ; les vérifications manuelles peuvent encore coïncider avec un contrôle automatique. Le signal de vie et les ordres de la console restent partagés entre les instances.
 
 **Critères d'acceptation :**
 
@@ -236,7 +236,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S05-09 | Tableau de bord : organisations, domaines, certificats valides, certificats et domaines proches de l'expiration, alertes ouvertes, derniers contrôles, dernières modifications DNS |
 | S05-10 | Tests : cycle de vie des alertes, déduplication, envoi SMTP contre un serveur de test |
 
-> **État :** S05-01 à S05-05 et S05-09 sont livrées, ainsi que S05-10 pour les alertes. Les notifications SMTP (S05-06 à S05-08) restent à faire.
+> **État :** S05-01 à S05-10 sont implémentées : paramètres SMTP protégés, destinataires par organisation, e-mail de test et outbox traitée par le Worker. Les tests couvrent les alertes et l'envoi vers un serveur SMTP TLS local.
 
 **Critères d'acceptation :**
 
@@ -262,7 +262,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S06-08 | Jeu de données et scénario de démonstration MVP |
 | S06-09 | Version `v1.0.0` |
 
-> **État :** S06-02 (verrouillage, politique de mot de passe, cookies et antiforgery testés), S06-03 (couverture mesurée en CI, ≥ 80 % sur `CertSight.Core`), S06-04, S06-05 et S06-07 sont livrées. Restent la revue de sécurité (S06-01), la validation sur machines vierges (S06-06), la démonstration (S06-08) et la version `v1.0.0` (S06-09).
+> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). Restent la validation sur machines vierges (S06-06) et la version `v1.0.0` (S06-09).
 
 **Critères d'acceptation :** les critères du [jalon MVP](#22-jalon-mvp--fin-du-sprint-06-v100).
 

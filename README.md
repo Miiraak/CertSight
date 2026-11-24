@@ -15,12 +15,13 @@ Livré :
 - Surveillance **DNS** : enregistrements A, AAAA, CNAME, MX, NS, comparaison avec le contrôle précédent.
 - Surveillance des **noms de domaine** (RDAP) : registrar, date d'expiration.
 - **Alertes** avec sévérités, tableau de bord et historique (rétention configurable).
+- **Notifications par e-mail** : serveur SMTP par MSP et destinataires par organisation.
 - **Multi-clients** : un compte MSP, plusieurs organisations, rôles et isolation des données.
 - **Worker** de surveillance autonome, avec bannière d'état en direct.
 - **Console serveur** : diagnostic, pause/reprise, redémarrage du Worker, état des modules.
 - Vérifications immédiates et paramètres par compte.
 
-À venir : notifications par e-mail (SMTP) et la suite de la [roadmap](docs/ROADMAP.md).
+À venir : la suite de la [roadmap](docs/ROADMAP.md).
 
 ## Démarrage rapide
 

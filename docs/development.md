@@ -160,7 +160,7 @@ La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulné
 Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection de branche ne sont pas disponibles. La sécurité de la chaîne logicielle repose sur :
 
 - la vérification des dépendances vulnérables dans `ci.yml` ;
-- les alertes et mises à jour de sécurité Dependabot (*Settings → Advanced Security → Dependabot alerts* et *Dependabot security updates*) ;
+- les alertes et mises à jour de sécurité Dependabot, à activer et vérifier par un administrateur (*Settings → Advanced Security → Dependabot alerts* et *Dependabot security updates*) ;
 - la règle de [CONTRIBUTING.md](../CONTRIBUTING.md) : toute modification de `main` passe par une pull request dont la CI est verte.
 
 Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).

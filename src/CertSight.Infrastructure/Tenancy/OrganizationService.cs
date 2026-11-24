@@ -13,6 +13,13 @@ public enum OrganizationDeletionResult
     HasDomains,
 }
 
+public enum NotificationRecipientsResult
+{
+    Saved,
+    NotFound,
+    Invalid,
+}
+
 /// <summary>
 /// Organizations of the current tenant. Reads and changes go through the tenant query filters:
 /// an organization of another MSP account is reported as not found.
@@ -50,6 +57,24 @@ public sealed partial class OrganizationService(CertSightDbContext dbContext, IT
         await dbContext.SaveChangesAsync(cancellationToken);
         LogChanged(logger, organization.Id, "renamed", tenant.UserId, organization.MspAccountId);
         return true;
+    }
+
+    public async Task<NotificationRecipientsResult> SaveNotificationRecipientsAsync(Guid id, IEnumerable<string> recipients, CancellationToken cancellationToken)
+    {
+        var organization = await dbContext.Organizations.SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
+        if (organization is null)
+        {
+            return NotificationRecipientsResult.NotFound;
+        }
+
+        if (!organization.TrySetNotificationRecipients(recipients))
+        {
+            return NotificationRecipientsResult.Invalid;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        LogChanged(logger, organization.Id, "notification recipients updated", tenant.UserId, organization.MspAccountId);
+        return NotificationRecipientsResult.Saved;
     }
 
     /// <summary>Deletes the organization and its memberships; refused while it still has domains.</summary>

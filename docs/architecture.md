@@ -24,11 +24,11 @@ flowchart LR
     WRK -->|TLS| T1["Serveurs des domaines"]
     WRK -->|DNS| T2["Résolveurs DNS"]
     WRK -->|HTTPS| T3["Serveurs RDAP"]
-    WRK -.->|"SMTP (à venir)"| T4["Serveur de messagerie"]
+    WRK -->|SMTP avec TLS| T4["Serveur de messagerie"]
 ```
 
 - **CertSight.Web** et **CertSight.Worker** sont deux processus indépendants qui partagent la même base PostgreSQL.
-- Le Worker est le seul composant qui effectue des contrôles planifiés. L'envoi d'e-mails (SMTP) lui reviendra : il n'est pas encore livré.
+- Le Worker effectue les contrôles planifiés et envoie les e-mails SMTP mis en file en base.
 - L'interface web peut déclencher un contrôle immédiat (« Vérifier ») en réutilisant les services de contrôle d'`Infrastructure`.
 - Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats` ; le Web écrit ses ordres (pause, cycle, purge, redémarrage) dans `WorkerControls`, que le Worker lit toutes les 10 secondes. Cela fonctionne que les deux processus soient sur la même machine ou non.
 
@@ -99,6 +99,7 @@ erDiagram
     AppUser ||--o{ OrganizationMembership : ""
     Organization ||--o{ OrganizationMembership : ""
     Organization ||--o{ MonitoredDomain : contient
+    MonitoredDomain ||--o{ DomainMonitor : "configuration des contrôles"
     MonitoredDomain ||--o{ SslCertificateSnapshot : "résultats SSL"
     MonitoredDomain ||--o{ DnsRecordSnapshot : "résultats DNS"
     MonitoredDomain ||--o{ DomainRegistrationSnapshot : "résultats RDAP"
@@ -108,11 +109,14 @@ erDiagram
 | Entité | Champs principaux |
 |---|---|
 | `MspAccount` | `Id`, `Name`, `CreatedAt`. Racine du locataire ; le plus ancien compte est le propriétaire de l'installation |
-| `Organization` | `Id`, `MspAccountId`, `Name` |
+| `Organization` | `Id`, `MspAccountId`, `Name`, `NotificationRecipients` (adresses e-mail des destinataires) |
 | `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId`, `DisabledAt`, `MustChangePassword`, `LastSignInAt` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser`. Défini dans `Infrastructure` (dépend d'Identity) |
 | `OrganizationMembership` | `MspAccountId`, `AppUserId`, `OrganizationId` (accès des utilisateurs clients) |
 | `MonitoredDomain` | `Id`, `MspAccountId`, `OrganizationId`, `Hostname`, `Port`, `RegistrableDomain`, `IsEnabled`, `CheckRequestedAt` (vérification demandée par un utilisateur, traitée par le Worker) |
+| `DomainMonitor` | `Id`, `MspAccountId`, `MonitoredDomainId`, `Kind`, `IntervalMinutes`, `IsEnabled`, `NextRunAt`, `LeaseId`, `LeaseExpiresAt` : au plus un moniteur par domaine et type de contrôle. Les champs du bail sont tous deux renseignés ou tous deux absents |
 | `MonitoringSettings` | `MspAccountId`, `CheckIntervalMinutes` (15 à 10 080), `SslEnabled`, `DnsEnabled`, `RegistrationEnabled` : un enregistrement par compte |
+| `SmtpSettings` | `MspAccountId`, serveur, port, chiffrement, expéditeur et identifiant ; le mot de passe est chiffré avec Data Protection et jamais affiché |
+| `NotificationMessage` | `MspAccountId`, organisation facultative, destinataire, contenu, état d'envoi, prochaine tentative et bail ; une ligne par destinataire |
 | `SslCertificateSnapshot` | `CheckedAt`, `Succeeded`, `Error`, `Subject`, `Issuer`, `NotBefore`, `NotAfter`, `Thumbprint` (SHA-256), `SubjectAlternativeNames`, `ChainValid`, `ChainStatus`, `HostnameMatches`, `CertificateChanged` |
 | `DnsRecordSnapshot` | `CheckedAt`, `Succeeded`, `Error`, `Records` (types `A`, `AAAA`, `CNAME`, `MX`, `NS`, triés), `Fingerprint`, `Changes` (différences avec le dernier snapshot réussi) |
 | `DomainRegistrationSnapshot` | `CheckedAt`, `Succeeded`, `Error`, `Registrar`, `CreatedAt`, `ExpiresAt` (nullable), `Statuses` |
@@ -127,6 +131,8 @@ Distinction nom d'hôte / domaine enregistré (conception §6) : `Hostname` (ex.
 
 Chaque contrôle écrit un snapshot, y compris en cas d'échec (`Succeeded = false` avec le message d'erreur). Les champs `CertificateChanged` et `Changes` indiquent si le résultat diffère du dernier snapshot réussi ; ils alimentent les alertes de modification. Le dernier snapshot de chaque type donne l'état courant d'un domaine ; les plus anciens sont supprimés par la rétention.
 
+Les moniteurs sont isolés par compte et par organisation, et supprimés avec leur domaine. Trois moniteurs sont créés à l'ajout d'un domaine ; la migration les crée aussi pour les domaines existants en reprenant leurs derniers résultats et les paramètres du compte. L'intervalle et l'activation sont configurés par les paramètres de surveillance du compte, avec un minimum de 24 h pour RDAP.
+
 ---
 
 ## 5. Multi-clients
@@ -135,7 +141,7 @@ Chaque entité appartenant à un client porte directement un `MspAccountId` et i
 
 La base de données garantit la cohérence entre comptes : les clés étrangères vers `Organization` et `AppUser` sont composites (`MspAccountId`, `Id`). Un domaine ou un rattachement ne peut donc pas référencer une organisation ou un utilisateur d'un autre MSP.
 
-Les organisations sont gérées par l'administrateur MSP (`OrganizationService`, pages `/organizations`). Une organisation ne peut pas être supprimée tant qu'elle a des domaines ; ses rattachements sont supprimés avec elle.
+Les organisations sont gérées par l'administrateur MSP (`OrganizationService`, pages `/organizations`). Il peut configurer jusqu'à 50 adresses de notification par organisation ; elles sont isolées par les mêmes filtres locataires que l'organisation. Une organisation ne peut pas être supprimée tant qu'elle a des domaines ; ses rattachements sont supprimés avec elle.
 
 Les utilisateurs sont aussi gérés par l'administrateur MSP (`UserManagementService`, pages `/users`). Il crée des opérateurs MSP ou des utilisateurs clients, choisit les organisations des utilisateurs clients, désactive ou réactive un compte, le déverrouille, réinitialise son mot de passe, ferme ses sessions, change son rôle et le supprime. Seuls les utilisateurs clients ont des rattachements. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
 
@@ -146,7 +152,7 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
    - `AppUser` n'est pas filtré, car Identity recherche les utilisateurs tous comptes confondus pour la connexion et l'unicité de l'e-mail, avant qu'un locataire existe. Toute liste d'utilisateurs filtre explicitement sur `ITenantContext.MspAccountId`.
    - `MspAccount`, racine du locataire, n'est lu que par l'identifiant `ITenantContext.MspAccountId`.
 3. **Autorisation.** Les pages et services utilisent des politiques nommées (`RequireMspAdmin`, `RequireMspOperator`, `RequireOrganizationAccess`, `RequireServerAdmin`). Aucune décision d'accès ne repose uniquement sur l'interface.
-4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour lister les paramètres, les domaines et leurs derniers résultats lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de la console serveur utilisent du SQL en lecture seule.
+4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de la console serveur utilisent du SQL en lecture seule.
 5. **Console serveur.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Le Worker étant partagé par tous les comptes, un administrateur d'un autre compte n'a pas accès à la console.
 
 ---
@@ -164,32 +170,34 @@ sequenceDiagram
     participant DB as PostgreSQL
     participant C as Contrôle (SSL/DNS/RDAP)
     participant A as Alertes
-    W->>DB: Lire les paramètres de chaque compte et les domaines actifs
-    W->>W: CheckPlanner : quels contrôles sont échus ?
+    W->>DB: Chercher les moniteurs actifs échus
+    W->>DB: Réserver les contrôles du domaine (verrou et bail)
     loop Pour chaque domaine échu (au plus MaxParallelChecks en parallèle)
         W->>C: Exécuter les contrôles échus, avec délai maximum
         C-->>W: Résultat ou erreur
-        W->>DB: Enregistrer un snapshot par contrôle (succès ou échec)
+        W->>DB: Enregistrer un snapshot par contrôle et sa prochaine échéance
         W->>A: Recalculer les alertes du domaine
         A->>DB: Créer, escalader ou résoudre
     end
     W->>DB: Enregistrer la durée et le résultat du cycle
 ```
 
-**Planification.** `CheckPlanner` (`Core`) décide, pour chaque domaine actif, quels contrôles sont échus à partir de la date du dernier snapshot de chaque type et de l'intervalle du compte. Un domaine jamais contrôlé est échu immédiatement. Une demande utilisateur (`CheckRequestedAt`) force tous les contrôles activés. Le contrôle RDAP n'est jamais exécuté plus d'une fois par 24 h.
+**Planification.** Le Worker sélectionne les `DomainMonitor` actifs dont `NextRunAt` est échu. Un domaine jamais contrôlé est échu immédiatement. Une demande utilisateur (`CheckRequestedAt`) force tous les contrôles activés. Après un contrôle, la prochaine échéance est calculée selon l'intervalle du moniteur ; une vérification manuelle et un changement d'intervalle mettent aussi à jour cette échéance. L'intervalle automatique RDAP est d'au moins 24 h.
+
+Pour chaque domaine, le Worker prend un verrou consultatif PostgreSQL pendant l'exécution, puis réserve les moniteurs avec `FOR UPDATE SKIP LOCKED` et un bail daté. Un autre Worker ne démarre pas simultanément ce domaine, même si le bail expire pendant son exécution. Si un Worker disparaît, le verrou est libéré par PostgreSQL et le bail expiré autorise une reprise. La durée du bail est le délai global de contrôle plus cinq minutes. Les vérifications immédiates depuis le Web ne prennent pas ce verrou et peuvent encore coïncider avec un contrôle automatique.
 
 **Garanties.**
 
 - **Isolation des erreurs :** chaque contrôle est protégé séparément ; une exception ou un délai dépassé est enregistré comme un résultat en échec et n'interrompt ni le cycle ni le processus. Seul l'arrêt demandé du service interrompt le Worker.
 - **Délais :** chaque contrôle a un délai maximum (`CheckTimeout`) et chaque domaine un délai global proportionnel.
-- **Parallélisme borné :** au plus `MaxParallelChecks` domaines à la fois ; les trois contrôles d'un domaine et les cinq types DNS s'exécutent en parallèle.
+- **Parallélisme borné :** au plus `MaxParallelChecks` domaines à la fois par processus Web ou Worker, toutes demandes confondues ; les trois contrôles d'un domaine et les cinq types DNS s'exécutent en parallèle. Les envois SMTP ont une limite séparée par Worker.
 - **Cache RDAP :** une réponse RDAP réussie est conservée 10 minutes par domaine enregistré (les sous-domaines d'un même domaine ne l'interrogent qu'une fois). Un échec n'est jamais mis en cache.
 - **Démarrage résilient :** si la base est indisponible au démarrage, le Worker réessaie toutes les 5 s au lieu de s'arrêter.
 - **Ordres d'administration :** chaque ordre est un horodatage ; le Worker agit quand la valeur diffère de la dernière qu'il a traitée (initialisée au démarrage). Cela ne dépend pas de l'horloge des machines et un ordre n'est pas rejoué après un redémarrage.
 - **Redémarrage :** l'ordre arrête le processus ; c'est le gestionnaire de services (systemd, service Windows) qui le relance.
-- **Une seule instance :** la planification ne verrouille pas les domaines ; ne pas lancer plusieurs Workers sur la même base.
+- **Plusieurs instances :** les contrôles planifiés sont coordonnés en base. Le signe de vie et les ordres restent partagés : la console affiche le dernier état écrit, pas un état détaillé par instance.
 
-**Rétention.** Une fois par heure (ou sur ordre), `RetentionService` supprime les snapshots et alertes résolues plus anciens que `RetentionPeriod`, en gardant toujours le dernier snapshot de chaque type et domaine.
+**Rétention.** Une fois par heure (ou sur ordre), `RetentionService` supprime les snapshots, alertes résolues et notifications envoyées plus anciens que `RetentionPeriod`, en gardant toujours le dernier snapshot de chaque type et domaine. Les notifications en attente ne sont pas supprimées par la rétention.
 
 ---
 
@@ -199,7 +207,7 @@ sequenceDiagram
 - **Cycle de vie :** `Open` → `Acknowledged` → `Resolved`. Une alerte est résolue automatiquement lorsque la condition disparaît, et rouverte si sa gravité augmente après une prise en charge.
 - **Évaluation :** `AlertEvaluator` (`Core`) transforme les derniers résultats d'un domaine en conditions d'alerte ; `AlertService` (`Infrastructure`) les compare aux alertes existantes après chaque contrôle.
 - **Gravités :** expiration d'un certificat ou d'un nom de domaine à 30 jours (`Info`), 14 jours (`Warning`), 7 jours ou expiré (`Critical`) ; certificat invalide (`Critical`) ; certificat ou DNS modifié (`Info`) ; trois échecs SSL ou DNS consécutifs (`Warning`). Le détail figure dans [guide-utilisateur.md](guide-utilisateur.md#3-alertes).
-- **Notifications e-mail :** non livrées. Elles utiliseront une table d'envoi (outbox) alimentée à l'ouverture et à l'escalade d'une alerte, vidée par le Worker via SMTP (Sprint 05, tâches S05-06 à S05-08 de la [roadmap](ROADMAP.md)).
+- **Notifications e-mail :** l'ouverture et l'escalade d'une alerte enregistrent atomiquement un message par destinataire de l'organisation dans l'outbox ; les autres mises à jour n'en créent pas. Le Web y dépose aussi les messages de test. Le Worker réserve les messages dus avec un bail et un verrou PostgreSQL, puis les envoie via MailKit. Les échecs sont réessayés avec un délai croissant, plafonné à une heure ; un bail expiré permet de reprendre après une panne. La livraison est **au moins une fois** : si SMTP accepte le message mais que la finalisation en base échoue, un doublon est possible. Le même identifiant de message est réutilisé lors des tentatives.
 
 ---
 
@@ -224,8 +232,8 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | DNS | DnsClient.NET | `System.Net.Dns` ne fournit pas MX, NS ni CNAME |
 | RDAP | `HttpClient` + fichier d'amorçage IANA | Protocole standard, aucune dépendance supplémentaire |
 | Domaine enregistré | Public Suffix List | Seule méthode fiable pour distinguer `www.client.co.uk` de `client.co.uk` |
-| SMTP (à venir) | MailKit | `System.Net.Mail.SmtpClient` est déconseillé par Microsoft |
-| Secrets (à venir, avec le SMTP) | ASP.NET Core Data Protection | Chiffrement intégré, adapté à Windows et Linux |
+| SMTP | MailKit | `System.Net.Mail.SmtpClient` est déconseillé par Microsoft |
+| Secrets SMTP | ASP.NET Core Data Protection | Chiffrement intégré, adapté à Windows et Linux |
 | Heure courante | `TimeProvider` | Règles métier testables de manière déterministe |
 | Tests | xUnit v3 sur Microsoft.Testing.Platform ; PostgreSQL réel pour l'intégration | Conception §5.1 ; modèle par défaut de xUnit v3 ; les filtres globaux et le verrouillage doivent être testés sur le vrai moteur |
 | Hébergement | Web et Worker avec `UseWindowsService` / `UseSystemd` | Conception §5.4 ; services natifs Windows et Linux, Docker non obligatoire |

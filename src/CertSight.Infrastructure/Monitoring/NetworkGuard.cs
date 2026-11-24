@@ -51,8 +51,9 @@ public static class NetworkGuard
                 || b[0] >= 224);
         }
 
-        return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast
-            || (b[0] & 0xFE) == 0xFC
+        return !((b[0] & 0xE0) != 0x20
+            || (b[0] == 0x20 && b[1] == 0x01 && (b[2] & 0xFE) == 0)
+            || (b[0] == 0x20 && b[1] == 0x02)
             || (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8));
     }
 }

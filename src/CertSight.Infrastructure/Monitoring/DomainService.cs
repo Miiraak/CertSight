@@ -26,7 +26,7 @@ public sealed record DomainListItem(
 /// a domain or organization of another MSP account, or outside the memberships of a client user, is not found.
 /// </summary>
 public sealed partial class DomainService(
-    CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList, ILogger<DomainService> logger)
+    CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList, TimeProvider timeProvider, ILogger<DomainService> logger)
 {
     public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken) =>
         (from d in dbContext.MonitoredDomains
@@ -66,9 +66,26 @@ public sealed partial class DomainService(
             return new(DomainOperationStatus.Duplicate);
         }
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await MspAccountLock.AcquireAsync(dbContext, mspAccountId, cancellationToken);
         var domain = new MonitoredDomain(mspAccountId, organizationId, validation.Hostname!, port, validation.RegistrableDomain!);
         dbContext.MonitoredDomains.Add(domain);
-        return await SaveAsync(domain, "created", cancellationToken);
+        var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken) ?? new MonitoringSettings(mspAccountId);
+        var now = timeProvider.GetUtcNow();
+        foreach (var kind in new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration })
+        {
+            var monitor = new DomainMonitor(mspAccountId, domain.Id, kind, settings.CheckIntervalMinutes, now);
+            monitor.ApplySettings(settings);
+            dbContext.DomainMonitors.Add(monitor);
+        }
+
+        var result = await SaveAsync(domain, "created", cancellationToken);
+        if (result.Status == DomainOperationStatus.Succeeded)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return result;
     }
 
     public async Task<DomainOperationResult> UpdateAsync(Guid id, string hostname, int port, bool isEnabled, CancellationToken cancellationToken)

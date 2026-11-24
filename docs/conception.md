@@ -5,7 +5,8 @@
 **Type de projet :** Application web de supervision et de gestion des certificats, DNS et domaines  
 **Public cible :** MSP (Managed Service Providers), prestataires informatiques et hébergeurs  
 **Modèle de déploiement :** Self-hosted  
-**Statut :** MVP en développement : surveillance SSL/TLS, DNS et noms de domaine, alertes, tableau de bord, gestion des comptes et console serveur livrés ; notifications SMTP à venir  
+**Statut :** MVP en développement : surveillance SSL/TLS, DNS et noms de domaine, alertes, notifications SMTP, tableau de bord, gestion des comptes et console serveur implémentés
+
 **Technologies principales :** C#, .NET, Blazor, PostgreSQL
 
 Ce document est le cahier de conception du projet (le **quoi** et le **pourquoi**). Le plan de livraison est dans la [roadmap](ROADMAP.md) ; l'index de toute la documentation est dans [docs/README.md](README.md).

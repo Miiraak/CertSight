@@ -4,6 +4,7 @@ using CertSight.Web.Components;
 using CertSight.Web.Components.Account;
 using CertSight.Web.Components.Pages;
 using CertSight.Web.Security;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +18,11 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+});
 
 // Development convenience: a fresh clone (or a pulled migration) works without running "dotnet ef database update".
 if (app.Environment.IsDevelopment())

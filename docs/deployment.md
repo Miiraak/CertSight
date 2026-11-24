@@ -44,7 +44,7 @@ sha256sum --check --ignore-missing SHA256SUMS.txt
 
 ## 2. Préparer PostgreSQL
 
-Sur le serveur PostgreSQL :
+Sur le serveur PostgreSQL, choisir un mot de passe fort sans apostrophe ni point-virgule pour cette procédure :
 
 ```sql
 CREATE ROLE certsight LOGIN PASSWORD '<mot-de-passe-fort>';
@@ -61,6 +61,17 @@ Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-
 
 ## 3. Installation sous Linux (systemd)
 
+### Prérequis système
+
+Sur Ubuntu 24.04 minimal, installer les bibliothèques natives nécessaires aux exécutables autonomes :
+
+```bash
+sudo apt update
+sudo apt install libc6 libgcc-s1 libgssapi-krb5-2 libicu74 libssl3t64 libstdc++6 zlib1g
+```
+
+Les autres distributions utilisent les paquets équivalents, notamment ICU et OpenSSL.
+
 ### 3.1. Fichiers et compte de service
 
 ```bash
@@ -68,6 +79,7 @@ sudo useradd --system --home /opt/certsight --shell /usr/sbin/nologin certsight
 sudo mkdir -p /opt/certsight /etc/certsight /var/lib/certsight/keys
 sudo tar -xzf certsight-<version>-linux-x64.tar.gz -C /opt/certsight
 sudo chown -R certsight:certsight /var/lib/certsight
+sudo chmod 700 /var/lib/certsight/keys
 ```
 
 ### 3.2. Configuration
@@ -75,7 +87,7 @@ sudo chown -R certsight:certsight /var/lib/certsight
 Créer `/etc/certsight/certsight.env` (lisible uniquement par root et le service) :
 
 ```bash
-ConnectionStrings__CertSight=Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>
+ConnectionStrings__CertSight='Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>'
 DataProtection__KeysPath=/var/lib/certsight/keys
 ASPNETCORE_URLS=http://127.0.0.1:5000
 ```
@@ -104,7 +116,7 @@ sudo systemctl status certsight-web certsight-worker
 
 ### 3.5. HTTPS
 
-Placer un reverse proxy HTTPS (Nginx, Caddy ou Apache) devant `http://127.0.0.1:5000`, en transmettant les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto`. Le support des connexions WebSocket est requis par Blazor Interactive Server.
+Placer un reverse proxy HTTPS (Nginx, Caddy ou Apache) **sur la même machine** devant `http://127.0.0.1:5000`. Il doit conserver l'en-tête `Host` d'origine et transmettre `X-Forwarded-For` et `X-Forwarded-Proto` ; CertSight ne fait confiance à ces en-têtes que depuis le proxy local. Le support des connexions WebSocket est requis par Blazor Interactive Server.
 
 ---
 
@@ -124,12 +136,16 @@ Expand-Archive .\certsight-<version>-win-x64.zip -DestinationPath C:\CertSight
 Les variables sont définies au niveau machine, donc lisibles par les services :
 
 ```powershell
-$cs = "Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>"
+$cs = 'Host=<serveur>;Port=5432;Database=certsight;Username=certsight;Password=<mot-de-passe-fort>'
 [Environment]::SetEnvironmentVariable("ConnectionStrings__CertSight", $cs, "Machine")
 [Environment]::SetEnvironmentVariable("DataProtection__KeysPath", "C:\ProgramData\CertSight\keys", "Machine")
 ```
 
-Restreindre l'accès au dossier `C:\ProgramData\CertSight\keys` aux administrateurs et au compte des services.
+Restreindre le dossier aux administrateurs et à `LocalSystem`, compte utilisé par les services installés ci-dessous :
+
+```powershell
+icacls C:\ProgramData\CertSight\keys /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+```
 
 ### 4.3. Base de données
 
@@ -149,7 +165,7 @@ Le script est réexécutable après une mise à jour ; `-Uninstall` supprime les
 
 ### 4.5. HTTPS
 
-Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Production.json` (section `Kestrel:Certificates:Default`), ou placer CertSight derrière IIS / un reverse proxy existant.
+Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Production.json` (section `Kestrel:Certificates:Default`), ou placer CertSight derrière IIS / un reverse proxy local configuré comme en §3.5.
 
 ---
 
@@ -158,7 +174,7 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 1. Ouvrir l'URL de CertSight dans un navigateur.
 2. Créer le compte MSP et son administrateur via l'écran d'inscription. Ce premier compte est le propriétaire de l'installation : dès sa création, l'écran d'inscription disparaît et les autres utilisateurs se créent depuis **Utilisateurs**.
 3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). `Registration__Enabled=false` ferme l'inscription définitivement, y compris pour le premier compte.
-4. Configurer le serveur SMTP dans les paramètres du compte et envoyer un e-mail de test.
+4. Configurer le serveur SMTP et les destinataires par organisation, puis envoyer un e-mail de test depuis les paramètres. Actualiser la page pour suivre son état ; le Worker doit être actif.
 
 ---
 
@@ -190,18 +206,20 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 |---|---|---|---|
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
 | `Registration:Enabled` | Web | `true` | Autorise l'écran d'inscription : création du premier compte MSP, puis d'autres comptes si la console **Serveur** l'ouvre (`false` : la page d'inscription répond 404 dans tous les cas) |
-| `DataProtection:KeysPath` | Web, Worker | — | Dossier des clés de chiffrement, prévu avec les notifications SMTP ; sans effet aujourd'hui |
-| `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
+| `DataProtection:KeysPath` | Web, Worker | — | Dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP |
+| `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des contrôles et notifications à traiter |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
-| `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle |
+| `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle ou d'une tentative SMTP |
 | `Monitoring:DnsServers` | Web, Worker | `[]` | Résolveurs des contrôles DNS : adresses IP, avec port facultatif (`1.1.1.1`, `192.168.1.1:53`, `[2606:4700:4700::1111]:53`). Liste vide : résolveurs du système |
-| `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément |
+| `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément par processus, toutes demandes confondues ; limite aussi les envois SMTP simultanés par Worker |
 | `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
-| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation de l'historique (`00:00:00` = illimitée) |
+| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation de l'historique et des notifications envoyées (`00:00:00` = illimitée) |
 | `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Désactive la garde anti-SSRF : tests et laboratoire uniquement (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
 
-L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (menu **Paramètres**). Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS et les serveurs RDAP en HTTPS.
+L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (menu **Paramètres**). Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS, les serveurs RDAP en HTTPS et le serveur SMTP configuré. Les connexions RDAP sont directes, sans proxy HTTP système, et leurs URL configurées doivent être HTTPS sans identifiants. Le certificat SMTP doit être reconnu par le système.
+
+Le dossier de clés doit être lisible et inscriptible par les comptes de service Web et Worker, et protégé contre les autres utilisateurs. Sous Linux, les clés ne sont pas chiffrées par défaut : protéger aussi leurs sauvegardes. Sous Windows, elles sont protégées par DPAPI à l'échelle de la machine : les services qui partagent ces clés doivent fonctionner sur cette machine. Après restauration sur une autre machine, utiliser un nouveau dossier de clés vide et ressaisir les mots de passe SMTP ; conserver la sauvegarde du trousseau d'origine. Activer ou changer ce dossier peut invalider les sessions Web existantes.
 
 Une erreur DNS « timed out or is a transient error » indique qu'une requête n'a
 pas obtenu de réponse exploitable du résolveur indiqué ; elle ne prouve pas une

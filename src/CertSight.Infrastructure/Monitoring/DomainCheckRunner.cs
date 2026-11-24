@@ -16,11 +16,15 @@ public sealed partial class DomainCheckRunner(
     IDnsChecker dnsChecker,
     IDomainRegistrationChecker registrationChecker,
     AlertService alertService,
+    DomainCheckLimiter limiter,
     TimeProvider timeProvider,
     ILogger<DomainCheckRunner> logger)
 {
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
-    public async Task<bool> RunAsync(Guid domainId, CheckKinds kinds, CancellationToken cancellationToken)
+    public Task<bool> RunAsync(Guid domainId, CheckKinds kinds, CancellationToken cancellationToken, bool updateSchedule = true) =>
+        limiter.RunAsync(() => RunCoreAsync(domainId, kinds, updateSchedule, cancellationToken), cancellationToken);
+
+    private async Task<bool> RunCoreAsync(Guid domainId, CheckKinds kinds, bool updateSchedule, CancellationToken cancellationToken)
     {
         var domain = await dbContext.MonitoredDomains.SingleOrDefaultAsync(d => d.Id == domainId, cancellationToken);
         if (domain is null)
@@ -63,7 +67,23 @@ public sealed partial class DomainCheckRunner(
         }
 
         domain.ClearCheckRequest();
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (updateSchedule)
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            var selectedKinds = new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration }
+                .Where(kind => kinds.HasFlag(kind)).ToArray();
+            await dbContext.DomainMonitors
+                .Where(m => m.MonitoredDomainId == domain.Id && selectedKinds.Contains(m.Kind)
+                    && (m.LeaseExpiresAt == null || m.LeaseExpiresAt <= now))
+                .ExecuteUpdateAsync(update => update.SetProperty(m => m.NextRunAt, m => now.AddMinutes(m.IntervalMinutes)), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
         LogChecked(logger, domain.Id, kinds, failed, domain.MspAccountId);
         await alertService.EvaluateAsync(domain, cancellationToken);
         return true;

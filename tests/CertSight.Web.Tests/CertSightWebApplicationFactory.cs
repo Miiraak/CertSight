@@ -17,7 +17,7 @@ namespace CertSight.Web.Tests;
 /// </summary>
 internal sealed class CertSightWebApplicationFactory(
     string connectionString, bool registrationEnabled = true, Action<IServiceCollection>? configureTestServices = null,
-    bool publicRegistration = true)
+    bool publicRegistration = true, string? smtpKeysPath = null)
     : WebApplicationFactory<Program>
 {
     // Never opened by tests that do not touch the database.
@@ -45,6 +45,10 @@ internal sealed class CertSightWebApplicationFactory(
         builder.UseEnvironment("Testing");
         builder.UseSetting($"ConnectionStrings:{DependencyInjection.ConnectionStringName}", connectionString);
         builder.UseSetting("Registration:Enabled", registrationEnabled ? "true" : "false");
+        if (smtpKeysPath is not null)
+        {
+            builder.UseSetting("DataProtection:KeysPath", smtpKeysPath);
+        }
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.ConfigureTestServices(services =>
         {

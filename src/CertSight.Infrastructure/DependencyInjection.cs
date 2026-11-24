@@ -1,10 +1,12 @@
 using System.Net;
+using System.Net.Sockets;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -21,6 +23,16 @@ public static class DependencyInjection
     public static IServiceCollection AddCertSightDatabase(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString(ConnectionStringName);
+        var keysPath = configuration["DataProtection:KeysPath"];
+        var protection = services.AddDataProtection();
+        if (!string.IsNullOrWhiteSpace(keysPath))
+        {
+            protection.SetApplicationName("CertSight").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+            if (OperatingSystem.IsWindows())
+            {
+                protection.ProtectKeysWithDpapi(protectToLocalMachine: true);
+            }
+        }
 
         // Validated when the host starts, not at registration: EF Core design-time tools
         // (migrations add, migrations bundle) build the host without a connection string.
@@ -51,17 +63,26 @@ public static class DependencyInjection
             .Validate(
                 options => options.DnsServers.All(server => IPEndPoint.TryParse(server, out _)),
                 "Monitoring:DnsServers doit contenir des adresses IP de résolveurs DNS, avec un port facultatif.")
+            .Validate(
+                options => IsHttpsUrl(options.RdapBootstrapUrl) && IsHttpsUrl(options.RdapBaseUrl),
+                "Monitoring:RdapBootstrapUrl et Monitoring:RdapBaseUrl doivent être des URL HTTPS sans identifiants.")
             .ValidateOnStart();
         services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
         services.AddSingleton<IDnsChecker, DnsChecker>();
-        services.AddSingleton<IDomainRegistrationChecker>(provider => new RdapChecker(
-            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 3, PooledConnectionLifetime = TimeSpan.FromMinutes(10) }),
-            provider.GetRequiredService<IOptions<MonitoringOptions>>(),
-            provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IDomainRegistrationChecker>(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<MonitoringOptions>>();
+            return new RdapChecker(new HttpClient(CreateRdapHandler(options)), options, provider.GetRequiredService<TimeProvider>());
+        });
         services.AddScoped<AlertService>();
         services.AddScoped<RetentionService>();
+        services.AddSingleton<DomainCheckLimiter>();
         services.AddScoped<DomainCheckRunner>();
         services.AddScoped<MonitoringSettingsService>();
+        services.AddScoped<SmtpSettingsService>();
+        services.AddSingleton<ISmtpClientFactory, SmtpClientFactory>();
+        services.AddScoped<SmtpTransport>();
+        services.AddScoped<NotificationTestService>();
         services.AddScoped<ManualCheckService>();
         services.AddSingleton<WorkerHeartbeatService>();
         services.AddScoped<WorkerControlService>();
@@ -69,6 +90,33 @@ public static class DependencyInjection
         services.AddScoped<MonitoringQueryService>();
         return services;
     }
+
+    internal static SocketsHttpHandler CreateRdapHandler(IOptions<MonitoringOptions> options) => new()
+    {
+        AllowAutoRedirect = true,
+        MaxAutomaticRedirections = 3,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        UseProxy = false,
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, options.Value.AllowPrivateAddresses, cancellationToken);
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        },
+    };
+
+    private static bool IsHttpsUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
 
     /// <summary>
     /// Registers ASP.NET Core Identity stores, roles and the password and lockout rules of docs/security.md §5.

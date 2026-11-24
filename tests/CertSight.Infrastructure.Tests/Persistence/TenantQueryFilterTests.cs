@@ -30,11 +30,10 @@ public sealed class TenantQueryFilterTests : IAsyncLifetime
 
         await using var context = _database.CreateContext();
         context.AddRange(_accountA, _accountB, _a1, _a2, _b1, _clientOfA1, _clientWithoutMembership);
-        context.AddRange(
-            new OrganizationMembership(_accountA.Id, _clientOfA1.Id, _a1.Id),
-            Domain(_a1, "www.a1.example"),
-            Domain(_a2, "www.a2.example"),
-            Domain(_b1, "www.b1.example"));
+        var domains = new[] { Domain(_a1, "www.a1.example"), Domain(_a2, "www.a2.example"), Domain(_b1, "www.b1.example") };
+        context.Add(new OrganizationMembership(_accountA.Id, _clientOfA1.Id, _a1.Id));
+        context.AddRange(domains);
+        context.AddRange(domains.Select(d => new DomainMonitor(d.MspAccountId, d.Id, CheckKinds.Ssl, 360, DateTimeOffset.UtcNow)));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
@@ -82,6 +81,7 @@ public sealed class TenantQueryFilterTests : IAsyncLifetime
 
         Assert.False(await context.Organizations.AnyAsync(cancellationToken));
         Assert.False(await context.MonitoredDomains.AnyAsync(cancellationToken));
+        Assert.False(await context.DomainMonitors.AnyAsync(cancellationToken));
     }
 
     private static MonitoredDomain Domain(Organization organization, string hostname) =>
@@ -94,6 +94,11 @@ public sealed class TenantQueryFilterTests : IAsyncLifetime
 
         Assert.Equal(organizations, await context.Organizations.Select(o => o.Name).Order().ToArrayAsync(cancellationToken));
         Assert.Equal(domains, await context.MonitoredDomains.Select(d => d.Hostname).Order().ToArrayAsync(cancellationToken));
+        Assert.Equal(domains, await (from monitor in context.DomainMonitors
+                                     join domain in context.MonitoredDomains on monitor.MonitoredDomainId equals domain.Id
+                                     orderby domain.Hostname
+                                     select domain.Hostname).ToArrayAsync(cancellationToken));
+        Assert.Equal(domains.Length, await context.DomainMonitors.CountAsync(cancellationToken));
         Assert.Equal(membershipUsers, await context.OrganizationMemberships.Select(m => m.AppUserId).ToArrayAsync(cancellationToken));
     }
 }
