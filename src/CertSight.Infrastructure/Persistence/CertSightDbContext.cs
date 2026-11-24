@@ -18,6 +18,8 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<MonitoredDomain> MonitoredDomains => Set<MonitoredDomain>();
 
+    public DbSet<DomainMonitor> DomainMonitors => Set<DomainMonitor>();
+
     public DbSet<SslCertificateSnapshot> SslCertificateSnapshots => Set<SslCertificateSnapshot>();
 
     public DbSet<DnsRecordSnapshot> DnsRecordSnapshots => Set<DnsRecordSnapshot>();
@@ -27,6 +29,10 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
     public DbSet<Alert> Alerts => Set<Alert>();
 
     public DbSet<MonitoringSettings> MonitoringSettings => Set<MonitoringSettings>();
+
+    public DbSet<SmtpSettings> SmtpSettings => Set<SmtpSettings>();
+
+    public DbSet<NotificationMessage> NotificationMessages => Set<NotificationMessage>();
 
     public DbSet<WorkerHeartbeat> WorkerHeartbeats => Set<WorkerHeartbeat>();
 
@@ -69,6 +75,11 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
             && (!TenantIsRestrictedToMemberships
                 || OrganizationMemberships.Any(m => m.OrganizationId == d.OrganizationId && m.AppUserId == TenantUserId)));
 
+        builder.Entity<DomainMonitor>().HasQueryFilter(m =>
+            m.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == m.MonitoredDomainId)));
+
         builder.Entity<SslCertificateSnapshot>().HasQueryFilter(s =>
             s.MspAccountId == TenantMspAccountId
             && (!TenantIsRestrictedToMemberships
@@ -92,5 +103,9 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
         // Settings concern the whole MSP account: only its administrators and operators read them.
         builder.Entity<MonitoringSettings>().HasQueryFilter(s =>
             s.MspAccountId == TenantMspAccountId && !TenantIsRestrictedToMemberships);
+        builder.Entity<SmtpSettings>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId && !TenantIsRestrictedToMemberships);
+        builder.Entity<NotificationMessage>().HasQueryFilter(m =>
+            m.MspAccountId == TenantMspAccountId && !TenantIsRestrictedToMemberships);
     }
 }

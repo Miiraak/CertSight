@@ -116,16 +116,16 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         var tenantA = Tenant(_accountA);
         await using (var context = _database.CreateContext(tenantA))
         {
-            var service = new MonitoringSettingsService(context, tenantA, NullLogger<MonitoringSettingsService>.Instance);
+            var service = new MonitoringSettingsService(context, tenantA, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
             Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, (await service.GetAsync(TestContext.Current.CancellationToken)).CheckIntervalMinutes);
             await service.SaveAsync(new(30, true, false, true), TestContext.Current.CancellationToken);
         }
 
         var tenantB = Tenant(_accountB);
         await using var contextB = _database.CreateContext(tenantB);
-        var other = await new MonitoringSettingsService(contextB, tenantB, NullLogger<MonitoringSettingsService>.Instance).GetAsync(TestContext.Current.CancellationToken);
+        var other = await new MonitoringSettingsService(contextB, tenantB, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance).GetAsync(TestContext.Current.CancellationToken);
         await using var contextA = _database.CreateContext(Tenant(_accountA));
-        var saved = await new MonitoringSettingsService(contextA, Tenant(_accountA), NullLogger<MonitoringSettingsService>.Instance).GetAsync(TestContext.Current.CancellationToken);
+        var saved = await new MonitoringSettingsService(contextA, Tenant(_accountA), TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance).GetAsync(TestContext.Current.CancellationToken);
         var client = TestTenant.For(_accountA.Id, Guid.CreateVersion7(), Roles.ClientUser);
         await using var clientContext = _database.CreateContext(client);
 
@@ -139,7 +139,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     {
         var tenant = Tenant(_accountA);
         await using var context = _database.CreateContext(tenant);
-        var settings = new MonitoringSettingsService(context, tenant, NullLogger<MonitoringSettingsService>.Instance);
+        var settings = new MonitoringSettingsService(context, tenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
         using var provider = CheckServices();
         var service = new ManualCheckService(
             context, tenant, settings, provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new MonitoringOptions()), TimeProvider.System);
@@ -225,6 +225,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         .AddScoped<ITenantContext>(p => p.GetRequiredService<CertSight.Infrastructure.Tenancy.TenantContext>())
         .AddDbContext<CertSight.Infrastructure.Persistence.CertSightDbContext>(o => o.UseNpgsql(_database.ConnectionString))
         .AddScoped<AlertService>()
+        .AddSingleton<DomainCheckLimiter>()
         .AddScoped<DomainCheckRunner>()
         .BuildServiceProvider();
 
@@ -234,7 +235,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     private async Task<Dashboard> DashboardAsync(CertSight.Infrastructure.Tenancy.TenantContext tenant)
     {
         await using var context = _database.CreateContext(tenant);
-        var domains = new DomainService(context, tenant, new PublicSuffixList(), NullLogger<DomainService>.Instance);
+        var domains = new DomainService(context, tenant, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
         return await new MonitoringQueryService(context, domains, new AlertService(context, TimeProvider.System, NullLogger<AlertService>.Instance), TimeProvider.System)
             .GetDashboardAsync(TestContext.Current.CancellationToken);
     }
@@ -245,7 +246,8 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         var tenant = TestTenant.None();
         tenant.SetSystem(domain.MspAccountId);
         await using var context = _database.CreateContext(tenant);
-        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new AlertService(context, new FixedTime(at), NullLogger<AlertService>.Instance), new FixedTime(at), NullLogger<DomainCheckRunner>.Instance);
+        using var limiter = new DomainCheckLimiter(Options.Create(new MonitoringOptions()));
+        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new AlertService(context, new FixedTime(at), NullLogger<AlertService>.Instance), limiter, new FixedTime(at), NullLogger<DomainCheckRunner>.Instance);
         Assert.True(await runner.RunAsync(domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 

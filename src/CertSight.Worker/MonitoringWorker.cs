@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace CertSight.Worker;
 
 /// <summary>
-/// Checks every enabled domain whose last check is older than the configured interval.
+/// Runs scheduled domain checks and reports the Worker's status.
 /// The only place that bypasses the tenant query filters (docs/security.md §2): each check then runs in the tenant of its domain.
 /// Two loops run side by side: the beat loop reports that the Worker is alive and applies the orders of the server console
 /// (pause, restart, run now, purge), so a long check cycle never makes the Worker look stopped; the cycle loop runs the checks.
@@ -20,6 +20,8 @@ public sealed partial class MonitoringWorker(
     WorkerHeartbeatService heartbeat,
     IHostApplicationLifetime lifetime,
     IHostLifetime hostLifetime,
+    DueCheckScheduler scheduler,
+    NotificationScheduler notifications,
     IOptions<MonitoringOptions> options,
     TimeProvider timeProvider,
     ILogger<MonitoringWorker> logger)
@@ -171,7 +173,8 @@ public sealed partial class MonitoringWorker(
         {
             if (checkDomains)
             {
-                checks = await RunDueChecksAsync(cancellationToken);
+                checks = await scheduler.RunDueChecksAsync(cancellationToken);
+                await notifications.ProcessAsync(cancellationToken);
             }
 
             await PruneHistoryAsync(forcePrune, cancellationToken);
@@ -235,76 +238,6 @@ public sealed partial class MonitoringWorker(
         await heartbeat.RecordPruneAsync(total, cancellationToken);
     }
 
-    private async Task<int> RunDueChecksAsync(CancellationToken cancellationToken)
-    {
-        var due = await FindDueChecksAsync(cancellationToken);
-        if (due.Count == 0)
-        {
-            return 0;
-        }
-
-        LogDue(due.Count);
-        await Parallel.ForEachAsync(
-            due,
-            new ParallelOptions { MaxDegreeOfParallelism = options.Value.MaxParallelChecks, CancellationToken = cancellationToken },
-            CheckAsync);
-        return due.Count;
-    }
-
-    private async Task<List<DueCheck>> FindDueChecksAsync(CancellationToken cancellationToken)
-    {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
-        var now = timeProvider.GetUtcNow();
-
-        var settings = (await dbContext.MonitoringSettings.IgnoreQueryFilters().ToListAsync(cancellationToken))
-            .ToDictionary(s => s.MspAccountId);
-        var domains = await dbContext.MonitoredDomains
-            .IgnoreQueryFilters()
-            .Where(d => d.IsEnabled)
-            .Select(d => new
-            {
-                d.Id,
-                d.MspAccountId,
-                Requested = d.CheckRequestedAt != null,
-                LastSsl = dbContext.SslCertificateSnapshots.IgnoreQueryFilters()
-                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
-                LastDns = dbContext.DnsRecordSnapshots.IgnoreQueryFilters()
-                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
-                LastRegistration = dbContext.DomainRegistrationSnapshots.IgnoreQueryFilters()
-                    .Where(s => s.MonitoredDomainId == d.Id).Max(s => (DateTimeOffset?)s.CheckedAt),
-            })
-            .ToListAsync(cancellationToken);
-
-        return domains
-            .Select(d => new DueCheck(
-                d.Id,
-                d.MspAccountId,
-                CheckPlanner.Plan(
-                    settings.GetValueOrDefault(d.MspAccountId) ?? new MonitoringSettings(d.MspAccountId),
-                    new CheckState(d.LastSsl, d.LastDns, d.LastRegistration, d.Requested),
-                    now)))
-            .Where(c => c.Kinds != CheckKinds.None)
-            .ToList();
-    }
-
-    // One failing domain must not stop the others, and a stuck one must not hold the cycle: each check has a deadline.
-    private async ValueTask CheckAsync(DueCheck item, CancellationToken stoppingToken)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        deadline.CancelAfter(options.Value.CheckTimeout * 4);
-        try
-        {
-            await using var scope = scopeFactory.CreateAsyncScope();
-            scope.ServiceProvider.GetRequiredService<TenantContext>().SetSystem(item.MspAccountId);
-            await scope.ServiceProvider.GetRequiredService<DomainCheckRunner>().RunAsync(item.DomainId, item.Kinds, deadline.Token);
-        }
-        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-        {
-            LogCheckFailed(ex, item.DomainId);
-        }
-    }
-
     [LoggerMessage(Level = LogLevel.Error, Message = "Registering the Worker start failed; retrying.")]
     private partial void LogStartFailed(Exception ex);
 
@@ -323,11 +256,4 @@ public sealed partial class MonitoringWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Recording the Worker heartbeat failed.")]
     private partial void LogHeartbeatFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} domain(s) due for a check.")]
-    private partial void LogDue(int count);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Check of domain {DomainId} failed.")]
-    private partial void LogCheckFailed(Exception ex, Guid domainId);
 }
-
-internal sealed record DueCheck(Guid DomainId, Guid MspAccountId, CheckKinds Kinds);

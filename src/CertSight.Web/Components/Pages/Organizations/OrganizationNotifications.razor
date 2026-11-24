@@ -1,0 +1,93 @@
+@page "/organizations/{Id:guid}/notifications"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspAdmin)]
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
+
+<PageTitle>Destinataires des notifications</PageTitle>
+
+@if (found)
+{
+    <div class="page-header">
+        <h1>Destinataires des notifications — @organizationName</h1>
+    </div>
+    <div class="panel panel-narrow">
+        <div class="panel-body">
+            <p>Une adresse e-mail par ligne, au maximum @Organization.MaxNotificationRecipients.</p>
+            <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="save-notification-recipients">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" role="alert" />
+                @if (invalid)
+                {
+                    <div class="alert alert-danger" role="alert">Vérifiez les adresses e-mail et le nombre de destinataires.</div>
+                }
+                <div class="mb-3">
+                    <label for="Input.Recipients" class="form-label">Adresses e-mail</label>
+                    <InputTextArea @bind-Value="Input.Recipients" id="Input.Recipients" class="form-control" rows="6" />
+                    <ValidationMessage For="() => Input.Recipients" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-primary">Enregistrer</button>
+                <a class="btn btn-link" href="organizations">Annuler</a>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    private bool found;
+    private bool invalid;
+    private string organizationName = "";
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        var organization = await Organizations.FindAsync(Id, HttpContext.RequestAborted);
+        if (organization is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        if (HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            Input.Recipients = string.Join('\n', organization.NotificationRecipients);
+        }
+
+        organizationName = organization.Name;
+        found = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        switch (await Organizations.SaveNotificationRecipientsAsync(Id, (Input.Recipients ?? "").Split('\n'), HttpContext.RequestAborted))
+        {
+            case NotificationRecipientsResult.Saved:
+                NavigationManager.NavigateTo("organizations");
+                break;
+            case NotificationRecipientsResult.Invalid:
+                invalid = true;
+                break;
+            default:
+                NavigationManager.NotFound();
+                break;
+        }
+    }
+
+    private sealed class InputModel
+    {
+        [StringLength(Organization.MaxNotificationRecipients * (Organization.NotificationRecipientMaxLength + 2),
+            ErrorMessage = "La liste des destinataires est trop longue.")]
+        public string? Recipients { get; set; }
+    }
+}

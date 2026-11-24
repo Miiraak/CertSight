@@ -2,8 +2,11 @@ using System.Net;
 using System.Text.RegularExpressions;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Tenancy;
 using CertSight.Infrastructure.Tests;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CertSight.Web.Tests.Organizations;
 
@@ -73,13 +76,18 @@ public sealed partial class OrganizationPagesTests
         using var editPage = await adminOfB.GetAsync($"/organizations/{id}/edit", cancellationToken);
         using var deletePage = await adminOfB.GetAsync($"/organizations/{id}/delete", cancellationToken);
         using var rename = await RenameAsync(adminOfB, id, "Hijacked", cancellationToken, tokenPath: "/organizations/new");
+        using var notifications = await adminOfB.GetAsync($"/organizations/{id}/notifications", cancellationToken);
+        using var notificationUpdate = await FormClient.SubmitAsync(adminOfB, $"/organizations/{id}/notifications",
+            "save-notification-recipients", [new("Input.Recipients", "hijacked@example.ch")], cancellationToken, tokenPath: "/organizations/new");
         using var delete = await DeleteAsync(adminOfB, id, cancellationToken, tokenPath: "/organizations/new");
 
         Assert.DoesNotContain("Client A1", listOfB, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, editPage.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, notifications.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, deletePage.StatusCode);
         // Refused before any change: the page renders no form to submit to.
         Assert.InRange((int)rename.StatusCode, 400, 499);
+        Assert.InRange((int)notificationUpdate.StatusCode, 400, 499);
         Assert.InRange((int)delete.StatusCode, 400, 499);
         await using var context = database.CreateContext();
         Assert.Equal("Client A1", (await context.Organizations.IgnoreQueryFilters().SingleAsync(cancellationToken)).Name);
@@ -131,7 +139,7 @@ public sealed partial class OrganizationPagesTests
         (await FormClient.LoginAsync(user, "user@contoso.ch", Password, cancellationToken)).Dispose();
 
         var userHome = await GetPageAsync(user, "/", cancellationToken);
-        string[] paths = ["/organizations", "/organizations/new", $"/organizations/{id}/edit", $"/organizations/{id}/delete"];
+        string[] paths = ["/organizations", "/organizations/new", $"/organizations/{id}/edit", $"/organizations/{id}/notifications", $"/organizations/{id}/delete"];
         var redirects = new List<string?>();
         foreach (var path in paths)
         {
@@ -142,6 +150,38 @@ public sealed partial class OrganizationPagesTests
         Assert.Contains("href=\"organizations\"", adminHome, StringComparison.Ordinal);
         Assert.DoesNotContain("href=\"organizations\"", userHome, StringComparison.Ordinal);
         Assert.All(redirects, redirect => Assert.Equal("/Account/AccessDenied", redirect));
+    }
+
+    [Fact]
+    public async Task AdminCanManageNotificationRecipientsAndInvalidInputIsNotSaved()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var admin = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(admin, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+        (await CreateAsync(admin, "Client A1", cancellationToken)).Dispose();
+        var id = Assert.Single(await ListIdsAsync(admin, cancellationToken));
+        var path = $"/organizations/{id}/notifications";
+
+        using var saved = await FormClient.SubmitAsync(admin, path, "save-notification-recipients",
+            [new("Input.Recipients", "support@example.ch\r\nother@example.ch\nsupport@example.ch")], cancellationToken);
+        var page = await GetPageAsync(admin, path, cancellationToken);
+        using var invalid = await FormClient.SubmitAsync(admin, path, "save-notification-recipients",
+            [new("Input.Recipients", "invalid address")], cancellationToken);
+        var error = WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(cancellationToken));
+
+        Assert.Equal("/organizations", FormClient.RedirectPath(saved));
+        Assert.Contains("other@example.ch", page, StringComparison.Ordinal);
+        Assert.Contains("support@example.ch", page, StringComparison.Ordinal);
+        Assert.Contains("Vérifiez les adresses", error, StringComparison.Ordinal);
+        await using var context = database.CreateContext();
+        var accountId = (await context.MspAccounts.SingleAsync(cancellationToken)).Id;
+        var tenant = new TenantContext(Options.Create(new IdentityOptions()));
+        tenant.SetSystem(accountId);
+        await using var tenantContext = database.CreateContext(tenant);
+        Assert.Equal(["other@example.ch", "support@example.ch"],
+            (await tenantContext.Organizations.SingleAsync(cancellationToken)).NotificationRecipients);
     }
 
     private static Task<HttpResponseMessage> CreateAsync(HttpClient client, string name, CancellationToken cancellationToken) =>

@@ -32,6 +32,7 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
             .Where(a => a.MonitoredDomainId == domain.Id && a.State != AlertState.Resolved)
             .ToDictionaryAsync(a => a.Type, cancellationToken);
         var changes = new List<Action>();
+        var notifications = new List<(Alert Alert, bool Escalated)>();
 
         foreach (var (type, condition) in conditions)
         {
@@ -40,6 +41,7 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
                 if (alert.Observe(condition, now))
                 {
                     changes.Add(() => LogEscalated(logger, alert.Id, alert.Type, alert.Severity, domain.Id, domain.MspAccountId));
+                    notifications.Add((alert, true));
                 }
             }
             else
@@ -47,6 +49,7 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
                 var raised = new Alert(domain, condition, now);
                 dbContext.Alerts.Add(raised);
                 changes.Add(() => LogRaised(logger, raised.Id, raised.Type, raised.Severity, domain.Id, domain.MspAccountId));
+                notifications.Add((raised, false));
             }
         }
 
@@ -54,6 +57,27 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         {
             alert.Resolve(now);
             changes.Add(() => LogResolved(logger, alert.Id, alert.Type, "condition cleared", domain.Id, domain.MspAccountId));
+        }
+
+        if (notifications.Count > 0)
+        {
+            var organization = await dbContext.Organizations.SingleAsync(o => o.Id == domain.OrganizationId, cancellationToken);
+            foreach (var (alert, escalated) in notifications)
+            {
+                var severity = alert.Severity switch
+                {
+                    AlertSeverity.Info => "Information",
+                    AlertSeverity.Warning => "Avertissement",
+                    AlertSeverity.Critical => "Critique",
+                    _ => throw new InvalidOperationException("Unsupported alert severity."),
+                };
+                var subject = escalated ? "CertSight : escalade d'une alerte" : "CertSight : nouvelle alerte";
+                var body = $"Organisation : {organization.Name}\nDomaine : {domain.Hostname}\nGravité : {severity}\n{alert.Message}";
+                foreach (var recipient in organization.NotificationRecipients)
+                {
+                    dbContext.NotificationMessages.Add(new NotificationMessage(domain.MspAccountId, organization.Id, recipient, subject, body, now));
+                }
+            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

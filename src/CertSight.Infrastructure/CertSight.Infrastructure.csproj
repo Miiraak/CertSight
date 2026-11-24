@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="DnsClient" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Nager.PublicSuffix" />
@@ -10,6 +15,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Monitoring\public_suffix_list.dat" LogicalName="CertSight.Infrastructure.Monitoring.public_suffix_list.dat" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CertSight.Infrastructure.Tests" />
   </ItemGroup>
 
   <ItemGroup>

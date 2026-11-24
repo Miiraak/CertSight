@@ -16,6 +16,7 @@ Chaque sujet a **un seul document de référence** ; les autres y renvoient. Tou
 | Document | Sujet de référence | Contenu |
 |---|---|---|
 | [tester.md](tester.md) | Marche à suivre pour tester | Installation locale, domaines de démonstration (`badssl.com`, `unknown.nothere.no`), Worker, domaine interne |
+| [demo.md](demo.md) | Scénario de démonstration MVP | Jeu de données, notifications SMTP, alertes et isolation des clients |
 | [guide-utilisateur.md](guide-utilisateur.md) | Utilisation | Principe de surveillance, paramètres, vérifications immédiates, statuts, alertes, comptes, console serveur, dépannage |
 | [deployment.md](deployment.md) | Installation et configuration | Windows, Linux, services, **référence de toutes les clés de configuration** (§8) |
 | [architecture.md](architecture.md) | Conception technique | Solution, modèle de données, multi-clients, moteur du Worker, décisions techniques |

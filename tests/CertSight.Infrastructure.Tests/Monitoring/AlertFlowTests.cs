@@ -79,6 +79,40 @@ public sealed class AlertFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NotificationsAreQueuedOnlyForOpeningAndEscalation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenant = TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            var organization = await context.Organizations.SingleAsync(cancellationToken);
+            Assert.True(organization.TrySetNotificationRecipients(["alerts@example.com"]));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        _checks.Ssl = Certificate(_start.AddDays(10));
+        await RunAsync(_start, CheckKinds.Ssl);
+        await RunAsync(_start.AddHours(1), CheckKinds.Ssl);
+        await RunAsync(_start.AddDays(4), CheckKinds.Ssl);
+        _checks.Ssl = Certificate(_start.AddDays(90));
+        await RunAsync(_start.AddDays(5), CheckKinds.Ssl);
+
+        await using (var context = _database.CreateContext(tenant))
+        {
+            var notifications = await context.NotificationMessages.OrderBy(m => m.CreatedAt).ToListAsync(cancellationToken);
+            Assert.Equal(2, notifications.Count);
+            Assert.All(notifications, m => Assert.Equal("alerts@example.com", m.Recipient));
+            Assert.Contains("nouvelle alerte", notifications[0].Subject, StringComparison.Ordinal);
+            Assert.Contains("escalade", notifications[1].Subject, StringComparison.Ordinal);
+        }
+
+        await using var other = _database.CreateContext(TestTenant.For(_accountB.Id, Guid.NewGuid(), Roles.MspAdmin));
+        Assert.Empty(await other.NotificationMessages.ToListAsync(cancellationToken));
+        await using var client = _database.CreateContext(TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.ClientUser));
+        Assert.Empty(await client.NotificationMessages.ToListAsync(cancellationToken));
+    }
+
+    [Fact]
     public async Task AlertsAreIsolatedBetweenTenantsAndClientsWithoutMembership()
     {
         _checks.Ssl = Certificate(_start.AddDays(3));
@@ -130,7 +164,8 @@ public sealed class AlertFlowTests : IAsyncLifetime
         tenant.SetSystem(_accountA.Id);
         await using var context = _database.CreateContext(tenant);
         var time = new FixedTime(at);
-        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, new AlertService(context, time, NullLogger<AlertService>.Instance), time, NullLogger<DomainCheckRunner>.Instance);
+        using var limiter = new DomainCheckLimiter(Microsoft.Extensions.Options.Options.Create(new MonitoringOptions()));
+        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, new AlertService(context, time, NullLogger<AlertService>.Instance), limiter, time, NullLogger<DomainCheckRunner>.Instance);
         Assert.True(await runner.RunAsync(_domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 

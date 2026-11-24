@@ -14,7 +14,7 @@ public sealed record MonitoringSettingsValues(int CheckIntervalMinutes, bool Ssl
 
 /// <summary>Monitoring settings of the current tenant.</summary>
 public sealed partial class MonitoringSettingsService(
-    CertSightDbContext dbContext, ITenantContext tenant, ILogger<MonitoringSettingsService> logger)
+    CertSightDbContext dbContext, ITenantContext tenant, TimeProvider timeProvider, ILogger<MonitoringSettingsService> logger)
 {
     /// <summary>Settings of the account, or the defaults if none were saved yet.</summary>
     public async Task<MonitoringSettingsValues> GetAsync(CancellationToken cancellationToken)
@@ -26,15 +26,49 @@ public sealed partial class MonitoringSettingsService(
 
     public async Task SaveAsync(MonitoringSettingsValues values, CancellationToken cancellationToken)
     {
+        var accountId = RequireAccount();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await MspAccountLock.AcquireAsync(dbContext, accountId, cancellationToken);
         var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken);
         if (settings is null)
         {
-            settings = new MonitoringSettings(RequireAccount());
+            settings = new MonitoringSettings(accountId);
             dbContext.MonitoringSettings.Add(settings);
         }
 
         settings.Change(values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled);
+        var monitors = await dbContext.DomainMonitors.FromSqlInterpolated($"""
+            SELECT * FROM "DomainMonitors"
+            WHERE "MspAccountId" = {accountId}
+            ORDER BY "Id" FOR UPDATE
+            """).ToListAsync(cancellationToken);
+        var sslChecks = await dbContext.SslCertificateSnapshots.GroupBy(s => s.MonitoredDomainId)
+            .Select(g => new { DomainId = g.Key, CheckedAt = g.Max(s => s.CheckedAt) })
+            .ToDictionaryAsync(x => x.DomainId, x => x.CheckedAt, cancellationToken);
+        var dnsChecks = await dbContext.DnsRecordSnapshots.GroupBy(s => s.MonitoredDomainId)
+            .Select(g => new { DomainId = g.Key, CheckedAt = g.Max(s => s.CheckedAt) })
+            .ToDictionaryAsync(x => x.DomainId, x => x.CheckedAt, cancellationToken);
+        var registrationChecks = await dbContext.DomainRegistrationSnapshots.GroupBy(s => s.MonitoredDomainId)
+            .Select(g => new { DomainId = g.Key, CheckedAt = g.Max(s => s.CheckedAt) })
+            .ToDictionaryAsync(x => x.DomainId, x => x.CheckedAt, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        foreach (var monitor in monitors)
+        {
+            monitor.ApplySettings(settings);
+            var checks = monitor.Kind switch
+            {
+                CheckKinds.Ssl => sslChecks,
+                CheckKinds.Dns => dnsChecks,
+                CheckKinds.Registration => registrationChecks,
+                _ => throw new InvalidOperationException("Unsupported monitor kind."),
+            };
+            monitor.ScheduleAt(checks.TryGetValue(monitor.MonitoredDomainId, out var checkedAt)
+                ? checkedAt.AddMinutes(monitor.IntervalMinutes)
+                : now);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         LogSaved(logger, values.CheckIntervalMinutes, values.EnabledKinds, tenant.UserId, settings.MspAccountId);
     }
 

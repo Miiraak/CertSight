@@ -52,6 +52,10 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 
+Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port, le mode STARTTLS ou TLS dès la connexion, l'expéditeur et, si nécessaire, les identifiants. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Saisir une adresse de test, cliquer sur **Envoyer un e-mail de test**, puis actualiser la page : elle indique si le message est en attente, envoyé ou en échec avec une nouvelle tentative prévue. L'envoi nécessite un Worker actif et non mis en pause.
+
+Dans **Organisations → Destinataires**, l'administrateur définit les adresses de chaque organisation. Un message est mis en file à l'ouverture ou à l'escalade d'une alerte, pas à chaque contrôle. Les envois en échec sont réessayés automatiquement ; un doublon reste possible après une panne survenant juste après l'acceptation par le serveur SMTP.
+
 ### 2.2. Vérifications immédiates
 
 | Où | Bouton | Effet |
@@ -107,6 +111,8 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Échecs répétés | 3 contrôles SSL ou 3 contrôles DNS consécutifs en échec | Avertissement |
 
 **Rétention.** Chaque heure, le Worker supprime l'historique et les alertes résolues plus anciens que `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
+
+**Destinataires.** Un administrateur MSP peut définir jusqu'à 50 adresses par organisation dans **Organisations → Destinataires**, une adresse par ligne.
 
 ---
 
@@ -172,6 +178,7 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 | Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
+| E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Vérifier le Worker, le réseau et les paramètres SMTP ; consulter les journaux du Worker, puis attendre la nouvelle tentative |
 | « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md#34-services)) |
 | Le menu **Serveur** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
 
@@ -179,7 +186,7 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 
 ## 7. Limites connues
 
-- Les notifications par e-mail (SMTP) ne sont pas encore livrées : les alertes sont consultables dans l'interface (voir [ROADMAP.md](ROADMAP.md), Sprint 05).
+- Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi ou à la suppression de leur organisation.
 - La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté.
-- Le Worker planifie à partir du dernier résultat de chaque domaine : une seule instance du Worker par base est prise en charge.
+- Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le redémarrage repose sur le gestionnaire de services.

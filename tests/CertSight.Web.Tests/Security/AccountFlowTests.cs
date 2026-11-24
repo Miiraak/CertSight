@@ -59,6 +59,27 @@ public sealed class AccountFlowTests
         });
     }
 
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("203.0.113.1", false)]
+    public async Task ForwardedHttpsIsAcceptedOnlyFromLocalProxies(string remoteAddress, bool trusted)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        var response = await factory.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
+            context.Request.Scheme = "http";
+            context.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost");
+            context.Request.Path = "/Account/Register";
+            context.Request.Headers["X-Forwarded-Proto"] = "https";
+        }, cancellationToken);
+
+        Assert.Equal(trusted ? (int)HttpStatusCode.OK : (int)HttpStatusCode.InternalServerError, response.Response.StatusCode);
+    }
+
     [Fact]
     public async Task RegistrationRejectsShortPasswordWithoutCreatingAnything()
     {

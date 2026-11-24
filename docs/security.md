@@ -12,7 +12,7 @@ Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
 |---|---|---|
 | Fuite de données entre clients | Un MSP consulte les domaines d'un autre MSP | [§2](#2-isolation-des-données) |
 | SSRF | Un utilisateur ajoute `127.0.0.1` ou `metadata.internal` pour sonder le réseau interne du serveur | [§3](#3-sécurité-des-contrôles-réseau) |
-| Vol de secrets | Lecture de la chaîne de connexion ou (à venir) du mot de passe SMTP dans la base ou les logs | [§4](#4-protection-des-secrets) |
+| Vol de secrets | Lecture de la chaîne de connexion ou du mot de passe SMTP dans la base ou les logs | [§4](#4-protection-des-secrets) |
 | Usurpation de compte | Attaque par force brute sur la page de connexion | [§5](#5-authentification-et-session) |
 | Déni de service | Ajout de milliers de domaines lents à répondre | [§3](#3-sécurité-des-contrôles-réseau) |
 
@@ -26,14 +26,14 @@ Règles obligatoires :
 2. Un utilisateur `ClientUser` n'accède qu'aux organisations de ses `OrganizationMembership`.
 3. L'autorisation est vérifiée côté serveur dans chaque page et service, jamais uniquement par masquage dans l'interface.
 4. Les identifiants reçus du navigateur (ex. `organizationId`) sont toujours revérifiés contre le contexte locataire. Une ressource d'un autre MSP est traitée comme inexistante (404 ou refus du formulaire), sans révéler qu'elle existe.
-5. `IgnoreQueryFilters()` est interdit en dehors du code de planification du Worker (liste des paramètres, domaines et derniers résultats de tous les comptes) : un test d'architecture le vérifie pour Core, Infrastructure et Web. Toute nouvelle utilisation doit être justifiée en revue.
+5. `IgnoreQueryFilters()` est interdit en dehors du code de planification du Worker (sélection et verrouillage des moniteurs de tous les comptes) : un test d'architecture le vérifie pour Core, Infrastructure et Web. Toute nouvelle utilisation doit être justifiée en revue.
 6. Chaque fonctionnalité exposant des données ajoute un test d'isolation : un utilisateur d'un autre MSP, et un utilisateur client non rattaché, obtiennent un refus ou un résultat vide.
 
 ---
 
 ## 3. Sécurité des contrôles réseau
 
-Tous les contrôles sortants (SSL/TLS, DNS, RDAP) passent par une garde réseau unique dans `Infrastructure`.
+Les connexions SSL/TLS, RDAP et SMTP passent par la garde réseau dans `Infrastructure`. Les requêtes DNS utilisent uniquement les résolveurs du système ou ceux configurés par l'exploitant (§3.3).
 
 ### 3.1. Validation des noms d'hôte
 
@@ -41,11 +41,11 @@ Tous les contrôles sortants (SSL/TLS, DNS, RDAP) passent par une garde réseau 
 - Refus des adresses IP littérales, des noms sans point, des libellés invalides et des suffixes publics seuls (ex. `co.uk`).
 - Libellés autorisés : lettres, chiffres et tirets, 63 caractères au plus, sans tiret au début ni à la fin ; 253 caractères au plus au total. Le dernier libellé ne peut pas être entièrement numérique.
 - Le domaine enregistré est calculé avec la section ICANN de la Public Suffix List, embarquée dans l'application. Une extension absente de la liste (ex. `serveur.local`) est acceptée ; le domaine enregistré est alors formé des deux derniers libellés.
-- Ces règles sont appliquées par `HostnameValidator` (`Core`) à chaque création ou modification d'un domaine. Le port est compris entre 1 et 65535 ; la liste des ports autorisés (§3.3) est appliquée par la garde réseau, au moment du contrôle.
+- Ces règles sont appliquées par `HostnameValidator` (`Core`) à chaque création ou modification d'un domaine. Le port est compris entre 1 et 65535 ; aucune liste plus restrictive n'est appliquée (§3.3).
 
 ### 3.2. Validation des adresses après résolution
 
-Pour le contrôle SSL/TLS, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. L'indication SNI conserve le nom d'hôte d'origine. Si toutes les adresses sont privées ou réservées, le contrôle est refusé et le domaine apparaît **Injoignable** avec le message correspondant.
+Pour SSL/TLS, RDAP et SMTP, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. Le nom d'hôte d'origine reste utilisé pour TLS. Chaque nouvelle connexion RDAP, y compris après redirection, est validée ; RDAP n'utilise pas de proxy HTTP système, qui contournerait cette vérification. Si toutes les adresses sont privées ou réservées, la connexion est refusée.
 
 Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
@@ -64,26 +64,31 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 | `224.0.0.0/4` — multicast | |
 | `240.0.0.0/4` et `255.255.255.255` — réservé, diffusion | |
 
+En IPv6, seules les adresses de `2000::/3` sont admises, sauf `2001::/23`, `2001:db8::/32` et `2002::/16` qui sont refusées. Cette politique restrictive bloque notamment les adresses de traduction NAT64 et 6to4 ; les adresses IPv4 mappées sont évaluées selon les règles IPv4.
+
 `Monitoring:AllowPrivateAddresses = true` désactive cette garde : réservé au laboratoire et aux MSP qui surveillent des services internes depuis un réseau de confiance. Elle est désactivée par défaut et doit être positionnée identiquement pour le Web et le Worker.
 
 ### 3.3. Ports et protocoles
 
 - Contrôles SSL/TLS : le port est celui saisi pour le domaine (1 à 65535) ; aucune liste de ports autorisés n'est appliquée aujourd'hui. Aucune donnée n'est envoyée sur la connexion : seule la poignée de main TLS est réalisée pour lire le certificat.
 - DNS : les requêtes partent vers les résolveurs système ou ceux définis par l'exploitant dans `Monitoring:DnsServers` (adresses IP, port 53 par défaut). Le domaine surveillé ne choisit pas le résolveur ; la collecte des enregistrements n'établit aucune connexion vers les adresses contenues dans les réponses.
-- RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections.
+- RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections. Les URL d'amorçage et de repli doivent être HTTPS et sans identifiants.
+- SMTP : connexion à l'adresse résolue et validée par la garde ; STARTTLS obligatoire ou TLS dès la connexion, avec validation du certificat du serveur.
 
 ### 3.4. Limites de ressources
 
 - Délai maximum par contrôle (`Monitoring:CheckTimeout`) et délai global par domaine.
-- Nombre maximum de contrôles simultanés (`Monitoring:MaxParallelChecks`).
+- Nombre maximum de domaines contrôlés simultanément (`Monitoring:MaxParallelChecks`), partagé par toutes les demandes dans chaque processus Web ou Worker. Les types d'un domaine et les requêtes DNS restent parallèles ; la limite n'est donc pas un nombre exact de connexions, ni une limite globale entre processus. Les envois SMTP ont une limite séparée par Worker.
 - « Tout vérifier maintenant » contrôle au plus 20 domaines dans la requête ; les suivants sont mis en file pour le Worker.
 - Un contrôle qui dépasse son délai est enregistré en échec : il ne bloque ni les autres domaines ni le Worker.
+
+La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions RDAP et leurs redirections, ainsi que l'absence de limite partagée entre demandes manuelles simultanées. Les tests vérifient l'isolation des locataires, les adresses IPv4/IPv6 et mappées, le refus d'une redirection vers une adresse privée, la limite de redirections et le sémaphore de contrôle. Les ports publics 1 à 65535 restent autorisés : filtrer plus strictement les sorties au niveau du pare-feu si nécessaire.
 
 ---
 
 ## 4. Protection des secrets
 
-- À la livraison des notifications SMTP : le mot de passe SMTP sera chiffré avec ASP.NET Core Data Protection avant enregistrement et ne sera jamais renvoyé à l'interface (champ « inchangé » si vide). Les clés Data Protection seront stockées dans un dossier protégé par les permissions du système de fichiers et, sous Windows, par DPAPI.
+- Le mot de passe SMTP est chiffré avec ASP.NET Core Data Protection avant enregistrement et n'est jamais renvoyé à l'interface (champ « inchangé » si vide). Les clés Data Protection sont stockées dans un dossier protégé par les permissions du système de fichiers et, sous Windows, par DPAPI à l'échelle de la machine. L'authentification SMTP n'est effectuée qu'après établissement de TLS.
 - La chaîne de connexion PostgreSQL est fournie par variable d'environnement ou fichier de configuration non versionné, lisible uniquement par le compte de service.
 - Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
 - Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration (utilisateurs, organisations, domaines, paramètres, console serveur).
@@ -95,6 +100,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
 - ASP.NET Core Identity : mots de passe de 12 caractères minimum, verrouillage après 5 échecs pendant 15 minutes.
 - Cookies `Secure`, `HttpOnly`, `SameSite=Lax` ; HTTPS obligatoire (HSTS en production).
+- Derrière un reverse proxy local, les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto` ne sont acceptés que depuis les adresses de boucle locale ; le proxy doit conserver l'en-tête `Host`.
 - Protection antiforgery active sur tous les formulaires.
 - Les opérations d'administration (création, désactivation, déverrouillage, réinitialisation de mot de passe, fermeture des sessions, changement de rôle, suppression d'utilisateurs, renommage du compte, paramètres de surveillance) sont réservées au rôle `MspAdmin` et journalisées.
 - Toute page exige un utilisateur authentifié (`[Authorize]` sur les pages et politique de repli sur les autres points de terminaison). Seules les pages de connexion, d'inscription, d'accès refusé, de verrouillage et d'erreur sont `[AllowAnonymous]` ; un test fait échouer la CI si une autre page l'est.
@@ -120,7 +126,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 ## 6. Chaîne logicielle
 
 - La CI échoue si un paquet NuGet direct ou transitif présente une vulnérabilité connue.
-- Les alertes et mises à jour de sécurité Dependabot sont activées.
+- Les alertes et mises à jour de sécurité Dependabot doivent être activées dans les paramètres du dépôt ; leur état nécessite une vérification par un administrateur.
 - Dependabot met à jour les paquets NuGet et les actions GitHub chaque semaine.
 - Les actions GitHub sont épinglées par SHA de commit ; les workflows disposent des permissions minimales.
 - Les artefacts de release sont accompagnés de leurs sommes de contrôle SHA-256.
