@@ -69,6 +69,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 ### 3.3. Ports et protocoles
 
 - Contrôles SSL/TLS : le port est celui saisi pour le domaine (1 à 65535) ; aucune liste de ports autorisés n'est appliquée aujourd'hui. Aucune donnée n'est envoyée sur la connexion : seule la poignée de main TLS est réalisée pour lire le certificat.
+- DNS : les requêtes partent vers les résolveurs système ou ceux définis par l'exploitant dans `Monitoring:DnsServers` (adresses IP, port 53 par défaut). Le domaine surveillé ne choisit pas le résolveur ; la collecte des enregistrements n'établit aucune connexion vers les adresses contenues dans les réponses.
 - RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections.
 
 ### 3.4. Limites de ressources

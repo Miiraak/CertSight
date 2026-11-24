@@ -12,6 +12,8 @@ public sealed class MonitoringOptions
 
     public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
+    public string[] DnsServers { get; set; } = [];
+
     /// <summary>IANA file that lists the RDAP registry of each extension.</summary>
     public string RdapBootstrapUrl { get; set; } = "https://data.iana.org/rdap/dns.json";
 
