@@ -1,3 +1,4 @@
+using System.Net;
 using CertSight.Core.Monitoring;
 using DnsClient;
 using DnsClient.Protocol;
@@ -9,18 +10,21 @@ public sealed class DnsChecker : IDnsChecker
 {
     private static readonly QueryType[] _types = [QueryType.A, QueryType.AAAA, QueryType.CNAME, QueryType.MX, QueryType.NS];
 
-    // Shared: DnsClient is thread safe and discovers the system resolvers once.
     private readonly LookupClient _lookup;
     private readonly TimeSpan _timeout;
 
     public DnsChecker(IOptions<MonitoringOptions> options)
     {
         _timeout = options.Value.CheckTimeout;
-        _lookup = new LookupClient(new LookupClientOptions
+        var servers = options.Value.DnsServers.Select(server =>
         {
-            Timeout = _timeout < TimeSpan.FromSeconds(5) ? _timeout : TimeSpan.FromSeconds(5),
-            Retries = 1,
-        });
+            var endpoint = IPEndPoint.Parse(server);
+            return endpoint.Port == 0 ? new IPEndPoint(endpoint.Address, 53) : endpoint;
+        }).ToArray();
+        var lookupOptions = servers.Length == 0 ? new LookupClientOptions() : new LookupClientOptions(servers);
+        lookupOptions.Timeout = _timeout < TimeSpan.FromSeconds(5) ? _timeout : TimeSpan.FromSeconds(5);
+        lookupOptions.Retries = 1;
+        _lookup = new LookupClient(lookupOptions);
     }
 
     public async Task<DnsCheckResult> CheckAsync(string hostname, CancellationToken cancellationToken)
@@ -34,7 +38,9 @@ public sealed class DnsChecker : IDnsChecker
 
         // Partial answers would look like deletions on the next check, so any error fails the whole check.
         return errors.Count > 0
-            ? DnsCheckResult.Failure(string.Join(" ; ", errors))
+            ? DnsCheckResult.Failure(
+                "Réponse DNS incomplète. Vérifiez l'accès aux résolveurs depuis le Web et le Worker " +
+                "ou configurez Monitoring:DnsServers. Détails : " + string.Join(" ; ", errors))
             : new DnsCheckResult(true, null, answers.SelectMany(a => a.Records).ToList());
     }
 

@@ -1,3 +1,4 @@
+using System.Net;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Identity;
@@ -45,7 +46,12 @@ public static class DependencyInjection
     public static IServiceCollection AddCertSightMonitoring(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
-        services.Configure<MonitoringOptions>(configuration.GetSection(MonitoringOptions.SectionName));
+        services.AddOptions<MonitoringOptions>()
+            .Bind(configuration.GetSection(MonitoringOptions.SectionName))
+            .Validate(
+                options => options.DnsServers.All(server => IPEndPoint.TryParse(server, out _)),
+                "Monitoring:DnsServers doit contenir des adresses IP de résolveurs DNS, avec un port facultatif.")
+            .ValidateOnStart();
         services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
         services.AddSingleton<IDnsChecker, DnsChecker>();
         services.AddSingleton<IDomainRegistrationChecker>(provider => new RdapChecker(

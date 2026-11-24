@@ -194,6 +194,7 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des domaines à contrôler et des vérifications demandées |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
 | `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle |
+| `Monitoring:DnsServers` | Web, Worker | `[]` | Résolveurs des contrôles DNS : adresses IP, avec port facultatif (`1.1.1.1`, `192.168.1.1:53`, `[2606:4700:4700::1111]:53`). Liste vide : résolveurs du système |
 | `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément |
 | `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
@@ -201,3 +202,15 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Désactive la garde anti-SSRF : tests et laboratoire uniquement (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
 
 L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (menu **Paramètres**). Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS et les serveurs RDAP en HTTPS.
+
+Une erreur DNS « timed out or is a transient error » indique qu'une requête n'a
+pas obtenu de réponse exploitable du résolveur indiqué ; elle ne prouve pas une
+panne du domaine surveillé. Vérifier l'accès à ce résolveur depuis les machines
+ou conteneurs du Web et du Worker (UDP et TCP, port 53 par défaut). Si les
+résolveurs du système ne conviennent pas, définir les mêmes résolveurs joignables
+dans les deux services, par exemple `Monitoring__DnsServers__0=1.1.1.1`, puis les
+redémarrer. Une liste explicite remplace les résolveurs système, sans repli
+automatique vers d'autres serveurs. Ce réglage concerne la collecte des
+enregistrements DNS, pas la résolution système utilisée par TLS et RDAP.
+Un contrôle DNS incomplet reste en échec pour ne pas signaler de fausses
+suppressions d'enregistrements.
