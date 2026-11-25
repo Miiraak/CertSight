@@ -3,9 +3,14 @@
 @using System.Globalization
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
 @using CertSight.Web.Components.Pages.Alerts
 @using CertSight.Web.Components.Pages.Domains
+@using CertSight.Web.Components.Pages.Organizations
 @inject MonitoringQueryService Monitoring
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
 @inject TimeProvider TimeProvider
 
 <PageTitle>Tableau de bord</PageTitle>
@@ -16,8 +21,8 @@
         <p class="page-subtitle">État de vos certificats SSL, noms de domaine et alertes.</p>
     </div>
     <div class="page-actions">
-        <a class="btn btn-outline-secondary" href="alerts">Alertes</a>
-        <a class="btn btn-primary" href="domains">Voir les domaines</a>
+        <a class="btn btn-outline-secondary" href="@AlertsUrl">Alertes</a>
+        <a class="btn btn-primary" href="@DomainsUrl">Voir les domaines</a>
     </div>
 </div>
 
@@ -25,6 +30,7 @@
 
 @if (dashboard is not null)
 {
+    <OrganizationFilter Organizations="organizations" Selected="OrganizationId" Action="/" />
     @if (dashboard.PendingChecks > 0)
     {
         <div class="alert alert-info" role="status">
@@ -34,9 +40,9 @@
 
     <div class="row g-3 mb-3">
         <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
-        <Tile Title="Domaines" Value="dashboard.DomainCount" Href="domains" />
-        <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Href="alerts" Css="@(dashboard.OpenAlerts > 0 ? "stat-danger" : "stat-success")" />
-        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Href="domains" Css="stat-success" />
+        <Tile Title="Domaines" Value="dashboard.DomainCount" Href="@DomainsUrl" />
+        <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Href="@AlertsUrl" Css="@(dashboard.OpenAlerts > 0 ? "stat-danger" : "stat-success")" />
+        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Href="@DomainsUrl" Css="stat-success" />
     </div>
 
     <section class="panel mb-3" aria-labelledby="ssl-distribution-title">
@@ -70,7 +76,7 @@
             <section class="panel h-100">
                 <div class="panel-title">
                     <h2>Alertes en cours</h2>
-                    <a class="panel-link" href="alerts">Voir tout</a>
+                    <a class="panel-link" href="@AlertsUrl">Voir tout</a>
                 </div>
                 @if (dashboard.LatestAlerts.Count == 0)
                 {
@@ -89,7 +95,7 @@
                                 {
                                     <tr>
                                         <td><AlertBadges Severity="a.Severity" /></td>
-                                        <td>@a.OrganizationName</td>
+                                        <td><a href="organizations/@a.OrganizationId">@a.OrganizationName</a></td>
                                         <td><a href="domains/@a.DomainId"><HostnameLabel Hostname="@a.Hostname" /></a></td>
                                         <td>@a.Message</td>
                                     </tr>
@@ -105,7 +111,7 @@
             <section class="panel h-100">
                 <div class="panel-title">
                     <h2>Certificats à surveiller</h2>
-                    <a class="panel-link" href="domains">Voir tout</a>
+                    <a class="panel-link" href="@DomainsUrl">Voir tout</a>
                 </div>
                 @if (dashboard.NeedingAttention.Count == 0)
                 {
@@ -123,10 +129,10 @@
                                 @foreach (var d in dashboard.NeedingAttention)
                                 {
                                     <tr>
-                                        <td>@d.OrganizationName</td>
+                                        <td><a href="organizations/@d.OrganizationId">@d.OrganizationName</a></td>
                                         <td><a href="domains/@d.DomainId"><HostnameLabel Hostname="@d.Hostname" /></a></td>
                                         <td><SslStatusBadge Status="d.Status" /></td>
-                                        <td class="text-nowrap-cell">@(d.NotAfter?.ToString("d") ?? "—")</td>
+                                        <td class="text-nowrap-cell" data-sort-value="@(d.NotAfter?.ToString("O") ?? "")">@(d.NotAfter?.ToString("d") ?? "—")</td>
                                         <td class="text-end @DaysCss(d.DaysRemaining)">@(d.DaysRemaining?.ToString() ?? "—")</td>
                                     </tr>
                                 }
@@ -141,7 +147,7 @@
             <section class="panel h-100">
                 <div class="panel-title">
                     <h2>Noms de domaine à renouveler</h2>
-                    <a class="panel-link" href="domains">Voir tout</a>
+                    <a class="panel-link" href="@DomainsUrl">Voir tout</a>
                 </div>
                 @if (dashboard.RegistrationsExpiring.Count == 0)
                 {
@@ -158,9 +164,9 @@
                                 @foreach (var r in dashboard.RegistrationsExpiring)
                                 {
                                     <tr>
-                                        <td>@r.OrganizationName</td>
+                                        <td><a href="organizations/@r.OrganizationId">@r.OrganizationName</a></td>
                                         <td><a href="domains/@r.DomainId">@r.RegistrableDomain</a></td>
-                                        <td class="text-nowrap-cell">@r.ExpiresAt.ToString("d")</td>
+                                        <td class="text-nowrap-cell" data-sort-value="@r.ExpiresAt.ToString("O")">@r.ExpiresAt.ToString("d")</td>
                                         <td class="text-end @DaysCss(r.DaysRemaining)">@r.DaysRemaining</td>
                                     </tr>
                                 }
@@ -192,7 +198,7 @@
                                 @foreach (var c in dashboard.LatestChecks)
                                 {
                                     <tr>
-                                        <td class="text-nowrap-cell">@c.CheckedAt.ToString("g")</td>
+                                        <td class="text-nowrap-cell" data-sort-value="@c.CheckedAt.ToString("O")">@c.CheckedAt.ToString("g")</td>
                                         <td><a href="domains/@c.DomainId"><HostnameLabel Hostname="@c.Hostname" /></a></td>
                                         <td><SslStatusBadge Status="c.Status" /></td>
                                     </tr>
@@ -225,7 +231,7 @@
                                 @foreach (var c in dashboard.LatestDnsChanges)
                                 {
                                     <tr>
-                                        <td class="text-nowrap-cell">@c.CheckedAt.ToString("g")</td>
+                                        <td class="text-nowrap-cell" data-sort-value="@c.CheckedAt.ToString("O")">@c.CheckedAt.ToString("g")</td>
                                         <td><a href="domains/@c.DomainId"><HostnameLabel Hostname="@c.Hostname" /></a></td>
                                         <td>@string.Join(" ; ", c.Changes)</td>
                                     </tr>
@@ -243,15 +249,32 @@
     private sealed record Segment(string Label, int Count, string SegmentCss, string DotCss);
 
     private Dashboard? dashboard;
+    private List<Organization> organizations = [];
     private List<Segment> segments = [];
     private int total;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
+    [SupplyParameterFromQuery]
+    private Guid? OrganizationId { get; set; }
+
+    private string DomainsUrl => OrganizationId is { } id ? $"domains?organizationId={id}" : "domains";
+
+    private string AlertsUrl => OrganizationId is { } id ? $"alerts?organizationId={id}" : "alerts";
+
     protected override async Task OnInitializedAsync()
     {
-        dashboard = await Monitoring.GetDashboardAsync(HttpContext.RequestAborted);
+        var visible = await Organizations.ListAsync(HttpContext.RequestAborted);
+        if (OrganizationId is { } id && visible.All(o => o.Id != id))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        var loaded = await Monitoring.GetDashboardAsync(HttpContext.RequestAborted, OrganizationId);
+        organizations = visible;
+        dashboard = loaded;
         segments =
         [
             new("Valides", Count(SslStatus.Valid), "seg-success", "stat-success"),

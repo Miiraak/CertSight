@@ -11,6 +11,18 @@ namespace CertSight.Infrastructure.Identity;
 /// </summary>
 public sealed partial class ServerSettingsService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<ServerSettingsService> logger)
 {
+    public async Task<bool> IsRegistrationEnabledAsync(bool configuredDefault, CancellationToken cancellationToken) =>
+        (await dbContext.ServerSettings.AsNoTracking()
+            .Where(s => s.Id == ServerSettings.SingletonId)
+            .Select(s => s.RegistrationEnabledOverride)
+            .SingleOrDefaultAsync(cancellationToken)) ?? configuredDefault;
+
+    public async Task<bool> AllowsPrivateAddressesAsync(bool configuredDefault, CancellationToken cancellationToken) =>
+        (await dbContext.ServerSettings.AsNoTracking()
+            .Where(s => s.Id == ServerSettings.SingletonId)
+            .Select(s => s.AllowPrivateAddressesOverride)
+            .SingleOrDefaultAsync(cancellationToken)) ?? configuredDefault;
+
     public async Task<bool> IsPublicRegistrationEnabledAsync(CancellationToken cancellationToken) =>
         await dbContext.ServerSettings.AsNoTracking()
             .Where(s => s.Id == ServerSettings.SingletonId)
@@ -27,6 +39,27 @@ public sealed partial class ServerSettingsService(CertSightDbContext dbContext, 
 
     public async Task SetPublicRegistrationAsync(bool enabled, Guid? actorId, CancellationToken cancellationToken)
     {
+        await UpdateAsync(settings => settings.SetPublicRegistration(enabled, timeProvider.GetUtcNow()), cancellationToken);
+        LogPublicRegistrationChanged(logger, enabled, actorId);
+    }
+
+    public async Task SetRegistrationEnabledAsync(bool enabled, Guid? actorId, CancellationToken cancellationToken)
+    {
+        await UpdateAsync(settings => settings.SetRegistrationEnabled(enabled, timeProvider.GetUtcNow()), cancellationToken);
+        LogRegistrationChanged(logger, enabled, actorId);
+    }
+
+    public async Task SetAllowPrivateAddressesAsync(bool enabled, Guid? actorId, CancellationToken cancellationToken)
+    {
+        await UpdateAsync(settings => settings.SetAllowPrivateAddresses(enabled, timeProvider.GetUtcNow()), cancellationToken);
+        LogPrivateAddressesChanged(logger, enabled, actorId);
+    }
+
+    private async Task UpdateAsync(Action<ServerSettings> update, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended('CertSight.ServerSettings', 0))", cancellationToken);
         var settings = await dbContext.ServerSettings.SingleOrDefaultAsync(s => s.Id == ServerSettings.SingletonId, cancellationToken);
         if (settings is null)
         {
@@ -34,11 +67,17 @@ public sealed partial class ServerSettingsService(CertSightDbContext dbContext, 
             dbContext.ServerSettings.Add(settings);
         }
 
-        settings.SetPublicRegistration(enabled, timeProvider.GetUtcNow());
+        update(settings);
         await dbContext.SaveChangesAsync(cancellationToken);
-        LogPublicRegistrationChanged(logger, enabled, actorId);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Public MSP registration set to {Enabled} by {ActorId}.")]
     private static partial void LogPublicRegistrationChanged(ILogger logger, bool enabled, Guid? actorId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "MSP registration set to {Enabled} by {ActorId}.")]
+    private static partial void LogRegistrationChanged(ILogger logger, bool enabled, Guid? actorId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Private network access set to {Enabled} by {ActorId}.")]
+    private static partial void LogPrivateAddressesChanged(ILogger logger, bool enabled, Guid? actorId);
 }

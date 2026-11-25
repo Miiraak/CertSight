@@ -3,7 +3,11 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using CertSight.Core.Monitoring;
+using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Monitoring;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Tests.Monitoring;
@@ -55,6 +59,45 @@ public sealed class SslCertificateCheckerTests
         Assert.Equal(["other.example"], result.SubjectAlternativeNames);
         Assert.False(result.ChainValid);
         Assert.False(result.HostnameMatches);
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task ServerNetworkSettingImmediatelyControlsGuardedTlsConnections()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:CertSight"] = database.ConnectionString,
+        }).Build();
+        var services = new ServiceCollection().AddLogging();
+        services.AddCertSightDatabase(configuration);
+        await using var provider = services.BuildServiceProvider();
+        var checker = provider.GetRequiredService<ISslCertificateChecker>();
+        await using var scope = provider.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ServerSettingsService>();
+        using var certificate = CreateSelfSigned("localhost");
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var blocked = await checker.CheckAsync("localhost", port, cancellationToken);
+        Assert.False(blocked.Succeeded);
+        Assert.Contains("adresse privée", blocked.Error, StringComparison.Ordinal);
+        Assert.False(listener.Pending());
+
+        await settings.SetAllowPrivateAddressesAsync(true, null, cancellationToken);
+        var server = ServeOnceAsync(listener, certificate);
+        var allowed = await checker.CheckAsync("localhost", port, cancellationToken);
+        await server;
+        Assert.True(allowed.Succeeded);
+
+        await settings.SetAllowPrivateAddressesAsync(false, null, cancellationToken);
+        var blockedAgain = await checker.CheckAsync("localhost", port, cancellationToken);
+        Assert.False(blockedAgain.Succeeded);
+        Assert.Contains("adresse privée", blockedAgain.Error, StringComparison.Ordinal);
+        Assert.False(listener.Pending());
     }
 
     private static async Task ServeOnceAsync(TcpListener listener, X509Certificate2 certificate)

@@ -58,6 +58,7 @@ public static class DependencyInjection
     public static IServiceCollection AddCertSightMonitoring(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<ServerSettingsService>();
         services.AddOptions<MonitoringOptions>()
             .Bind(configuration.GetSection(MonitoringOptions.SectionName))
             .Validate(
@@ -69,10 +70,13 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<ISslCertificateChecker, SslCertificateChecker>();
         services.AddSingleton<IDnsChecker, DnsChecker>();
+        services.AddSingleton<ServerNetworkPolicy>();
         services.AddSingleton<IDomainRegistrationChecker>(provider =>
         {
             var options = provider.GetRequiredService<IOptions<MonitoringOptions>>();
-            return new RdapChecker(new HttpClient(CreateRdapHandler(options)), options, provider.GetRequiredService<TimeProvider>());
+            return new RdapChecker(
+                new HttpClient(CreateRdapHandler(options, provider.GetRequiredService<ServerNetworkPolicy>())),
+                options, provider.GetRequiredService<TimeProvider>());
         });
         services.AddScoped<AlertService>();
         services.AddScoped<RetentionService>();
@@ -91,15 +95,18 @@ public static class DependencyInjection
         return services;
     }
 
-    internal static SocketsHttpHandler CreateRdapHandler(IOptions<MonitoringOptions> options) => new()
+    internal static SocketsHttpHandler CreateRdapHandler(IOptions<MonitoringOptions> options, ServerNetworkPolicy? networkPolicy = null) => new()
     {
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 3,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+        PooledConnectionLifetime = networkPolicy is null ? TimeSpan.FromMinutes(10) : TimeSpan.Zero,
         UseProxy = false,
         ConnectCallback = async (context, cancellationToken) =>
         {
-            var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, options.Value.AllowPrivateAddresses, cancellationToken);
+            var allowPrivate = networkPolicy is null
+                ? options.Value.AllowPrivateAddresses
+                : await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
+            var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, allowPrivate, cancellationToken);
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
             {
@@ -126,7 +133,7 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<MspRegistrationService>();
-        services.AddScoped<ServerSettingsService>();
+        services.TryAddScoped<ServerSettingsService>();
         services.AddScoped<UserManagementService>();
 
         return services

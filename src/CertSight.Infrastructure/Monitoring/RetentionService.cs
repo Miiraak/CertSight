@@ -14,12 +14,15 @@ public sealed class RetentionService(CertSightDbContext dbContext, IOptions<Moni
     /// <returns>Number of rows deleted.</returns>
     public async Task<int> PruneAsync(CancellationToken cancellationToken)
     {
-        if (options.Value.RetentionPeriod <= TimeSpan.Zero)
+        var retention = (await dbContext.MonitoringSettings.AsNoTracking()
+            .Select(s => s.RetentionPeriodOverride)
+            .SingleOrDefaultAsync(cancellationToken)) ?? options.Value.RetentionPeriod;
+        if (retention <= TimeSpan.Zero)
         {
             return 0;
         }
 
-        var cutoff = timeProvider.GetUtcNow() - options.Value.RetentionPeriod;
+        var cutoff = timeProvider.GetUtcNow() - retention;
         var deleted = await dbContext.SslCertificateSnapshots
             .Where(s => s.CheckedAt < cutoff
                 && dbContext.SslCertificateSnapshots.Any(n => n.MonitoredDomainId == s.MonitoredDomainId && n.CheckedAt > s.CheckedAt))

@@ -1,9 +1,13 @@
 @page "/domains"
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
+@using CertSight.Web.Components.Pages.Organizations
 @inject DomainService Domains
 @inject MonitoringQueryService Monitoring
 @inject ManualCheckService ManualChecks
+@inject OrganizationService Organizations
 @inject NavigationManager NavigationManager
 @inject TimeProvider TimeProvider
 
@@ -18,7 +22,7 @@
         <div class="page-actions">
             <form method="post" @formname="check-all" @onsubmit="CheckAllAsync">
                 <AntiforgeryToken />
-                <button type="submit" class="btn btn-outline-primary">Tout vérifier maintenant</button>
+                <button type="submit" class="btn btn-outline-primary">@(OrganizationId is null ? "Tout vérifier maintenant" : "Vérifier cette organisation")</button>
             </form>
             <a class="btn btn-primary" href="domains/new">Nouveau domaine</a>
         </div>
@@ -26,6 +30,8 @@
 </div>
 
 <WorkerStatusBanner />
+
+<OrganizationFilter Organizations="organizations" Selected="OrganizationId" Action="domains" />
 
 @if (Checked is { } done)
 {
@@ -42,8 +48,8 @@
 {
     <div class="panel">
         <div class="empty-state">
-            <span class="empty-state-title">Aucun domaine pour le moment.</span>
-            Ajoutez un premier domaine pour démarrer la surveillance.
+            <span class="empty-state-title">@(OrganizationId is null ? "Aucun domaine pour le moment." : "Aucun domaine pour cette organisation.")</span>
+            Ajoutez un domaine pour démarrer la surveillance.
         </div>
     </div>
 }
@@ -68,13 +74,13 @@ else
                 @foreach (var domain in domains)
                 {
                     <tr>
-                        <td>@domain.OrganizationName</td>
+                        <td><a href="organizations/@domain.OrganizationId">@domain.OrganizationName</a></td>
                         <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
                         <td>@domain.Port</td>
                         <td>@domain.RegistrableDomain</td>
                         <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
                         <td>@DaysOf(domain)</td>
-                        <td>@RegistrationOf(domain)</td>
+                        <td data-sort-value="@(registrations.GetValueOrDefault(domain.Id)?.ExpiresAt?.ToString("O") ?? "")">@RegistrationOf(domain)</td>
                         <td>
                             @if (domain.IsEnabled)
                             {
@@ -100,6 +106,7 @@ else
 
 @code {
     private List<DomainListItem> domains = [];
+    private List<Organization> organizations = [];
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -114,6 +121,9 @@ else
     [SupplyParameterFromQuery]
     private int Queued { get; set; }
 
+    [SupplyParameterFromQuery]
+    private Guid? OrganizationId { get; set; }
+
     private string RegistrationOf(DomainListItem domain) =>
         registrations.GetValueOrDefault(domain.Id) is { Succeeded: true, ExpiresAt: { } expiresAt }
             ? $"{expiresAt:d} ({ExpirationEvaluator.DaysRemaining(expiresAt, now)} j)"
@@ -121,8 +131,9 @@ else
 
     private async Task CheckAllAsync()
     {
-        var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted);
-        NavigationManager.NavigateTo($"domains?checked={result.Checked}&queued={result.Queued}");
+        var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted, OrganizationId);
+        var organization = OrganizationId is { } id ? $"&organizationId={id}" : "";
+        NavigationManager.NavigateTo($"domains?checked={result.Checked}&queued={result.Queued}{organization}");
     }
 
     private SslStatus StatusOf(DomainListItem domain) =>
@@ -136,10 +147,18 @@ else
     // The tenant query filters limit client users to the domains of their organizations.
     protected override async Task OnInitializedAsync()
     {
-        var loaded = await Domains.ListAsync(HttpContext.RequestAborted);
-        latest = await Monitoring.LatestSslAsync(HttpContext.RequestAborted);
-        registrations = await Monitoring.LatestRegistrationAsync(HttpContext.RequestAborted);
+        var visible = await Organizations.ListAsync(HttpContext.RequestAborted);
+        if (OrganizationId is { } id && visible.All(o => o.Id != id))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        var loaded = await Domains.ListAsync(HttpContext.RequestAborted, OrganizationId);
+        latest = await Monitoring.LatestSslAsync(HttpContext.RequestAborted, OrganizationId);
+        registrations = await Monitoring.LatestRegistrationAsync(HttpContext.RequestAborted, OrganizationId);
         now = TimeProvider.GetUtcNow();
+        organizations = visible;
         domains = loaded;
     }
 }

@@ -113,6 +113,47 @@ public sealed class AlertFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DisabledNotificationsDoNotQueueAlertsAndSettingsRemainTenantIsolated()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenant = TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            Assert.True((await context.Organizations.SingleAsync(cancellationToken)).TrySetNotificationRecipients(["alerts@example.com"]));
+            var service = new MonitoringSettingsService(context, tenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
+            await service.SaveFeaturesAsync(new(false, null), cancellationToken);
+        }
+
+        var otherTenant = TestTenant.For(_accountB.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using (var otherContext = _database.CreateContext(otherTenant))
+        {
+            var otherService = new MonitoringSettingsService(otherContext, otherTenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
+            Assert.Equal(new MonitoringFeatureValues(true, null), await otherService.GetFeaturesAsync(cancellationToken));
+            await otherService.SaveFeaturesAsync(new(true, TimeSpan.FromDays(30)), cancellationToken);
+        }
+
+        _checks.Ssl = Certificate(_start.AddDays(10));
+        await RunAsync(_start, CheckKinds.Ssl);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            Assert.Single(await context.Alerts.ToListAsync(cancellationToken));
+            Assert.Empty(await context.NotificationMessages.ToListAsync(cancellationToken));
+            var service = new MonitoringSettingsService(context, tenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
+            Assert.Equal(new MonitoringFeatureValues(false, null), await service.GetFeaturesAsync(cancellationToken));
+            await service.SaveFeaturesAsync(new(true, null), cancellationToken);
+        }
+
+        await RunAsync(_start.AddDays(4), CheckKinds.Ssl);
+        await using var check = _database.CreateContext(tenant);
+        Assert.Single(await check.NotificationMessages.ToListAsync(cancellationToken));
+        await using var other = _database.CreateContext(otherTenant);
+        var otherSettings = new MonitoringSettingsService(other, otherTenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
+        Assert.Equal(new MonitoringFeatureValues(true, TimeSpan.FromDays(30)), await otherSettings.GetFeaturesAsync(cancellationToken));
+        await using var client = _database.CreateContext(TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.ClientUser));
+        Assert.Empty(await client.MonitoringSettings.ToListAsync(cancellationToken));
+    }
+
+    [Fact]
     public async Task AlertsAreIsolatedBetweenTenantsAndClientsWithoutMembership()
     {
         _checks.Ssl = Certificate(_start.AddDays(3));
@@ -156,6 +197,24 @@ public sealed class AlertFlowTests : IAsyncLifetime
         Assert.Single(await context.Alerts.ToListAsync(TestContext.Current.CancellationToken));
         Assert.Equal(0, await new RetentionService(
             context, Options.Create(new MonitoringOptions { RetentionPeriod = TimeSpan.Zero }), new FixedTime(_start)).PruneAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AccountRetentionOverridesServerDefaultAndCanBeDisabled()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await RunAsync(_start.AddDays(-100), CheckKinds.Ssl);
+        await RunAsync(_start, CheckKinds.Ssl);
+        var tenant = TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using var context = _database.CreateContext(tenant);
+        var settings = new MonitoringSettingsService(context, tenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
+        var retention = new RetentionService(context, Options.Create(new MonitoringOptions { RetentionPeriod = TimeSpan.Zero }), new FixedTime(_start));
+
+        await settings.SaveFeaturesAsync(new(true, TimeSpan.Zero), cancellationToken);
+        Assert.Equal(0, await retention.PruneAsync(cancellationToken));
+        await settings.SaveFeaturesAsync(new(true, TimeSpan.FromDays(30)), cancellationToken);
+        Assert.Equal(1, await retention.PruneAsync(cancellationToken));
+        Assert.Equal([_start], await context.SslCertificateSnapshots.Select(s => s.CheckedAt).ToListAsync(cancellationToken));
     }
 
     private async Task RunAsync(DateTimeOffset at, CheckKinds kinds = CheckKinds.All)

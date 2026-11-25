@@ -5,6 +5,7 @@
 @using CertSight.Infrastructure.Monitoring
 @inject MonitoringQueryService Monitoring
 @inject DomainCheckRunner Runner
+@inject MonitoringSettingsService Settings
 @inject TimeProvider TimeProvider
 @inject NavigationManager NavigationManager
 
@@ -16,7 +17,7 @@
         <div>
             <h1><HostnameLabel Hostname="@detail.Domain.Hostname" /></h1>
             <p class="page-subtitle">
-                Organisation : <strong>@detail.Domain.OrganizationName</strong> — port @detail.Domain.Port —
+                Organisation : <strong><a href="organizations/@detail.Domain.OrganizationId">@detail.Domain.OrganizationName</a></strong> — port @detail.Domain.Port —
                 domaine enregistré : @detail.Domain.RegistrableDomain
             </p>
         </div>
@@ -27,24 +28,45 @@
         <div class="alert alert-success" role="alert">Vérification effectuée : @description.</div>
     }
 
+    @if (ChecksDisabled)
+    {
+        <div class="alert alert-warning" role="alert">Ce type de contrôle est désactivé dans les paramètres de surveillance.</div>
+    }
+
     <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+        @if (enabledKinds == CheckKinds.None)
+        {
+            <div class="alert alert-warning" role="alert">Tous les types de contrôle sont désactivés dans les paramètres de surveillance.</div>
+        }
         <div class="d-flex flex-wrap gap-2 mb-3">
-            <form method="post" @formname="check-domain" @onsubmit="() => CheckAsync(CheckKinds.All)">
-                <AntiforgeryToken />
-                <button type="submit" class="btn btn-primary">Tout vérifier</button>
-            </form>
-            <form method="post" @formname="check-ssl" @onsubmit="() => CheckAsync(CheckKinds.Ssl)">
-                <AntiforgeryToken />
-                <button type="submit" class="btn btn-outline-primary">Vérifier le SSL/TLS</button>
-            </form>
-            <form method="post" @formname="check-dns" @onsubmit="() => CheckAsync(CheckKinds.Dns)">
-                <AntiforgeryToken />
-                <button type="submit" class="btn btn-outline-primary">Vérifier le DNS</button>
-            </form>
-            <form method="post" @formname="check-registration" @onsubmit="() => CheckAsync(CheckKinds.Registration)">
-                <AntiforgeryToken />
-                <button type="submit" class="btn btn-outline-primary">Vérifier le nom de domaine</button>
-            </form>
+            @if (enabledKinds != CheckKinds.None)
+            {
+                <form method="post" @formname="check-domain" @onsubmit="() => CheckAsync(CheckKinds.All)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-primary">Tout vérifier</button>
+                </form>
+            }
+            @if (enabledKinds.HasFlag(CheckKinds.Ssl))
+            {
+                <form method="post" @formname="check-ssl" @onsubmit="() => CheckAsync(CheckKinds.Ssl)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Vérifier le SSL/TLS</button>
+                </form>
+            }
+            @if (enabledKinds.HasFlag(CheckKinds.Dns))
+            {
+                <form method="post" @formname="check-dns" @onsubmit="() => CheckAsync(CheckKinds.Dns)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Vérifier le DNS</button>
+                </form>
+            }
+            @if (enabledKinds.HasFlag(CheckKinds.Registration))
+            {
+                <form method="post" @formname="check-registration" @onsubmit="() => CheckAsync(CheckKinds.Registration)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Vérifier le nom de domaine</button>
+                </form>
+            }
             <a class="btn btn-link" href="domains/@Id/edit">Modifier le domaine</a>
         </div>
     </AuthorizeView>
@@ -101,9 +123,9 @@
                         @foreach (var s in detail.SslHistory)
                         {
                             <tr>
-                                <td>@s.CheckedAt.ToString("g")</td>
+                                <td data-sort-value="@s.CheckedAt.ToString("O")">@s.CheckedAt.ToString("g")</td>
                                 <td><SslStatusBadge Status="@SslStatusEvaluator.Evaluate(s, now)" /></td>
-                                <td>@(s.NotAfter?.ToString("d") ?? "—")</td>
+                                <td data-sort-value="@(s.NotAfter?.ToString("O") ?? "")">@(s.NotAfter?.ToString("d") ?? "—")</td>
                                 <td>@(s.Issuer ?? s.Error)</td>
                             </tr>
                         }
@@ -209,6 +231,7 @@
 
 @code {
     private DomainMonitoringDetail? detail;
+    private CheckKinds enabledKinds;
     private DateTimeOffset now;
 
     [Parameter]
@@ -216,6 +239,9 @@
 
     [SupplyParameterFromQuery]
     private int? Checked { get; set; }
+
+    [SupplyParameterFromQuery]
+    private bool ChecksDisabled { get; set; }
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -233,7 +259,12 @@
             return;
         }
 
+        var user = (await AuthenticationState).User;
+        var kinds = user.IsInRole(Roles.MspAdmin) || user.IsInRole(Roles.MspOperator)
+            ? (await Settings.GetAsync(HttpContext.RequestAborted)).EnabledKinds
+            : CheckKinds.None;
         now = TimeProvider.GetUtcNow();
+        enabledKinds = kinds;
         detail = loaded;
     }
 
@@ -243,6 +274,13 @@
         if (!user.IsInRole(Roles.MspAdmin) && !user.IsInRole(Roles.MspOperator))
         {
             NavigationManager.NavigateTo("Account/AccessDenied");
+            return;
+        }
+
+        kinds &= (await Settings.GetAsync(HttpContext.RequestAborted)).EnabledKinds;
+        if (kinds == CheckKinds.None)
+        {
+            NavigationManager.NavigateTo($"domains/{Id}?checksDisabled=true");
             return;
         }
 

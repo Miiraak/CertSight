@@ -93,7 +93,7 @@ Les statuts et les alertes sont décrits dans le [guide utilisateur](guide-utili
 
 ## 7. Tester un domaine interne
 
-Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x`, `127.0.0.1`…) est refusé par la garde anti-SSRF et apparaît **Injoignable** avec le message « adresse privée ou réservée ». Pour surveiller des services internes ou tester avec un serveur local, définir `Monitoring__AllowPrivateAddresses=true` pour le Web et le Worker, puis les redémarrer. Cette option est réservée au laboratoire.
+Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x`, `127.0.0.1`…) est refusé par la garde anti-SSRF et apparaît **Injoignable** avec le message « adresse privée ou réservée ». Pour surveiller des services internes sur un réseau de confiance, l'administrateur du serveur ouvre **Paramètres → Fonctionnalités du serveur**, confirme le risque et clique sur **Autoriser les adresses privées**. Le réglage s'applique à tous les comptes MSP, au Web et au Worker, sans redémarrage. Le désactiver après le test.
 
 ---
 

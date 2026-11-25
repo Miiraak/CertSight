@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,6 +122,50 @@ public sealed class RdapCheckerTests
         Assert.False(handler.UseProxy);
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             client.GetAsync($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/", TestContext.Current.CancellationToken));
+        Assert.False(listener.Pending());
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task RdapHandlerRechecksNetworkPolicyBeforeReusingAConnection()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:CertSight"] = database.ConnectionString,
+        }).Build();
+        await using var services = new ServiceCollection().AddLogging().AddCertSightDatabase(configuration).BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ServerSettingsService>();
+        await settings.SetAllowPrivateAddressesAsync(true, null, cancellationToken);
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var handler = DependencyInjection.CreateRdapHandler(
+            services.GetRequiredService<IOptions<MonitoringOptions>>(), services.GetRequiredService<ServerNetworkPolicy>());
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var networkCancellation = deadline.Token;
+        var url = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/";
+        var firstRequest = client.GetAsync(url, networkCancellation);
+        using var connection = await listener.AcceptTcpClientAsync(networkCancellation);
+        await using var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+        while (!string.IsNullOrEmpty(await reader.ReadLineAsync(networkCancellation)))
+        {
+        }
+
+        await stream.WriteAsync(
+            Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nOK"), networkCancellation);
+        using (var response = await firstRequest)
+        {
+            Assert.Equal("OK", await response.Content.ReadAsStringAsync(networkCancellation));
+        }
+
+        await settings.SetAllowPrivateAddressesAsync(false, null, cancellationToken);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url, networkCancellation));
         Assert.False(listener.Pending());
     }
 

@@ -1,0 +1,91 @@
+@page "/organizations/{Id:guid}"
+@attribute [Authorize]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Tenancy
+@inject OrganizationService Organizations
+@inject NavigationManager NavigationManager
+
+<PageTitle>Organisation</PageTitle>
+
+@if (organization is not null)
+{
+    <div class="page-header">
+        <div>
+            <h1>@organization.Name</h1>
+            <p class="page-subtitle">Informations sur l'organisation.</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn btn-outline-primary" href="/?organizationId=@Id">Voir le tableau de bord</a>
+            <a class="btn btn-outline-primary" href="domains?organizationId=@Id">Voir les domaines</a>
+            <AuthorizeView Policy="@AuthorizationPolicies.RequireMspAdmin">
+                <a class="btn btn-primary" href="organizations/@Id/edit">Modifier</a>
+            </AuthorizeView>
+        </div>
+    </div>
+
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>Informations générales</h2></div>
+        <div class="panel-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Raison sociale</dt><dd class="col-sm-8">@(organization.LegalName ?? "—")</dd>
+                <dt class="col-sm-4">Numéro d'identification</dt><dd class="col-sm-8">@(organization.RegistrationNumber ?? "—")</dd>
+                <dt class="col-sm-4">Site web</dt>
+                <dd class="col-sm-8">
+                    @if (organization.Website is { } website)
+                    {
+                        <a href="@website" rel="noopener noreferrer" target="_blank">@website</a>
+                    }
+                    else
+                    {
+                        <span>—</span>
+                    }
+                </dd>
+            </dl>
+        </div>
+    </section>
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>Contact</h2></div>
+        <div class="panel-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Nom</dt><dd class="col-sm-8">@(organization.ContactName ?? "—")</dd>
+                <dt class="col-sm-4">E-mail</dt><dd class="col-sm-8">@(organization.ContactEmail ?? "—")</dd>
+                <dt class="col-sm-4">Téléphone</dt><dd class="col-sm-8">@(organization.ContactPhone ?? "—")</dd>
+            </dl>
+        </div>
+    </section>
+    <section class="panel mb-3">
+        <div class="panel-title"><h2>Adresse et notes</h2></div>
+        <div class="panel-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Adresse</dt><dd class="col-sm-8">@(organization.AddressLine1 ?? "—")</dd>
+                <dt class="col-sm-4">Complément</dt><dd class="col-sm-8">@(organization.AddressLine2 ?? "—")</dd>
+                <dt class="col-sm-4">Code postal</dt><dd class="col-sm-8">@(organization.PostalCode ?? "—")</dd>
+                <dt class="col-sm-4">Ville</dt><dd class="col-sm-8">@(organization.City ?? "—")</dd>
+                <dt class="col-sm-4">Pays</dt><dd class="col-sm-8">@(organization.Country ?? "—")</dd>
+                <dt class="col-sm-4">Notes</dt><dd class="col-sm-8" style="white-space: pre-wrap">@(organization.Notes ?? "—")</dd>
+            </dl>
+        </div>
+    </section>
+}
+
+@code {
+    private Organization? organization;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await Organizations.FindAsync(Id, HttpContext.RequestAborted);
+        if (found is null)
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        organization = found;
+    }
+}

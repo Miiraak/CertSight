@@ -1,4 +1,5 @@
 using System.Net;
+using CertSight.Infrastructure.Tests;
 
 namespace CertSight.Web.Tests.Security;
 
@@ -21,11 +22,12 @@ public sealed class AnonymousAccessTests
     [InlineData("/Account/AccessDenied")]
     [InlineData("/Account/Lockout")]
     [InlineData("/app.css")]
+    [Trait("Category", "Integration")]
     public async Task PublicResourceIsServedToAnonymousUser(string path)
     {
-        // Registration disabled: whether the registration link shows would otherwise need the database.
+        await using var database = await TestDatabase.CreateMigratedAsync(TestContext.Current.CancellationToken);
         await using var factory = new CertSightWebApplicationFactory(
-            CertSightWebApplicationFactory.UnusedConnectionString, registrationEnabled: false);
+            database.ConnectionString, registrationEnabled: false, publicRegistration: false);
         using var client = factory.CreateHttpsClient();
 
         using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
@@ -34,10 +36,12 @@ public sealed class AnonymousAccessTests
     }
 
     [Fact]
+    [Trait("Category", "Integration")]
     public async Task RegistrationIsNotFoundWhenDisabled()
     {
+        await using var database = await TestDatabase.CreateMigratedAsync(TestContext.Current.CancellationToken);
         await using var factory = new CertSightWebApplicationFactory(
-            CertSightWebApplicationFactory.UnusedConnectionString, registrationEnabled: false);
+            database.ConnectionString, registrationEnabled: false, publicRegistration: false);
         using var client = factory.CreateHttpsClient();
 
         using var response = await client.GetAsync("/Account/Register", TestContext.Current.CancellationToken);

@@ -23,6 +23,44 @@ namespace CertSight.Infrastructure.Tests.Monitoring;
 [Trait("Category", "Integration")]
 public sealed class SmtpDeliveryTests
 {
+    [Fact]
+    public async Task DisabledNotificationsPausePendingAlertsUntilReenabled()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var account = new MspAccount("MSP", now);
+        var organization = new Organization(account.Id, "Client");
+        var smtp = new SmtpSettings(account.Id);
+        smtp.Change("127.0.0.1", 587, SmtpSecurity.StartTls, "sender@example.com", null, null);
+        var features = new MonitoringSettings(account.Id);
+        features.ChangeFeatures(false, null);
+        var message = new NotificationMessage(account.Id, organization.Id, "recipient@example.com", "Alerte", "Message", now);
+        await using (var context = database.CreateContext())
+        {
+            context.AddRange(account, organization, smtp, features, message);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var options = new MonitoringOptions { AllowPrivateAddresses = false };
+        using var provider = CreateServices(database, options, new EphemeralDataProtectionProvider(), () => new SmtpClient());
+        var scheduler = new NotificationScheduler(provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(options),
+            new FixedTime(now), NullLogger<NotificationScheduler>.Instance);
+        var tenant = TestTenant.For(account.Id, Guid.NewGuid(), Roles.MspAdmin);
+
+        await scheduler.ProcessAsync(cancellationToken);
+        await using (var context = database.CreateContext(tenant))
+        {
+            Assert.Equal(0, (await context.NotificationMessages.SingleAsync(cancellationToken)).AttemptCount);
+            (await context.MonitoringSettings.SingleAsync(cancellationToken)).ChangeFeatures(true, null);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        await scheduler.ProcessAsync(cancellationToken);
+        await using var check = database.CreateContext(tenant);
+        Assert.Equal(1, (await check.NotificationMessages.SingleAsync(cancellationToken)).AttemptCount);
+    }
+
     [Theory]
     [InlineData(SmtpSecurity.Tls)]
     [InlineData(SmtpSecurity.StartTls)]

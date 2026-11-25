@@ -45,7 +45,13 @@ public sealed class DatabaseMigrationTests
         await context.Database.ExecuteSqlInterpolatedAsync(
             $"INSERT INTO \"Organizations\" (\"Id\", \"MspAccountId\", \"Name\") VALUES ({organization.Id}, {account.Id}, {organization.Name})",
             cancellationToken);
-        context.AddRange(domain, settings,
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO \"MonitoringSettings\" (\"MspAccountId\", \"CheckIntervalMinutes\", \"SslEnabled\", \"DnsEnabled\", \"RegistrationEnabled\") VALUES ({account.Id}, {settings.CheckIntervalMinutes}, {settings.SslEnabled}, {settings.DnsEnabled}, {settings.RegistrationEnabled})",
+            cancellationToken);
+        await context.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO \"ServerSettings\" (\"Id\", \"PublicRegistrationEnabled\", \"UpdatedAt\") VALUES ({ServerSettings.SingletonId}, {true}, {checkedAt})",
+            cancellationToken);
+        context.AddRange(domain,
             new SslCertificateSnapshot(domain, checkedAt, SslCheckResult.Failure("unreachable"), false),
             new DomainRegistrationSnapshot(domain, checkedAt, DomainRegistrationResult.Failure("unreachable")));
         await context.SaveChangesAsync(cancellationToken);
@@ -53,7 +59,18 @@ public sealed class DatabaseMigrationTests
 
         await using var tenantContext = database.CreateContext(TestTenant.For(account.Id, Guid.NewGuid(), Roles.MspAdmin));
         Assert.Equal(domain.Id, (await tenantContext.MonitoredDomains.SingleAsync(cancellationToken)).Id);
-        Assert.Empty((await tenantContext.Organizations.SingleAsync(cancellationToken)).NotificationRecipients);
+        var migratedOrganization = await tenantContext.Organizations.SingleAsync(cancellationToken);
+        Assert.Equal("Client", migratedOrganization.Name);
+        Assert.Empty(migratedOrganization.NotificationRecipients);
+        Assert.Null(migratedOrganization.LegalName);
+        Assert.Null(migratedOrganization.ContactEmail);
+        var migratedSettings = await tenantContext.MonitoringSettings.SingleAsync(cancellationToken);
+        Assert.Null(migratedSettings.NotificationsEnabledOverride);
+        Assert.Null(migratedSettings.RetentionPeriodOverride);
+        var serverSettings = await tenantContext.ServerSettings.SingleAsync(cancellationToken);
+        Assert.True(serverSettings.PublicRegistrationEnabled);
+        Assert.Null(serverSettings.RegistrationEnabledOverride);
+        Assert.Null(serverSettings.AllowPrivateAddressesOverride);
         var monitors = await tenantContext.DomainMonitors.ToDictionaryAsync(m => m.Kind, cancellationToken);
         Assert.Equal(3, monitors.Count);
         Assert.Equal((60, true, checkedAt.AddMinutes(60)), (monitors[CheckKinds.Ssl].IntervalMinutes, monitors[CheckKinds.Ssl].IsEnabled, monitors[CheckKinds.Ssl].NextRunAt));

@@ -1,8 +1,10 @@
 using System.Net;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CertSight.Web.Tests.Security;
 
@@ -58,6 +60,8 @@ public sealed class ServerAdminTests
         using var diagnostics = await FormClient.SubmitAsync(owner, "/admin/server", "server-diagnostics", [], cancellationToken);
 
         Assert.Contains("Jamais démarré", page, StringComparison.Ordinal);
+        Assert.Contains("data-server-auto-refresh", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("http-equiv=\"refresh\"", page, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("/admin/server", FormClient.RedirectPath(pause));
         Assert.Contains("Surveillance automatique", paused, StringComparison.Ordinal);
         await using var context = database.CreateContext();
@@ -93,6 +97,68 @@ public sealed class ServerAdminTests
         await using var context = database.CreateContext();
         Assert.Equal(2, await context.MspAccounts.CountAsync(cancellationToken));
         Assert.False((await context.ServerSettings.SingleAsync(cancellationToken)).PublicRegistrationEnabled);
+    }
+
+    [Fact]
+    public async Task OwnerCanOverrideDisabledRegistrationFromSettings()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using (var setup = new CertSightWebApplicationFactory(database.ConnectionString, publicRegistration: false))
+        {
+            using var initialOwner = setup.CreateHttpsClient();
+            (await FormClient.RegisterAsync(initialOwner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+        }
+
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString, registrationEnabled: false, publicRegistration: false);
+        using var owner = factory.CreateHttpsClient();
+        using var visitor = factory.CreateHttpsClient();
+        (await FormClient.LoginAsync(owner, "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+        using var initiallyClosed = await visitor.GetAsync("/Account/Register", cancellationToken);
+        using var enabled = await FormClient.SubmitAsync(owner, "/settings", "registration-enable", [], cancellationToken);
+        using var publicAccess = await FormClient.SubmitAsync(owner, "/settings", "registration-open", [], cancellationToken);
+        using var available = await visitor.GetAsync("/Account/Register", cancellationToken);
+        using var disabled = await FormClient.SubmitAsync(owner, "/settings", "registration-disable", [], cancellationToken);
+        using var closedAgain = await visitor.GetAsync("/Account/Register", cancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, initiallyClosed.StatusCode);
+        Assert.Equal("/settings", FormClient.RedirectPath(enabled));
+        Assert.Equal("/settings", FormClient.RedirectPath(publicAccess));
+        Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+        Assert.Equal("/settings", FormClient.RedirectPath(disabled));
+        Assert.Equal(HttpStatusCode.NotFound, closedAgain.StatusCode);
+    }
+
+    [Fact]
+    public async Task PrivateNetworkOptionRequiresOwnerAndExplicitConfirmation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var owner = factory.CreateHttpsClient();
+        using var otherMsp = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+        (await FormClient.RegisterAsync(otherMsp, "Other MSP", "admin@other.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        var policy = factory.Services.GetRequiredService<ServerNetworkPolicy>();
+        var otherSettings = await otherMsp.GetStringAsync("/settings", cancellationToken);
+        using var noConfirmation = await FormClient.SubmitAsync(owner, "/settings", "network-private-enable", [], cancellationToken);
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var forbidden = await FormClient.SubmitAsync(otherMsp, "/settings", "network-private-enable",
+            [new("ConfirmPrivateAccess", "true")], cancellationToken);
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var enabled = await FormClient.SubmitAsync(owner, "/settings", "network-private-enable",
+            [new("ConfirmPrivateAccess", "true")], cancellationToken);
+        Assert.True(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var disabled = await FormClient.SubmitAsync(owner, "/settings", "network-private-disable", [], cancellationToken);
+
+        Assert.DoesNotContain("Accès aux réseaux privés", otherSettings, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, noConfirmation.StatusCode);
+        Assert.Contains("Confirmez le risque", WebUtility.HtmlDecode(await noConfirmation.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        Assert.InRange((int)forbidden.StatusCode, 400, 499);
+        Assert.Equal("/settings", FormClient.RedirectPath(enabled));
+        Assert.Equal("/settings", FormClient.RedirectPath(disabled));
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
     }
 
     [Fact]

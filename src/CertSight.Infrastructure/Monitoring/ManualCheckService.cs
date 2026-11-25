@@ -24,7 +24,7 @@ public sealed class ManualCheckService(
 {
     public const int MaxImmediateChecks = 20;
 
-    public async Task<BulkCheckResult> CheckAllAsync(CancellationToken cancellationToken)
+    public async Task<BulkCheckResult> CheckAllAsync(CancellationToken cancellationToken, Guid? organizationId = null)
     {
         var accountId = tenant.MspAccountId ?? throw new InvalidOperationException("Checks can only be requested for a tenant.");
         var kinds = (await settings.GetAsync(cancellationToken)).EnabledKinds;
@@ -33,7 +33,9 @@ public sealed class ManualCheckService(
             return new(0, 0);
         }
 
-        var domains = await dbContext.MonitoredDomains.Where(d => d.IsEnabled).OrderBy(d => d.Hostname).ToListAsync(cancellationToken);
+        var domains = await dbContext.MonitoredDomains
+            .Where(d => d.IsEnabled && (organizationId == null || d.OrganizationId == organizationId))
+            .OrderBy(d => d.Hostname).ToListAsync(cancellationToken);
         var queued = domains.Skip(MaxImmediateChecks).ToList();
         if (queued.Count > 0)
         {

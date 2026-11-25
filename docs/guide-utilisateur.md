@@ -49,8 +49,12 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Surveiller les certificats SSL/TLS | activé / désactivé | activé |
 | Surveiller le DNS | activé / désactivé | activé |
 | Surveiller l'enregistrement du nom de domaine (RDAP) | activé / désactivé | activé |
+| Notifications d'alerte par e-mail | activées / désactivées | activées |
+| Purge automatique de l'historique | configuration du serveur / durée personnalisée / désactivée | configuration du serveur |
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
+
+Si les notifications d'alerte sont désactivées, les nouvelles alertes ne produisent pas d'e-mail et les messages déjà en attente sont suspendus jusqu'à réactivation ; un envoi déjà commencé peut se terminer. Les e-mails de test restent disponibles. La rétention peut être désactivée ou réglée en jours pour le compte ; la dernière mesure de chaque type reste conservée.
 
 Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port, le mode STARTTLS ou TLS dès la connexion, l'expéditeur et, si nécessaire, les identifiants. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Saisir une adresse de test, cliquer sur **Envoyer un e-mail de test**, puis actualiser la page : elle indique si le message est en attente, envoyé ou en échec avec une nouvelle tentative prévue. L'envoi nécessite un Worker actif et non mis en pause.
 
@@ -65,6 +69,10 @@ Dans **Organisations → Destinataires**, l'administrateur définit les adresses
 | Liste des domaines ou Paramètres | **Tout vérifier maintenant** | Contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage |
 
 Un domaine peut être désactivé (modification du domaine) : il n'est plus contrôlé, mais son historique est conservé.
+
+Dans **Accueil**, **Domaines** ou **Alertes**, choisir une organisation puis **Afficher**, ou **Toutes les organisations** pour retrouver la vue globale du compte. Les utilisateurs clients ne voient que leurs organisations. Sur la liste filtrée des domaines, **Vérifier cette organisation** ne contrôle que ses domaines. Cliquer sur un en-tête de tableau pour trier dans l'ordre croissant, puis à nouveau pour inverser l'ordre.
+
+Dans **Organisations**, l'administrateur peut renseigner la raison sociale, l'identifiant légal, le contact, le site web, l'adresse et des notes. Cliquer sur le nom d'une organisation pour consulter sa fiche ; ces informations sont visibles par les utilisateurs ayant accès à cette organisation.
 
 ### 2.3. Bannière d'état du Worker
 
@@ -110,7 +118,7 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Expiration du nom de domaine | Dans 30 / 14 / 7 jours, ou expiré | Information / Avertissement / Critique |
 | Échecs répétés | 3 contrôles SSL ou 3 contrôles DNS consécutifs en échec | Avertissement |
 
-**Rétention.** Chaque heure, le Worker supprime l'historique et les alertes résolues plus anciens que `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
+**Rétention.** Chaque heure, le Worker applique la durée choisie dans **Paramètres** ou, à défaut, `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
 
 **Destinataires.** Un administrateur MSP peut définir jusqu'à 50 adresses par organisation dans **Organisations → Destinataires**, une adresse par ligne.
 
@@ -147,6 +155,8 @@ Garde-fous : on ne peut pas agir sur son propre compte (désactivation, rôle, s
 Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes MSP de l'installation : la console est donc réservée aux administrateurs du **plus ancien compte MSP** (le propriétaire de l'installation). Les autres utilisateurs obtiennent un refus d'accès et ne voient pas le menu.
 
 **Cartes d'état** : Worker, base de données (latence), migrations (à jour ou en attente), file de vérifications demandées mais pas encore traitées. La page se rafraîchit toute seule toutes les 30 secondes.
+
+**Fonctionnalités du serveur** : activer ou désactiver l'écran d'inscription, ouvrir ou fermer la création publique après le premier MSP et, uniquement sur un réseau de confiance, autoriser les adresses privées. Ces réglages s'appliquent à toute l'installation et sont aussi accessibles dans **Paramètres** par l'administrateur du serveur.
 
 **Panneau Worker** : état, hôte et version, heure de démarrage, intervalle de passage, dernier cycle (heure, nombre de contrôles, durée), dernière erreur, dernière purge.
 
