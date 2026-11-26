@@ -23,8 +23,12 @@ public sealed partial class NotificationScheduler(
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
+            var disabledAccounts = db.MonitoringSettings.IgnoreQueryFilters()
+                .Where(s => s.NotificationsEnabledOverride == false)
+                .Select(s => s.MspAccountId);
             candidates = await db.NotificationMessages.IgnoreQueryFilters()
-                .Where(m => m.SentAt == null && m.NextAttemptAt <= now && (m.LeaseExpiresAt == null || m.LeaseExpiresAt <= now))
+                .Where(m => m.SentAt == null && m.NextAttemptAt <= now && (m.LeaseExpiresAt == null || m.LeaseExpiresAt <= now)
+                    && (m.OrganizationId == null || !disabledAccounts.Contains(m.MspAccountId)))
                 .OrderBy(m => m.NextAttemptAt).ThenBy(m => m.Id).Take(BatchSize)
                 .Select(m => new Candidate(m.Id, m.MspAccountId)).ToListAsync(cancellationToken);
         }
@@ -106,6 +110,12 @@ public sealed partial class NotificationScheduler(
             """).IgnoreQueryFilters().ToListAsync(cancellationToken)).SingleOrDefault();
         var now = timeProvider.GetUtcNow();
         if (notification is null || notification.SentAt is not null || notification.NextAttemptAt > now || notification.LeaseExpiresAt > now)
+        {
+            return null;
+        }
+
+        if (notification.OrganizationId is not null
+            && await db.MonitoringSettings.AnyAsync(s => s.NotificationsEnabledOverride == false, cancellationToken))
         {
             return null;
         }

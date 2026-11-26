@@ -2,9 +2,12 @@ using System.Net;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
 using CertSight.Infrastructure.Monitoring;
+using CertSight.Infrastructure.Tenancy;
 using CertSight.Infrastructure.Tests;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace CertSight.Web.Tests.Domains;
 
@@ -126,6 +129,79 @@ public sealed class DomainPagesTests
     }
 
     [Fact]
+    public async Task DashboardDomainsAndAlertsCanBeFilteredWithoutExposingOtherOrganizations()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        var domainA1 = await scenario.AddDomainAsync(a1, "www.client-a1.ch", cancellationToken);
+        var domainA2 = await scenario.AddDomainAsync(a2, "www.client-a2.ch", cancellationToken);
+        await scenario.AddSnapshotsAsync(domainA1, DateTimeOffset.UtcNow.AddDays(5), cancellationToken);
+        await scenario.AddSnapshotsAsync(domainA2, DateTimeOffset.UtcNow.AddDays(6), cancellationToken);
+        await scenario.AddAlertAsync(domainA1, "Alerte A1", cancellationToken);
+        await scenario.AddAlertAsync(domainA2, "Alerte A2", cancellationToken);
+        var client = await scenario.SignInAsync("client@a1.ch", Roles.ClientUser, cancellationToken, memberOf: a1);
+        using var otherMsp = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(otherMsp, "Other MSP", "admin@other.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        var global = await GetPageAsync(scenario.Admin, "/", cancellationToken);
+        var dashboard = await GetPageAsync(scenario.Admin, $"/?organizationId={a1}", cancellationToken);
+        var domains = await GetPageAsync(scenario.Admin, $"/domains?organizationId={a1}", cancellationToken);
+        var alerts = await GetPageAsync(scenario.Admin, $"/alerts?organizationId={a1}", cancellationToken);
+        using var clientDetail = await client.GetAsync($"/organizations/{a1}", cancellationToken);
+        using var hiddenDetail = await client.GetAsync($"/organizations/{a2}", cancellationToken);
+
+        Assert.Contains("www.client-a1.ch", global, StringComparison.Ordinal);
+        Assert.Contains("www.client-a2.ch", global, StringComparison.Ordinal);
+        Assert.Contains("www.client-a1.ch", dashboard, StringComparison.Ordinal);
+        Assert.DoesNotContain("www.client-a2.ch", dashboard, StringComparison.Ordinal);
+        Assert.Matches("""<div class="stat-value">1</div>\s*<div class="stat-label">Domaines</div>""", dashboard);
+        Assert.Contains($"domains?organizationId={a1}", dashboard, StringComparison.Ordinal);
+        Assert.Contains("www.client-a1.ch", domains, StringComparison.Ordinal);
+        Assert.DoesNotContain("www.client-a2.ch", domains, StringComparison.Ordinal);
+        Assert.Contains("Alerte A1", alerts, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alerte A2", alerts, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, clientDetail.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, hiddenDetail.StatusCode);
+
+        foreach (var path in (string[])[$"/?organizationId={a2}", $"/domains?organizationId={a2}", $"/alerts?organizationId={a2}"])
+        {
+            using var response = await client.GetAsync(path, cancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+        using var otherDashboard = await otherMsp.GetAsync($"/?organizationId={a1}", cancellationToken);
+        using var otherOrganization = await otherMsp.GetAsync($"/organizations/{a1}", cancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, otherDashboard.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, otherOrganization.StatusCode);
+    }
+
+    [Fact]
+    public async Task CheckingAFilteredOrganizationDoesNotCheckOtherOrganizations()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken, services =>
+        {
+            services.AddSingleton<ISslCertificateChecker, FakeSslChecker>();
+            services.AddSingleton<IDnsChecker, FakeDnsChecker>();
+            services.AddSingleton<IDomainRegistrationChecker, FakeRegistrationChecker>();
+        });
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        var domainA1 = await scenario.AddDomainAsync(a1, "www.client-a1.ch", cancellationToken);
+        await scenario.AddDomainAsync(a2, "www.client-a2.ch", cancellationToken);
+
+        using var response = await FormClient.SubmitAsync(
+            scenario.Admin, $"/domains?organizationId={a1}", "check-all", [], cancellationToken);
+
+        Assert.Equal("/domains", FormClient.RedirectPath(response));
+        Assert.Contains($"organizationId={a1}", response.Headers.Location?.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, await scenario.SnapshotCountAsync(cancellationToken));
+        await using var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
+        Assert.Equal(domainA1, (await context.SslCertificateSnapshots.SingleAsync(cancellationToken)).MonitoredDomainId);
+    }
+
+    [Fact]
     public async Task DomainsAndOrganizationsOfAnotherMspAccountAreNotFound()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -244,6 +320,46 @@ public sealed class DomainPagesTests
     }
 
     [Fact]
+    public async Task ManualDomainCheckHonorsDisabledMonitoringTypes()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken, services =>
+        {
+            services.AddSingleton<ISslCertificateChecker, FakeSslChecker>();
+            services.AddSingleton<IDnsChecker, FakeDnsChecker>();
+            services.AddSingleton<IDomainRegistrationChecker, FakeRegistrationChecker>();
+        });
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var domainId = await scenario.AddDomainAsync(organizationId, "www.client-a1.ch", cancellationToken);
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var settings = new MonitoringSettings(scenario.AccountId);
+            settings.Change(60, sslEnabled: false, dnsEnabled: true, registrationEnabled: false);
+            context.MonitoringSettings.Add(settings);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var page = await GetPageAsync(scenario.Admin, $"/domains/{domainId}", cancellationToken);
+        using var result = await FormClient.SubmitAsync(scenario.Admin, $"/domains/{domainId}", "check-domain", [], cancellationToken);
+
+        Assert.DoesNotContain("Vérifier le SSL/TLS", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Vérifier le nom de domaine", page, StringComparison.Ordinal);
+        Assert.Contains("Vérifier le DNS", page, StringComparison.Ordinal);
+        Assert.Equal($"/domains/{domainId}", FormClient.RedirectPath(result));
+        await using var check = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
+        Assert.Empty(await check.SslCertificateSnapshots.ToListAsync(cancellationToken));
+        Assert.Single(await check.DnsRecordSnapshots.ToListAsync(cancellationToken));
+        Assert.Empty(await check.DomainRegistrationSnapshots.ToListAsync(cancellationToken));
+        var storedSettings = await check.MonitoringSettings.SingleAsync(cancellationToken);
+        storedSettings.Change(60, sslEnabled: false, dnsEnabled: false, registrationEnabled: false);
+        await check.SaveChangesAsync(cancellationToken);
+
+        var noChecks = await GetPageAsync(scenario.Admin, $"/domains/{domainId}", cancellationToken);
+        Assert.Contains("Tous les types de contrôle sont désactivés", noChecks, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tout vérifier</button>", noChecks, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OnlyAdministratorsSeeAndSaveSettings()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -265,6 +381,37 @@ public sealed class DomainPagesTests
         Assert.Equal("/settings", FormClient.RedirectPath(saved));
         Assert.Equal((60, true, false, true), (settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled));
         Assert.NotEqual(HttpStatusCode.OK, forbidden.StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminCanDisableAndReenableNotificationAndRetentionFeatures()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+
+        using var disabled = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-features",
+        [
+            new("FeaturesInput.RetentionMode", "Disabled"),
+            new("FeaturesInput.RetentionDays", "90"),
+        ], cancellationToken);
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var settings = await context.MonitoringSettings.SingleAsync(cancellationToken);
+            Assert.False(settings.NotificationsEnabledOverride);
+            Assert.Equal(TimeSpan.Zero, settings.RetentionPeriodOverride);
+        }
+        using var enabled = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-features",
+        [
+            new("FeaturesInput.NotificationsEnabled", "true"),
+            new("FeaturesInput.RetentionMode", "Enabled"),
+            new("FeaturesInput.RetentionDays", "30"),
+        ], cancellationToken);
+        await using var check = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
+        var reenabled = await check.MonitoringSettings.SingleAsync(cancellationToken);
+        Assert.Equal("/settings", FormClient.RedirectPath(disabled));
+        Assert.Equal("/settings", FormClient.RedirectPath(enabled));
+        Assert.True(reenabled.NotificationsEnabledOverride);
+        Assert.Equal(TimeSpan.FromDays(30), reenabled.RetentionPeriodOverride);
     }
 
     [Fact]
@@ -335,6 +482,13 @@ public sealed class DomainPagesTests
 
     private static async Task<string> ReadAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
         WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken));
+
+    private static TenantContext SystemTenant(Guid accountId)
+    {
+        var tenant = new TenantContext(Options.Create(new IdentityOptions()));
+        tenant.SetSystem(accountId);
+        return tenant;
+    }
 
     /// <summary>MSP account "Contoso IT" and its signed-in administrator.</summary>
     private sealed class Scenario : IAsyncDisposable

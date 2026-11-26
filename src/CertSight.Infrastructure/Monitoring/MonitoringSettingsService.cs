@@ -12,6 +12,8 @@ public sealed record MonitoringSettingsValues(int CheckIntervalMinutes, bool Ssl
         (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0);
 }
 
+public sealed record MonitoringFeatureValues(bool NotificationsEnabled, TimeSpan? RetentionPeriodOverride);
+
 /// <summary>Monitoring settings of the current tenant.</summary>
 public sealed partial class MonitoringSettingsService(
     CertSightDbContext dbContext, ITenantContext tenant, TimeProvider timeProvider, ILogger<MonitoringSettingsService> logger)
@@ -22,6 +24,30 @@ public sealed partial class MonitoringSettingsService(
         var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken)
             ?? new MonitoringSettings(RequireAccount());
         return new(settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled);
+    }
+
+    public async Task<MonitoringFeatureValues> GetFeaturesAsync(CancellationToken cancellationToken)
+    {
+        var settings = await dbContext.MonitoringSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return new(settings?.NotificationsEnabledOverride ?? true, settings?.RetentionPeriodOverride);
+    }
+
+    public async Task SaveFeaturesAsync(MonitoringFeatureValues values, CancellationToken cancellationToken)
+    {
+        var accountId = RequireAccount();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await MspAccountLock.AcquireAsync(dbContext, accountId, cancellationToken);
+        var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken);
+        if (settings is null)
+        {
+            settings = new MonitoringSettings(accountId);
+            dbContext.MonitoringSettings.Add(settings);
+        }
+
+        settings.ChangeFeatures(values.NotificationsEnabled, values.RetentionPeriodOverride);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        LogFeaturesSaved(logger, values.NotificationsEnabled, values.RetentionPeriodOverride, tenant.UserId, accountId);
     }
 
     public async Task SaveAsync(MonitoringSettingsValues values, CancellationToken cancellationToken)
@@ -78,4 +104,8 @@ public sealed partial class MonitoringSettingsService(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Monitoring settings saved (every {IntervalMinutes} min, checks {Kinds}) by {ActorId} in MSP account {MspAccountId}.")]
     private static partial void LogSaved(ILogger logger, int intervalMinutes, CheckKinds kinds, Guid? actorId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Monitoring features saved (notifications {NotificationsEnabled}, retention {RetentionPeriod}) by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogFeaturesSaved(ILogger logger, bool notificationsEnabled, TimeSpan? retentionPeriod, Guid? actorId, Guid mspAccountId);
 }

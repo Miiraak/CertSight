@@ -1,0 +1,67 @@
+<p class="text-body-secondary">Seul le nom est obligatoire. Ces informations sont visibles par les utilisateurs ayant accès à l'organisation.</p>
+
+<h2>Informations générales</h2>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="organization" aria-required="true" placeholder=" " />
+    <label for="Input.Name">Nom de l'organisation</label>
+    <ValidationMessage For="() => Input.Name" class="text-danger" />
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.LegalName" id="Input.LegalName" class="form-control" placeholder=" " />
+    <label for="Input.LegalName">Raison sociale</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.RegistrationNumber" id="Input.RegistrationNumber" class="form-control" placeholder=" " />
+    <label for="Input.RegistrationNumber">Numéro d'identification (IDE, SIRET...)</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.Website" id="Input.Website" class="form-control" type="url" autocomplete="url" placeholder=" " />
+    <label for="Input.Website">Site web</label>
+    <ValidationMessage For="() => Input.Website" class="text-danger" />
+</div>
+
+<h2>Contact</h2>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.ContactName" id="Input.ContactName" class="form-control" autocomplete="name" placeholder=" " />
+    <label for="Input.ContactName">Nom du contact</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.ContactEmail" id="Input.ContactEmail" class="form-control" type="email" autocomplete="email" placeholder=" " />
+    <label for="Input.ContactEmail">E-mail du contact</label>
+    <ValidationMessage For="() => Input.ContactEmail" class="text-danger" />
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.ContactPhone" id="Input.ContactPhone" class="form-control" type="tel" autocomplete="tel" placeholder=" " />
+    <label for="Input.ContactPhone">Téléphone du contact</label>
+</div>
+
+<h2>Adresse</h2>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.AddressLine1" id="Input.AddressLine1" class="form-control" autocomplete="address-line1" placeholder=" " />
+    <label for="Input.AddressLine1">Adresse</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.AddressLine2" id="Input.AddressLine2" class="form-control" autocomplete="address-line2" placeholder=" " />
+    <label for="Input.AddressLine2">Complément d'adresse</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.PostalCode" id="Input.PostalCode" class="form-control" autocomplete="postal-code" placeholder=" " />
+    <label for="Input.PostalCode">Code postal</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.City" id="Input.City" class="form-control" autocomplete="address-level2" placeholder=" " />
+    <label for="Input.City">Ville</label>
+</div>
+<div class="form-floating mb-3">
+    <InputText @bind-Value="Input.Country" id="Input.Country" class="form-control" autocomplete="country-name" placeholder=" " />
+    <label for="Input.Country">Pays</label>
+</div>
+<div class="mb-3">
+    <label for="Input.Notes" class="form-label">Notes</label>
+    <InputTextArea @bind-Value="Input.Notes" id="Input.Notes" class="form-control" rows="4" />
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public OrganizationInput Input { get; set; } = default!;
+}

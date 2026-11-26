@@ -36,11 +36,13 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         var tenant = AdminOf(_accountA);
         await using var context = _database.CreateContext(tenant);
 
-        var created = await new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance).CreateAsync("  Client A2 ", cancellationToken);
+        var created = await new OrganizationService(context, tenant, NullLogger<OrganizationService>.Instance)
+            .CreateAsync("  Client A2 ", new OrganizationProfile { ContactEmail = "support@example.com", City = "Lausanne" }, cancellationToken);
 
         await using var check = _database.CreateContext(tenant);
         var saved = await check.Organizations.SingleAsync(o => o.Id == created.Id, cancellationToken);
         Assert.Equal((_accountA.Id, "Client A2"), (saved.MspAccountId, saved.Name));
+        Assert.Equal(("support@example.com", "Lausanne"), (saved.ContactEmail, saved.City));
     }
 
     [Fact]
@@ -64,11 +66,13 @@ public sealed class OrganizationServiceTests : IAsyncLifetime
         var list = await service.ListAsync(cancellationToken);
         var found = await service.FindAsync(_b1.Id, cancellationToken);
         var renamed = await service.RenameAsync(_b1.Id, "Hijacked", cancellationToken);
+        var updated = await service.UpdateAsync(_b1.Id, "Hijacked", new OrganizationProfile { Notes = "injected" }, cancellationToken);
         var deleted = await service.DeleteAsync(_b1.Id, cancellationToken);
 
         Assert.Equal([_a1.Id], list.Select(o => o.Id));
         Assert.Null(found);
         Assert.False(renamed);
+        Assert.False(updated);
         Assert.Equal(OrganizationDeletionResult.NotFound, deleted);
         await using var check = _database.CreateContext(AdminOf(_accountB));
         Assert.Equal("Client B1", (await check.Organizations.SingleAsync(cancellationToken)).Name);

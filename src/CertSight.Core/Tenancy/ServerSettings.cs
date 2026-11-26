@@ -15,11 +15,27 @@ public sealed class ServerSettings
     /// </summary>
     public bool PublicRegistrationEnabled { get; private set; }
 
+    public bool? RegistrationEnabledOverride { get; private set; }
+
+    public bool? AllowPrivateAddressesOverride { get; private set; }
+
     public DateTimeOffset? UpdatedAt { get; private set; }
 
     public void SetPublicRegistration(bool enabled, DateTimeOffset now)
     {
         PublicRegistrationEnabled = enabled;
+        UpdatedAt = now.ToUniversalTime();
+    }
+
+    public void SetRegistrationEnabled(bool enabled, DateTimeOffset now)
+    {
+        RegistrationEnabledOverride = enabled;
+        UpdatedAt = now.ToUniversalTime();
+    }
+
+    public void SetAllowPrivateAddresses(bool enabled, DateTimeOffset now)
+    {
+        AllowPrivateAddressesOverride = enabled;
         UpdatedAt = now.ToUniversalTime();
     }
 }

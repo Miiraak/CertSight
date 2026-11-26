@@ -16,7 +16,8 @@ public sealed record AlertListItem(
     string Message,
     DateTimeOffset FirstSeenAt,
     DateTimeOffset LastSeenAt,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    Guid OrganizationId);
 
 /// <summary>Alerts of the current tenant: reconciled after each check, listed and handled by operators.</summary>
 public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<AlertService> logger)
@@ -59,7 +60,9 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
             changes.Add(() => LogResolved(logger, alert.Id, alert.Type, "condition cleared", domain.Id, domain.MspAccountId));
         }
 
-        if (notifications.Count > 0)
+        var notificationsEnabled = notifications.Count > 0
+            && !await dbContext.MonitoringSettings.AnyAsync(s => s.NotificationsEnabledOverride == false, cancellationToken);
+        if (notificationsEnabled)
         {
             var organization = await dbContext.Organizations.SingleAsync(o => o.Id == domain.OrganizationId, cancellationToken);
             foreach (var (alert, escalated) in notifications)
@@ -84,7 +87,8 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         changes.ForEach(log => log());
     }
 
-    public async Task<List<AlertListItem>> ListAsync(AlertState? state, bool unresolvedOnly, CancellationToken cancellationToken)
+    public async Task<List<AlertListItem>> ListAsync(
+        AlertState? state, bool unresolvedOnly, CancellationToken cancellationToken, Guid? organizationId = null)
     {
         var query = dbContext.Alerts.AsQueryable();
         if (state is { } s)
@@ -99,15 +103,18 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         return await (from a in query
                       join d in dbContext.MonitoredDomains on a.MonitoredDomainId equals d.Id
                       join o in dbContext.Organizations on d.OrganizationId equals o.Id
+                      where organizationId == null || d.OrganizationId == organizationId
                       orderby a.State == AlertState.Resolved, a.Severity descending, a.LastSeenAt descending
                       select new AlertListItem(
-                          a.Id, d.Id, d.Hostname, o.Name, a.Type, a.Severity, a.State, a.Message, a.FirstSeenAt, a.LastSeenAt, a.ResolvedAt))
+                          a.Id, d.Id, d.Hostname, o.Name, a.Type, a.Severity, a.State, a.Message, a.FirstSeenAt, a.LastSeenAt, a.ResolvedAt, o.Id))
             .Take(200)
             .ToListAsync(cancellationToken);
     }
 
-    public Task<int> CountOpenAsync(CancellationToken cancellationToken) =>
-        dbContext.Alerts.CountAsync(a => a.State == AlertState.Open, cancellationToken);
+    public Task<int> CountOpenAsync(CancellationToken cancellationToken, Guid? organizationId = null) =>
+        dbContext.Alerts.CountAsync(a => a.State == AlertState.Open
+            && (organizationId == null || dbContext.MonitoredDomains.Any(d => d.Id == a.MonitoredDomainId && d.OrganizationId == organizationId)),
+            cancellationToken);
 
     /// <returns><see langword="false"/> if the alert is not visible to the current tenant.</returns>
     public async Task<bool> AcknowledgeAsync(Guid id, CancellationToken cancellationToken)

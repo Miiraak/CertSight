@@ -28,9 +28,10 @@ public sealed record DomainListItem(
 public sealed partial class DomainService(
     CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList, TimeProvider timeProvider, ILogger<DomainService> logger)
 {
-    public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken) =>
+    public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken, Guid? organizationId = null) =>
         (from d in dbContext.MonitoredDomains
          join o in dbContext.Organizations on d.OrganizationId equals o.Id
+         where organizationId == null || d.OrganizationId == organizationId
          orderby o.Name, d.Hostname, d.Port, d.Id
          select new DomainListItem(d.Id, o.Id, o.Name, d.Hostname, d.Port, d.RegistrableDomain, d.IsEnabled))
             .ToListAsync(cancellationToken);

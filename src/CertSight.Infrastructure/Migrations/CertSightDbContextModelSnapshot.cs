@@ -265,8 +265,14 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<bool>("DnsEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool?>("NotificationsEnabledOverride")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("RegistrationEnabled")
                         .HasColumnType("boolean");
+
+                    b.Property<TimeSpan?>("RetentionPeriodOverride")
+                        .HasColumnType("interval");
 
                     b.Property<bool>("SslEnabled")
                         .HasColumnType("boolean");
@@ -535,6 +541,38 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AddressLine1")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AddressLine2")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("LegalName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid>("MspAccountId")
                         .HasColumnType("uuid");
 
@@ -543,9 +581,25 @@ namespace CertSight.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
                     b.PrimitiveCollection<string[]>("NotificationRecipients")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<string>("PostalCode")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RegistrationNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.HasKey("Id");
 
@@ -577,7 +631,13 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("AllowPrivateAddressesOverride")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("PublicRegistrationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("RegistrationEnabledOverride")
                         .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")

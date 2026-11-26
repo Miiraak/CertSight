@@ -19,11 +19,7 @@
                     <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="edit-organization">
                         <DataAnnotationsValidator />
                         <ValidationSummary class="text-danger" role="alert" />
-                        <div class="form-floating mb-3">
-                            <InputText @bind-Value="Input.Name" id="Input.Name" class="form-control" autocomplete="off" aria-required="true" placeholder="Nom de l'organisation" />
-                            <label for="Input.Name">Nom de l'organisation</label>
-                            <ValidationMessage For="() => Input.Name" class="text-danger" />
-                        </div>
+                        <OrganizationFields Input="Input" />
                         <button type="submit" class="btn btn-primary">Enregistrer</button>
                         <a class="btn btn-link" href="organizations">Annuler</a>
                     </EditForm>
@@ -47,6 +43,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Input ??= new();
         // Organizations of other MSP accounts are hidden by the tenant query filters.
         var organization = await Organizations.FindAsync(Id, HttpContext.RequestAborted);
         if (organization is null)
@@ -55,13 +52,16 @@
             return;
         }
 
-        Input ??= new() { Name = organization.Name };
+        if (HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            Input = OrganizationInput.FromOrganization(organization);
+        }
         found = true;
     }
 
     private async Task SaveAsync()
     {
-        if (!await Organizations.RenameAsync(Id, Input.Name, HttpContext.RequestAborted))
+        if (!await Organizations.UpdateAsync(Id, Input.Name, Input.ToProfile(), HttpContext.RequestAborted))
         {
             NavigationManager.NotFound();
             return;

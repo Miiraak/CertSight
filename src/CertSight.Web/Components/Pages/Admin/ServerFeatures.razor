@@ -1,0 +1,174 @@
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Identity
+@using CertSight.Infrastructure.Monitoring
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Options
+@inject IAuthorizationService Authorization
+@inject IServiceScopeFactory ScopeFactory
+@inject IOptions<RegistrationOptions> RegistrationOptions
+@inject IOptions<MonitoringOptions> MonitoringOptions
+@inject ITenantContext Tenant
+@inject NavigationManager NavigationManager
+
+@if (ready)
+{
+    <section class="panel mb-4">
+        <div class="panel-title"><h2>Fonctionnalités du serveur</h2></div>
+        <div class="panel-body">
+            <p>Ces réglages concernent tous les comptes MSP et sont réservés à l'administrateur du serveur.</p>
+            @if (error is not null)
+            {
+                <div class="alert alert-danger" role="alert">@error</div>
+            }
+
+            <h3>Création de comptes MSP</h3>
+            <p>Page d'inscription : <strong>@(registrationEnabled ? "activée" : "désactivée")</strong>.</p>
+            @if (registrationEnabled)
+            {
+                <form method="post" @formname="registration-disable" @onsubmit="() => SetRegistrationAsync(false)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-secondary">Désactiver la page d'inscription</button>
+                </form>
+                <p class="mt-3">
+                    Après le premier compte, la création publique est
+                    <strong>@(publicRegistration ? "ouverte" : "fermée")</strong>.
+                    Ne l'ouvrez que pour héberger plusieurs MSP indépendants.
+                </p>
+                @if (publicRegistration)
+                {
+                    <form method="post" @formname="registration-close" @onsubmit="() => SetPublicRegistrationAsync(false)">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-outline-success">Fermer la création publique</button>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" @formname="registration-open" @onsubmit="() => SetPublicRegistrationAsync(true)">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-outline-warning">Ouvrir la création publique</button>
+                    </form>
+                }
+            }
+            else
+            {
+                <form method="post" @formname="registration-enable" @onsubmit="() => SetRegistrationAsync(true)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Activer la page d'inscription</button>
+                </form>
+            }
+
+            <h3 class="mt-4">Accès aux réseaux privés</h3>
+            <p>
+                État : <strong>@(allowPrivate ? "autorisé" : "bloqué")</strong>.
+                Autoriser les adresses privées ou réservées expose les réseaux internes à tous les comptes MSP.
+                À utiliser uniquement dans un environnement de confiance.
+            </p>
+            @if (allowPrivate)
+            {
+                <form method="post" @formname="network-private-disable" @onsubmit="() => SetPrivateAddressesAsync(false)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-success">Bloquer les adresses privées</button>
+                </form>
+            }
+            else
+            {
+                <form method="post" @formname="network-private-enable" @onsubmit="EnablePrivateAddressesAsync">
+                    <AntiforgeryToken />
+                    <div class="form-check mb-2">
+                        <input type="checkbox" class="form-check-input" id="confirm-private" name="ConfirmPrivateAccess" value="true" required />
+                        <label class="form-check-label" for="confirm-private">Je comprends le risque d'accès aux réseaux internes.</label>
+                    </div>
+                    <button type="submit" class="btn btn-outline-danger">Autoriser les adresses privées</button>
+                </form>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private bool ready;
+    private bool registrationEnabled;
+    private bool publicRegistration;
+    private bool allowPrivate;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "network-private-enable")]
+    private bool ConfirmPrivateAccess { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!(await Authorization.AuthorizeAsync(HttpContext.User, AuthorizationPolicies.RequireServerAdmin)).Succeeded)
+        {
+            return;
+        }
+
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var settings = scope.ServiceProvider.GetRequiredService<ServerSettingsService>();
+        var registration = await settings.IsRegistrationEnabledAsync(RegistrationOptions.Value.Enabled, HttpContext.RequestAborted);
+        var publicAccess = await settings.IsPublicRegistrationEnabledAsync(HttpContext.RequestAborted);
+        var privateAccess = await settings.AllowsPrivateAddressesAsync(MonitoringOptions.Value.AllowPrivateAddresses, HttpContext.RequestAborted);
+        registrationEnabled = registration;
+        publicRegistration = publicAccess;
+        allowPrivate = privateAccess;
+        ready = true;
+    }
+
+    private async Task SetRegistrationAsync(bool enabled)
+    {
+        if (await IsAuthorizedAsync())
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ServerSettingsService>()
+                .SetRegistrationEnabledAsync(enabled, Tenant.UserId, HttpContext.RequestAborted);
+            NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+        }
+    }
+
+    private async Task SetPublicRegistrationAsync(bool enabled)
+    {
+        if (await IsAuthorizedAsync())
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ServerSettingsService>()
+                .SetPublicRegistrationAsync(enabled, Tenant.UserId, HttpContext.RequestAborted);
+            NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+        }
+    }
+
+    private async Task EnablePrivateAddressesAsync()
+    {
+        if (!ConfirmPrivateAccess)
+        {
+            error = "Confirmez le risque avant d'autoriser les adresses privées.";
+            return;
+        }
+
+        await SetPrivateAddressesAsync(true);
+    }
+
+    private async Task SetPrivateAddressesAsync(bool enabled)
+    {
+        if (await IsAuthorizedAsync())
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ServerSettingsService>()
+                .SetAllowPrivateAddressesAsync(enabled, Tenant.UserId, HttpContext.RequestAborted);
+            NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+        }
+    }
+
+    private async Task<bool> IsAuthorizedAsync()
+    {
+        if ((await Authorization.AuthorizeAsync(HttpContext.User, AuthorizationPolicies.RequireServerAdmin)).Succeeded)
+        {
+            return true;
+        }
+
+        NavigationManager.NavigateTo("Account/AccessDenied");
+        return false;
+    }
+}

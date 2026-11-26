@@ -109,12 +109,12 @@ erDiagram
 | Entité | Champs principaux |
 |---|---|
 | `MspAccount` | `Id`, `Name`, `CreatedAt`. Racine du locataire ; le plus ancien compte est le propriétaire de l'installation |
-| `Organization` | `Id`, `MspAccountId`, `Name`, `NotificationRecipients` (adresses e-mail des destinataires) |
+| `Organization` | `Id`, `MspAccountId`, nom, raison sociale, identifiant légal, contact, site web, adresse, notes et `NotificationRecipients` |
 | `AppUser` | Utilisateur ASP.NET Core Identity + `MspAccountId`, `DisabledAt`, `MustChangePassword`, `LastSignInAt` ; rôle `MspAdmin`, `MspOperator` ou `ClientUser`. Défini dans `Infrastructure` (dépend d'Identity) |
 | `OrganizationMembership` | `MspAccountId`, `AppUserId`, `OrganizationId` (accès des utilisateurs clients) |
 | `MonitoredDomain` | `Id`, `MspAccountId`, `OrganizationId`, `Hostname`, `Port`, `RegistrableDomain`, `IsEnabled`, `CheckRequestedAt` (vérification demandée par un utilisateur, traitée par le Worker) |
 | `DomainMonitor` | `Id`, `MspAccountId`, `MonitoredDomainId`, `Kind`, `IntervalMinutes`, `IsEnabled`, `NextRunAt`, `LeaseId`, `LeaseExpiresAt` : au plus un moniteur par domaine et type de contrôle. Les champs du bail sont tous deux renseignés ou tous deux absents |
-| `MonitoringSettings` | `MspAccountId`, `CheckIntervalMinutes` (15 à 10 080), `SslEnabled`, `DnsEnabled`, `RegistrationEnabled` : un enregistrement par compte |
+| `MonitoringSettings` | `MspAccountId`, `CheckIntervalMinutes` (15 à 10 080), activation SSL, DNS et RDAP, notifications et rétention facultatives : un enregistrement par compte |
 | `SmtpSettings` | `MspAccountId`, serveur, port, chiffrement, expéditeur et identifiant ; le mot de passe est chiffré avec Data Protection et jamais affiché |
 | `NotificationMessage` | `MspAccountId`, organisation facultative, destinataire, contenu, état d'envoi, prochaine tentative et bail ; une ligne par destinataire |
 | `SslCertificateSnapshot` | `CheckedAt`, `Succeeded`, `Error`, `Subject`, `Issuer`, `NotBefore`, `NotAfter`, `Thumbprint` (SHA-256), `SubjectAlternativeNames`, `ChainValid`, `ChainStatus`, `HostnameMatches`, `CertificateChanged` |
@@ -123,7 +123,7 @@ erDiagram
 | `Alert` | `Id`, `MspAccountId`, `MonitoredDomainId`, `Type`, `Severity` (`Info`, `Warning`, `Critical`), `State` (`Open`, `Acknowledged`, `Resolved`), `Message`, `FirstSeenAt`, `LastSeenAt`, `AcknowledgedAt`, `ResolvedAt` |
 | `WorkerHeartbeat` | Une ligne (`monitoring`), écrite par le Worker uniquement : `StartedAt`, `LastSeenAt`, intervalles, `IsBusy`, `Host`, `Version`, `LastCycleAt`, `LastCycleChecks`, `LastCycleDurationMs`, `LastError`, `LastPruneAt`, `LastPruneDeleted` |
 | `WorkerControl` | Une ligne (`monitoring`), écrite par le Web : `PausedAt`, `RestartRequestedAt`, `CycleRequestedAt`, `PruneRequestedAt` |
-| `ServerSettings` | Une ligne (`Id` = 1), réglages de l'installation modifiés depuis la console serveur : `PublicRegistrationEnabled` (création de comptes MSP après le premier), `UpdatedAt` |
+| `ServerSettings` | Une ligne (`Id` = 1), réglages de l'installation : création publique après le premier MSP, écran d'inscription, accès aux adresses privées et date de modification |
 
 `WorkerHeartbeat` et `WorkerControl` sont globales à l'installation (pas de `MspAccountId`) : seule la console serveur y accède.
 
@@ -141,7 +141,7 @@ Chaque entité appartenant à un client porte directement un `MspAccountId` et i
 
 La base de données garantit la cohérence entre comptes : les clés étrangères vers `Organization` et `AppUser` sont composites (`MspAccountId`, `Id`). Un domaine ou un rattachement ne peut donc pas référencer une organisation ou un utilisateur d'un autre MSP.
 
-Les organisations sont gérées par l'administrateur MSP (`OrganizationService`, pages `/organizations`). Il peut configurer jusqu'à 50 adresses de notification par organisation ; elles sont isolées par les mêmes filtres locataires que l'organisation. Une organisation ne peut pas être supprimée tant qu'elle a des domaines ; ses rattachements sont supprimés avec elle.
+Les organisations sont gérées par l'administrateur MSP (`OrganizationService`, pages `/organizations`). Il peut renseigner leur fiche et configurer jusqu'à 50 adresses de notification ; ces données sont isolées par les mêmes filtres locataires que l'organisation. La fiche est lisible par les utilisateurs ayant accès à l'organisation ; l'accueil, les domaines et les alertes peuvent être filtrés par organisation. Une organisation ne peut pas être supprimée tant qu'elle a des domaines ; ses rattachements sont supprimés avec elle.
 
 Les utilisateurs sont aussi gérés par l'administrateur MSP (`UserManagementService`, pages `/users`). Il crée des opérateurs MSP ou des utilisateurs clients, choisit les organisations des utilisateurs clients, désactive ou réactive un compte, le déverrouille, réinitialise son mot de passe, ferme ses sessions, change son rôle et le supprime. Seuls les utilisateurs clients ont des rattachements. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
 
@@ -197,7 +197,7 @@ Pour chaque domaine, le Worker prend un verrou consultatif PostgreSQL pendant l'
 - **Redémarrage :** l'ordre arrête le processus ; c'est le gestionnaire de services (systemd, service Windows) qui le relance.
 - **Plusieurs instances :** les contrôles planifiés sont coordonnés en base. Le signe de vie et les ordres restent partagés : la console affiche le dernier état écrit, pas un état détaillé par instance.
 
-**Rétention.** Une fois par heure (ou sur ordre), `RetentionService` supprime les snapshots, alertes résolues et notifications envoyées plus anciens que `RetentionPeriod`, en gardant toujours le dernier snapshot de chaque type et domaine. Les notifications en attente ne sont pas supprimées par la rétention.
+**Rétention.** Une fois par heure (ou sur ordre), `RetentionService` applique la durée propre au compte ou, à défaut, `RetentionPeriod` ; il supprime les snapshots, alertes résolues et notifications envoyées plus anciens, en gardant toujours le dernier snapshot de chaque type et domaine. Les notifications en attente ne sont pas supprimées par la rétention. Les notifications d'alerte peuvent être suspendues par compte ; les messages en attente reprennent à la réactivation et les tests SMTP restent disponibles.
 
 ---
 

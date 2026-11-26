@@ -173,7 +173,7 @@ Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Pro
 
 1. Ouvrir l'URL de CertSight dans un navigateur.
 2. Créer le compte MSP et son administrateur via l'écran d'inscription. Ce premier compte est le propriétaire de l'installation : dès sa création, l'écran d'inscription disparaît et les autres utilisateurs se créent depuis **Utilisateurs**.
-3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). `Registration__Enabled=false` ferme l'inscription définitivement, y compris pour le premier compte.
+3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). Avant tout choix enregistré, `Registration__Enabled=false` bloque aussi la création du premier compte : laisser cette option activée pour le premier démarrage.
 4. Configurer le serveur SMTP et les destinataires par organisation, puis envoyer un e-mail de test depuis les paramètres. Actualiser la page pour suivre son état ; le Worker doit être actif.
 
 ---
@@ -205,7 +205,7 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | Clé | Projet | Défaut | Rôle |
 |---|---|---|---|
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
-| `Registration:Enabled` | Web | `true` | Autorise l'écran d'inscription : création du premier compte MSP, puis d'autres comptes si la console **Serveur** l'ouvre (`false` : la page d'inscription répond 404 dans tous les cas) |
+| `Registration:Enabled` | Web | `true` | Valeur initiale de l'écran d'inscription. L'administrateur du serveur peut ensuite l'activer ou le désactiver dans l'interface ; la création publique après le premier compte reste un réglage distinct |
 | `DataProtection:KeysPath` | Web, Worker | — | Dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des contrôles et notifications à traiter |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
@@ -214,10 +214,12 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `Monitoring:MaxParallelChecks` | Web, Worker | `8` | Nombre de domaines contrôlés simultanément par processus, toutes demandes confondues ; limite aussi les envois SMTP simultanés par Worker |
 | `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
-| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation de l'historique et des notifications envoyées (`00:00:00` = illimitée) |
-| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Désactive la garde anti-SSRF : tests et laboratoire uniquement (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
+| `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation par défaut de l'historique et des notifications envoyées (`00:00:00` = illimitée) ; personnalisable ou désactivable par compte dans **Paramètres** |
+| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Valeur initiale de l'autorisation des adresses privées et réservées ; modifiable par l'administrateur du serveur, uniquement pour un environnement de confiance (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
 
-L'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (menu **Paramètres**). Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS, les serveurs RDAP en HTTPS et le serveur SMTP configuré. Les connexions RDAP sont directes, sans proxy HTTP système, et leurs URL configurées doivent être HTTPS sans identifiants. Le certificat SMTP doit être reconnu par le système.
+L'intervalle, les types de contrôle, les notifications d'alerte et la rétention se règlent par compte MSP dans **Paramètres**. Les réglages de l'inscription et des réseaux privés enregistrés en base par l'administrateur du serveur priment sur leurs valeurs de configuration et s'appliquent sans redémarrage au Web et au Worker. Sans réglage enregistré, conserver les mêmes valeurs `Monitoring:AllowPrivateAddresses` dans les deux processus. La chaîne PostgreSQL, le dossier de clés et les autres paramètres techniques restent configurés au déploiement.
+
+Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS, les serveurs RDAP en HTTPS et le serveur SMTP configuré. Les connexions RDAP sont directes, sans proxy HTTP système, et leurs URL configurées doivent être HTTPS sans identifiants. Le certificat SMTP doit être reconnu par le système.
 
 Le dossier de clés doit être lisible et inscriptible par les comptes de service Web et Worker, et protégé contre les autres utilisateurs. Sous Linux, les clés ne sont pas chiffrées par défaut : protéger aussi leurs sauvegardes. Sous Windows, elles sont protégées par DPAPI à l'échelle de la machine : les services qui partagent ces clés doivent fonctionner sur cette machine. Après restauration sur une autre machine, utiliser un nouveau dossier de clés vide et ressaisir les mots de passe SMTP ; conserver la sauvegarde du trousseau d'origine. Activer ou changer ce dossier peut invalider les sessions Web existantes.
 

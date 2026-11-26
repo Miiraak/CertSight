@@ -20,11 +20,15 @@ public sealed class SmtpClientFactory : ISmtpClientFactory
 }
 
 public sealed class SmtpTransport(
-    ISmtpClientFactory clientFactory, IDataProtectionProvider protectionProvider, IOptions<MonitoringOptions> options)
+    ISmtpClientFactory clientFactory, IDataProtectionProvider protectionProvider, IOptions<MonitoringOptions> options,
+    ServerNetworkPolicy? networkPolicy = null)
 {
     public async Task SendAsync(SmtpSettings settings, NotificationMessage notification, CancellationToken cancellationToken)
     {
-        var address = await NetworkGuard.ResolveAsync(settings.Host, options.Value.AllowPrivateAddresses, cancellationToken);
+        var allowPrivate = networkPolicy is null
+            ? options.Value.AllowPrivateAddresses
+            : await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
+        var address = await NetworkGuard.ResolveAsync(settings.Host, allowPrivate, cancellationToken);
         using var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         await socket.ConnectAsync(new IPEndPoint(address, settings.Port), cancellationToken);
         using var client = clientFactory.Create();

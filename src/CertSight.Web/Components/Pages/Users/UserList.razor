@@ -58,7 +58,7 @@
                 <td>@user.Email</td>
                 <td>@RoleLabels.For(user.Role)</td>
                 <td>@(user.Organizations.Count == 0 ? "—" : string.Join(", ", user.Organizations.Select(o => o.Name)))</td>
-                <td>@(user.LastSignInAt is { } last ? last.ToLocalTime().ToString("g") : "jamais")</td>
+                <td data-sort-value="@(user.LastSignInAt?.ToString("O") ?? "")">@(user.LastSignInAt is { } last ? last.ToLocalTime().ToString("g") : "jamais")</td>
                 <td><UserStatus User="user" /></td>
                 <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="users/@user.Id">Gérer</a></td>
             </tr>

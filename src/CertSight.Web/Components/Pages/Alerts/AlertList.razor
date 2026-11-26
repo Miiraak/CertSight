@@ -3,7 +3,10 @@
 @using CertSight.Web.Components.Pages.Domains
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
+@using CertSight.Infrastructure.Tenancy
+@using CertSight.Web.Components.Pages.Organizations
 @inject AlertService Alerts
+@inject OrganizationService Organizations
 @inject NavigationManager NavigationManager
 
 <PageTitle>Alertes</PageTitle>
@@ -16,11 +19,13 @@
 </div>
 
 <ul class="nav nav-pills mb-3">
-    <li class="nav-item"><a class="nav-link @(Filter is null ? "active" : "")" href="alerts">En cours</a></li>
-    <li class="nav-item"><a class="nav-link @(Filter == "open" ? "active" : "")" href="alerts?filter=open">Ouvertes</a></li>
-    <li class="nav-item"><a class="nav-link @(Filter == "acknowledged" ? "active" : "")" href="alerts?filter=acknowledged">Prises en charge</a></li>
-    <li class="nav-item"><a class="nav-link @(Filter == "resolved" ? "active" : "")" href="alerts?filter=resolved">Résolues</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter is null ? "active" : "")" href="@FilterUrl(null)">En cours</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "open" ? "active" : "")" href="@FilterUrl("open")">Ouvertes</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "acknowledged" ? "active" : "")" href="@FilterUrl("acknowledged")">Prises en charge</a></li>
+    <li class="nav-item"><a class="nav-link @(Filter == "resolved" ? "active" : "")" href="@FilterUrl("resolved")">Résolues</a></li>
 </ul>
+
+<OrganizationFilter Organizations="organizations" Selected="OrganizationId" Action="alerts" Filter="@Filter" />
 
 @if (alerts.Count == 0)
 {
@@ -51,10 +56,10 @@ else
                 {
                     <tr>
                         <td><AlertBadges Severity="alert.Severity" /></td>
-                        <td>@alert.OrganizationName</td>
+                        <td><a href="organizations/@alert.OrganizationId">@alert.OrganizationName</a></td>
                         <td><a href="domains/@alert.DomainId"><HostnameLabel Hostname="@alert.Hostname" /></a></td>
                         <td>@alert.Message</td>
-                        <td>@alert.FirstSeenAt.ToLocalTime().ToString("g")</td>
+                        <td data-sort-value="@alert.FirstSeenAt.ToString("O")">@alert.FirstSeenAt.ToLocalTime().ToString("g")</td>
                         <td>@StateText(alert)</td>
                         <td class="text-end">
                             <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
@@ -83,6 +88,7 @@ else
 
 @code {
     private List<AlertListItem> alerts = [];
+    private List<Organization> organizations = [];
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -92,6 +98,23 @@ else
 
     [SupplyParameterFromQuery]
     private string? Filter { get; set; }
+
+    [SupplyParameterFromQuery]
+    private Guid? OrganizationId { get; set; }
+
+    private string FilterUrl(string? filter)
+    {
+        var parameters = new List<string>();
+        if (filter is not null)
+        {
+            parameters.Add($"filter={filter}");
+        }
+        if (OrganizationId is { } id)
+        {
+            parameters.Add($"organizationId={id}");
+        }
+        return parameters.Count == 0 ? "alerts" : $"alerts?{string.Join("&", parameters)}";
+    }
 
     private static string StateText(AlertListItem alert) => alert.State switch
     {
@@ -124,6 +147,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        var visible = await Organizations.ListAsync(HttpContext.RequestAborted);
+        if (OrganizationId is { } id && visible.All(o => o.Id != id))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
         AlertState? state = Filter switch
         {
             "open" => AlertState.Open,
@@ -131,6 +161,8 @@ else
             "resolved" => AlertState.Resolved,
             _ => null,
         };
-        alerts = await Alerts.ListAsync(state, unresolvedOnly: true, HttpContext.RequestAborted);
+        var loaded = await Alerts.ListAsync(state, unresolvedOnly: true, HttpContext.RequestAborted, OrganizationId);
+        organizations = visible;
+        alerts = loaded;
     }
 }

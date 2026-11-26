@@ -38,7 +38,7 @@ else
             @foreach (var organization in organizations)
             {
                 <tr>
-                    <td>@organization.Name</td>
+                    <td><a href="organizations/@organization.Id">@organization.Name</a></td>
                     <td class="text-end">
                         <a class="btn btn-sm btn-outline-secondary" href="organizations/@organization.Id/edit">Modifier</a>
                         <a class="btn btn-sm btn-outline-secondary" href="organizations/@organization.Id/notifications">Destinataires</a>

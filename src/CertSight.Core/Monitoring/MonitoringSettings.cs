@@ -8,6 +8,7 @@ public sealed class MonitoringSettings : ITenantOwned
     public const int DefaultIntervalMinutes = 360;
     public const int MinIntervalMinutes = 15;
     public const int MaxIntervalMinutes = 10080;
+    public const int MaxRetentionDays = 36500;
 
     private MonitoringSettings()
     {
@@ -33,6 +34,10 @@ public sealed class MonitoringSettings : ITenantOwned
 
     public bool RegistrationEnabled { get; private set; }
 
+    public bool? NotificationsEnabledOverride { get; private set; }
+
+    public TimeSpan? RetentionPeriodOverride { get; private set; }
+
     public TimeSpan CheckInterval => TimeSpan.FromMinutes(CheckIntervalMinutes);
 
     public CheckKinds EnabledKinds =>
@@ -46,5 +51,16 @@ public sealed class MonitoringSettings : ITenantOwned
         SslEnabled = sslEnabled;
         DnsEnabled = dnsEnabled;
         RegistrationEnabled = registrationEnabled;
+    }
+
+    public void ChangeFeatures(bool notificationsEnabled, TimeSpan? retentionPeriod)
+    {
+        if (retentionPeriod is { } period)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(period, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(period, TimeSpan.FromDays(MaxRetentionDays));
+        }
+        NotificationsEnabledOverride = notificationsEnabled;
+        RetentionPeriodOverride = retentionPeriod;
     }
 }

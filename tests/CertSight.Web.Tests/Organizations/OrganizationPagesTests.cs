@@ -33,14 +33,84 @@ public sealed partial class OrganizationPagesTests
         var afterDelete = await GetPageAsync(client, "/organizations", cancellationToken);
 
         Assert.Equal("/organizations", FormClient.RedirectPath(created));
-        Assert.Contains("<td>Client Alpha</td>", afterCreate, StringComparison.Ordinal);
+        Assert.Contains($"href=\"organizations/{id}\">Client Alpha</a>", afterCreate, StringComparison.Ordinal);
         Assert.Equal("/organizations", FormClient.RedirectPath(renamed));
-        Assert.Contains("<td>Client Beta</td>", afterRename, StringComparison.Ordinal);
+        Assert.Contains($"href=\"organizations/{id}\">Client Beta</a>", afterRename, StringComparison.Ordinal);
         Assert.DoesNotContain("Client Alpha", afterRename, StringComparison.Ordinal);
         Assert.Equal("/organizations", FormClient.RedirectPath(deleted));
         Assert.Contains("Aucune organisation", afterDelete, StringComparison.Ordinal);
         await using var context = database.CreateContext();
         Assert.Empty(await context.Organizations.IgnoreQueryFilters().ToListAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task AdminCanCreateEditAndViewOrganizationProfile()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var admin = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(admin, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+
+        using var created = await FormClient.SubmitAsync(admin, "/organizations/new", "create-organization",
+        [
+            new("Input.Name", " Client Alpha "),
+            new("Input.LegalName", "Alpha SA"),
+            new("Input.RegistrationNumber", "CHE-123"),
+            new("Input.ContactName", "Support Alpha"),
+            new("Input.ContactEmail", "support@example.ch"),
+            new("Input.ContactPhone", "+41 44 123 45 67"),
+            new("Input.Website", "https://example.ch"),
+            new("Input.AddressLine1", "Rue Centrale 1"),
+            new("Input.AddressLine2", "Bâtiment B"),
+            new("Input.PostalCode", "1000"),
+            new("Input.City", "Lausanne"),
+            new("Input.Country", "Suisse"),
+            new("Input.Notes", "<script>unsafe</script>"),
+        ], cancellationToken);
+        var id = Assert.Single(await ListIdsAsync(admin, cancellationToken));
+        var detail = await admin.GetStringAsync($"/organizations/{id}", cancellationToken);
+        var edit = await GetPageAsync(admin, $"/organizations/{id}/edit", cancellationToken);
+        using var updated = await FormClient.SubmitAsync(admin, $"/organizations/{id}/edit", "edit-organization",
+        [
+            new("Input.Name", "Client Alpha"),
+            new("Input.LegalName", "Alpha Sàrl"),
+            new("Input.ContactEmail", "new@example.ch"),
+            new("Input.City", "Genève"),
+        ], cancellationToken);
+        var afterUpdate = await GetPageAsync(admin, $"/organizations/{id}", cancellationToken);
+
+        Assert.Equal("/organizations", FormClient.RedirectPath(created));
+        Assert.Contains("Alpha SA", detail, StringComparison.Ordinal);
+        Assert.Contains("CHE-123", detail, StringComparison.Ordinal);
+        Assert.Contains("support@example.ch", detail, StringComparison.Ordinal);
+        Assert.Contains("Lausanne", detail, StringComparison.Ordinal);
+        Assert.Contains("&lt;script&gt;unsafe&lt;/script&gt;", detail, StringComparison.Ordinal);
+        Assert.Contains("Alpha SA", edit, StringComparison.Ordinal);
+        Assert.Equal("/organizations", FormClient.RedirectPath(updated));
+        Assert.Contains("Alpha Sàrl", afterUpdate, StringComparison.Ordinal);
+        Assert.Contains("new@example.ch", afterUpdate, StringComparison.Ordinal);
+        Assert.Contains("Genève", afterUpdate, StringComparison.Ordinal);
+        Assert.DoesNotContain("CHE-123", afterUpdate, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Input.ContactEmail", "not-an-email", "e-mail du contact n'est pas valide")]
+    [InlineData("Input.Website", "javascript:alert(1)", "site web doit être une adresse HTTP")]
+    public async Task InvalidProfileValuesAreRejected(string field, string value, string error)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var admin = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(admin, "Contoso IT", "admin@contoso.ch", Password, cancellationToken)).Dispose();
+
+        using var response = await FormClient.SubmitAsync(admin, "/organizations/new", "create-organization",
+            [new("Input.Name", "Client"), new(field, value)], cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(error, WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        Assert.Empty(await ListIdsAsync(admin, cancellationToken));
     }
 
     [Fact]
@@ -74,6 +144,7 @@ public sealed partial class OrganizationPagesTests
 
         var listOfB = await GetPageAsync(adminOfB, "/organizations", cancellationToken);
         using var editPage = await adminOfB.GetAsync($"/organizations/{id}/edit", cancellationToken);
+        using var detailPage = await adminOfB.GetAsync($"/organizations/{id}", cancellationToken);
         using var deletePage = await adminOfB.GetAsync($"/organizations/{id}/delete", cancellationToken);
         using var rename = await RenameAsync(adminOfB, id, "Hijacked", cancellationToken, tokenPath: "/organizations/new");
         using var notifications = await adminOfB.GetAsync($"/organizations/{id}/notifications", cancellationToken);
@@ -83,6 +154,7 @@ public sealed partial class OrganizationPagesTests
 
         Assert.DoesNotContain("Client A1", listOfB, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, editPage.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, detailPage.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, notifications.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, deletePage.StatusCode);
         // Refused before any change: the page renders no form to submit to.

@@ -1,0 +1,35 @@
+@using CertSight.Core.Tenancy
+
+<form method="get" action="@Action" class="row g-2 mb-3 align-items-end">
+    @if (!string.IsNullOrEmpty(Filter))
+    {
+        <input type="hidden" name="filter" value="@Filter" />
+    }
+    <div class="col-sm-6 col-lg-4">
+        <label for="organization-filter" class="form-label">Organisation</label>
+        <select id="organization-filter" name="organizationId" class="form-select">
+            <option value="" selected="@(Selected is null)">Toutes les organisations</option>
+            @foreach (var organization in Organizations)
+            {
+                <option value="@organization.Id" selected="@(Selected == organization.Id)">@organization.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-primary">Afficher</button>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Organization> Organizations { get; set; } = [];
+
+    [Parameter]
+    public Guid? Selected { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Action { get; set; } = "";
+
+    [Parameter]
+    public string? Filter { get; set; }
+}

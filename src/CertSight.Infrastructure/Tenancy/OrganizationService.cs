@@ -32,12 +32,16 @@ public sealed partial class OrganizationService(CertSightDbContext dbContext, IT
     public Task<Organization?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.Organizations.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
 
-    public async Task<Organization> CreateAsync(string name, CancellationToken cancellationToken)
+    public Task<Organization> CreateAsync(string name, CancellationToken cancellationToken) =>
+        CreateAsync(name, new OrganizationProfile(), cancellationToken);
+
+    public async Task<Organization> CreateAsync(string name, OrganizationProfile profile, CancellationToken cancellationToken)
     {
         var mspAccountId = tenant.MspAccountId
             ?? throw new InvalidOperationException("An organization can only be created for a tenant.");
 
         var organization = new Organization(mspAccountId, name);
+        organization.SetProfile(profile);
         dbContext.Organizations.Add(organization);
         await dbContext.SaveChangesAsync(cancellationToken);
         LogChanged(logger, organization.Id, "created", tenant.UserId, mspAccountId);
@@ -45,7 +49,10 @@ public sealed partial class OrganizationService(CertSightDbContext dbContext, IT
     }
 
     /// <returns><see langword="false"/> if the organization is not visible to the current tenant.</returns>
-    public async Task<bool> RenameAsync(Guid id, string name, CancellationToken cancellationToken)
+    public Task<bool> RenameAsync(Guid id, string name, CancellationToken cancellationToken) =>
+        UpdateAsync(id, name, null, cancellationToken);
+
+    public async Task<bool> UpdateAsync(Guid id, string name, OrganizationProfile? profile, CancellationToken cancellationToken)
     {
         var organization = await dbContext.Organizations.SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
         if (organization is null)
@@ -54,8 +61,12 @@ public sealed partial class OrganizationService(CertSightDbContext dbContext, IT
         }
 
         organization.Rename(name);
+        if (profile is not null)
+        {
+            organization.SetProfile(profile);
+        }
         await dbContext.SaveChangesAsync(cancellationToken);
-        LogChanged(logger, organization.Id, "renamed", tenant.UserId, organization.MspAccountId);
+        LogChanged(logger, organization.Id, "updated", tenant.UserId, organization.MspAccountId);
         return true;
     }
 
