@@ -26,6 +26,8 @@ public sealed partial class SmtpSettingsService(
 {
     public const string PasswordPurpose = "CertSight.SmtpPassword.v1";
 
+    public bool HasSharedKeysPath => !string.IsNullOrWhiteSpace(configuration["DataProtection:KeysPath"]);
+
     public async Task<SmtpSettingsValues?> GetAsync(CancellationToken cancellationToken)
     {
         var settings = await dbContext.SmtpSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
@@ -36,8 +38,9 @@ public sealed partial class SmtpSettingsService(
         string host, int port, SmtpSecurity security, string sender, string? username, string? password, CancellationToken cancellationToken)
     {
         var accountId = tenant.MspAccountId ?? throw new InvalidOperationException("SMTP settings require a tenant.");
-        if (string.IsNullOrWhiteSpace(configuration["DataProtection:KeysPath"]))
+        if (!HasSharedKeysPath)
         {
+            LogKeysPathMissing(logger, accountId);
             return SmtpSettingsResult.KeysPathMissing;
         }
 
@@ -79,4 +82,7 @@ public sealed partial class SmtpSettingsService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "SMTP settings saved for MSP account {MspAccountId} by {ActorId}.")]
     private static partial void LogSaved(ILogger logger, Guid mspAccountId, Guid? actorId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "SMTP settings rejected for MSP account {MspAccountId}: configure DataProtection:KeysPath in both Web and Worker.")]
+    private static partial void LogKeysPathMissing(ILogger logger, Guid mspAccountId);
 }

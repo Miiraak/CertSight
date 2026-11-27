@@ -22,7 +22,7 @@ Cette procédure unique part de zéro et vérifie, dans l'ordre : l'installation
 
 ## 2. Démarrer l'application
 
-1. Démarrer PostgreSQL et définir la chaîne de connexion du Web et du Worker (voir [development.md §2.2 et §2.3](development.md#22-démarrer-postgresql)).
+1. Démarrer PostgreSQL, puis définir la chaîne de connexion et le dossier de clés partagé du Web et du Worker (voir [development.md §2.2 et §2.3](development.md#22-démarrer-postgresql)). Le dossier de clés est nécessaire pour enregistrer les paramètres SMTP.
 2. Lancer le Web en environnement `Development` : il applique les migrations au démarrage.
 
    ```bash

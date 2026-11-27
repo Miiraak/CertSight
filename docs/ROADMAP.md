@@ -49,13 +49,13 @@ Durée indicative d'un sprint : **2 semaines**.
 
 Le POC correspond à la « première version exploitable » de la conception (§10.1). Il est atteint lorsqu'un utilisateur peut :
 
-- [ ] Se connecter à l'application.
-- [ ] Créer un compte MSP.
-- [ ] Créer des organisations.
-- [ ] Ajouter des domaines.
-- [ ] Lancer un contrôle SSL/TLS sur un domaine.
-- [ ] Consulter le résultat du contrôle (émetteur, dates, SAN, chaîne, correspondance du nom d'hôte).
-- [ ] Identifier visuellement les certificats arrivant à expiration (seuils 30 / 14 / 7 jours).
+- [x] Se connecter à l'application.
+- [x] Créer un compte MSP.
+- [x] Créer des organisations.
+- [x] Ajouter des domaines.
+- [x] Lancer un contrôle SSL/TLS sur un domaine.
+- [x] Consulter le résultat du contrôle (émetteur, dates, SAN, chaîne, correspondance du nom d'hôte).
+- [x] Identifier visuellement les certificats arrivant à expiration (seuils 30 / 14 / 7 jours).
 
 Limites assumées du POC : contrôles déclenchés manuellement, pas de DNS ni de RDAP, pas d'alertes ni d'e-mails.
 
@@ -66,16 +66,26 @@ Limites assumées du POC : contrôles déclenchés manuellement, pas de DNS ni d
 Le MVP est atteint lorsque l'ensemble des critères de réussite technique de la conception (§11) sont remplis :
 
 - [ ] L'application peut être installée et démarrée sur Windows et Linux à partir des artefacts de release.
-- [ ] PostgreSQL est correctement configuré via la procédure documentée.
-- [ ] L'authentification fonctionne, avec les rôles Administrateur MSP, Opérateur MSP et Utilisateur client.
-- [ ] Un compte MSP peut gérer plusieurs organisations.
-- [ ] Des domaines peuvent être ajoutés et surveillés (SSL/TLS, DNS, RDAP).
-- [ ] Les contrôles s'exécutent automatiquement en arrière-plan via le Worker.
-- [ ] Les résultats sont enregistrés, historisés et consultables.
-- [ ] Les alertes sont générées, dédupliquées et résolues automatiquement.
+- [x] PostgreSQL est correctement configuré via la procédure documentée.
+- [x] L'authentification fonctionne, avec les rôles Administrateur MSP, Opérateur MSP et Utilisateur client.
+- [x] Un compte MSP peut gérer plusieurs organisations.
+- [x] Des domaines peuvent être ajoutés et surveillés (SSL/TLS, DNS, RDAP).
+- [x] Les contrôles s'exécutent automatiquement en arrière-plan via le Worker.
+- [x] Les résultats sont enregistrés, historisés et consultables.
+- [x] Les alertes sont générées, dédupliquées et résolues automatiquement.
 - [x] Les notifications SMTP fonctionnent.
-- [ ] Les données sont isolées entre les comptes MSP (tests automatisés à l'appui).
-- [ ] Les principaux scénarios sont couverts par des tests automatisés exécutés en CI.
+- [x] Les données sont isolées entre les comptes MSP (tests automatisés à l'appui).
+- [x] Les principaux scénarios sont couverts par des tests automatisés exécutés en CI.
+
+Les cases cochées attestent l'implémentation et sa couverture automatisée,
+pas la publication d'une version. Les preuves se trouvent dans
+`AccountFlowTests`, `UserManagementTests`, `OrganizationPagesTests`,
+`DomainPagesTests`, `SslCertificateCheckerTests`, `DnsCheckerTests`,
+`RdapCheckerTests`, `MonitoringFlowTests`, `WorkerSchedulingTests`,
+`AlertFlowTests`, `SmtpDeliveryTests` et `TenantQueryFilterTests`.
+Le contrôle des archives est décrit dans [deployment.md §9](deployment.md#9-validation-avant-publication).
+La recette manuelle Windows/Linux (#47) et la release `v1.0.0` (#50) restent
+nécessaires pour déclarer le jalon MVP livré.
 
 ---
 
@@ -262,7 +272,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S06-08 | Jeu de données et scénario de démonstration MVP |
 | S06-09 | Version `v1.0.0` |
 
-> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). Restent la validation sur machines vierges (S06-06) et la version `v1.0.0` (S06-09).
+> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). S06-06 dispose d'un contrôle automatisé des archives Linux/Windows dans la CI et d'une [recette de services](deployment.md#9-validation-avant-publication) ; la validation manuelle sur machines vierges (#47) reste à consigner. La version `v1.0.0` et ses artefacts de release (#50, S06-09) ne sont pas encore publiés.
 
 **Critères d'acceptation :** les critères du [jalon MVP](#22-jalon-mvp--fin-du-sprint-06-v100).
 
