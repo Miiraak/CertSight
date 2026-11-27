@@ -115,6 +115,7 @@ jobs:
           ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight_smoke_linux;Username=certsight;Password=certsight
         run: |
           bash .github/scripts/package.sh 1.0.0-ci linux-x64
+          PGPASSWORD=certsight psql -h localhost -U certsight -d postgres -c 'CREATE DATABASE certsight_smoke_linux'
           dotnet dev-certs https --export-path "$RUNNER_TEMP/certsight-smoke.pfx" --password certsight-smoke
           python3 .github/scripts/smoke-test.py \
             artifacts/package/linux-x64/dist/certsight-1.0.0-ci-linux-x64.tar.gz \
@@ -178,6 +179,8 @@ jobs:
             Start-Sleep -Seconds 2
           }
           if (-not $ready) { throw 'PostgreSQL ne répond pas après 60 secondes.' }
+          & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'CREATE DATABASE certsight_smoke_windows'
+          if ($LASTEXITCODE -ne 0) { throw 'Création de la base de validation impossible.' }
 
       - name: Tester (unitaires et intégration)
         run: >-

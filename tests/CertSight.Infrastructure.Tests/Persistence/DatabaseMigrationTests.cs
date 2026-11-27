@@ -14,7 +14,7 @@ public sealed class DatabaseMigrationTests
     public async Task MigrationsApplyToEmptyDatabase()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var database = TestDatabase.Create();
+        await using var database = await TestDatabase.CreateAsync(cancellationToken);
         await using var context = database.CreateContext();
 
         await context.Database.MigrateAsync(cancellationToken);
@@ -29,7 +29,7 @@ public sealed class DatabaseMigrationTests
     public async Task AddingMonitorsPreservesExistingDomains()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var database = TestDatabase.Create();
+        await using var database = await TestDatabase.CreateAsync(cancellationToken);
         await using var context = database.CreateContext();
         var migrator = context.GetService<IMigrator>();
         await migrator.MigrateAsync("20261123233524_AddServerSettings", cancellationToken);
