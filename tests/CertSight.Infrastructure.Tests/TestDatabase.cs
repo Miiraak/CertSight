@@ -9,7 +9,7 @@ using Npgsql;
 namespace CertSight.Infrastructure.Tests;
 
 /// <summary>
-/// Dedicated PostgreSQL database, unique per test, created by the test (e.g. by migrations) and dropped on dispose.
+/// Dedicated PostgreSQL database, unique per test, explicitly created before migrations and dropped on dispose.
 /// Server from the <c>ConnectionStrings__CertSight</c> environment variable,
 /// or the development container described in docs/development.md.
 /// </summary>

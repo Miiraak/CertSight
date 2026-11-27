@@ -87,6 +87,12 @@ Le contrôle des archives est décrit dans [deployment.md §9](deployment.md#9-v
 La recette manuelle Windows/Linux (#47) et la release `v1.0.0` (#50) restent
 nécessaires pour déclarer le jalon MVP livré.
 
+Validation automatisée de livraison réussie sur le commit `5179dd0` :
+[exécution CI Windows/Linux](https://github.com/Miiraak/CertSight/actions/runs/46081331303).
+Les deux archives de prévisualisation ont passé les migrations, l'inscription
+HTTPS, l'enregistrement SMTP protégé et le démarrage du Worker ; cette preuve
+ne remplace pas la recette des services et du redémarrage de la machine.
+
 ---
 
 ## 3. Organisation du travail
