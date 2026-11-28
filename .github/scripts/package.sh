@@ -51,8 +51,8 @@ if [ "$rid" = "win-x64" ]; then
   fi
   "$iscc" -Q \
     "-DAppVersion=$version" "-DNumericVersion=${version%%-*}" \
-    "-DSourceDir=$(cygpath -w "$output/staging")" "-DOutputDir=$(cygpath -w "$output/dist")" \
-    "-DOutputBaseFilename=${name}-setup" "$(cygpath -w deploy/windows/certsight.iss)"
+    "-DSourceDir=$(cygpath -aw "$output/staging")" "-DOutputDir=$(cygpath -aw "$output/dist")" \
+    "-DOutputBaseFilename=${name}-setup" "$(cygpath -aw deploy/windows/certsight.iss)"
 else
   tar -czf "$output/dist/${name}.tar.gz" -C "$output/staging" .
 fi
