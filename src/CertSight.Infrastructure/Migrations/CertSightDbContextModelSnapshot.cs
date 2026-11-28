@@ -287,6 +287,9 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("AbandonedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
@@ -300,6 +303,10 @@ namespace CertSight.Infrastructure.Migrations
 
                     b.Property<bool>("LastAttemptFailed")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("LastFailure")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<DateTimeOffset?>("LeaseExpiresAt")
                         .HasColumnType("timestamp with time zone");
@@ -367,6 +374,10 @@ namespace CertSight.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
+
+                    b.Property<string>("SenderName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Username")
                         .HasMaxLength(254)

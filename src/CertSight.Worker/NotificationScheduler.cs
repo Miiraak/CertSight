@@ -26,8 +26,11 @@ public sealed partial class NotificationScheduler(
             var disabledAccounts = db.MonitoringSettings.IgnoreQueryFilters()
                 .Where(s => s.NotificationsEnabledOverride == false)
                 .Select(s => s.MspAccountId);
+            var configuredAccounts = db.SmtpSettings.IgnoreQueryFilters().Select(s => s.MspAccountId);
             candidates = await db.NotificationMessages.IgnoreQueryFilters()
-                .Where(m => m.SentAt == null && m.NextAttemptAt <= now && (m.LeaseExpiresAt == null || m.LeaseExpiresAt <= now)
+                .Where(m => m.SentAt == null && m.AbandonedAt == null && m.NextAttemptAt <= now
+                    && (m.LeaseExpiresAt == null || m.LeaseExpiresAt <= now)
+                    && configuredAccounts.Contains(m.MspAccountId)
                     && (m.OrganizationId == null || !disabledAccounts.Contains(m.MspAccountId)))
                 .OrderBy(m => m.NextAttemptAt).ThenBy(m => m.Id).Take(BatchSize)
                 .Select(m => new Candidate(m.Id, m.MspAccountId)).ToListAsync(cancellationToken);
@@ -61,7 +64,7 @@ public sealed partial class NotificationScheduler(
                 return;
             }
 
-            var sent = false;
+            Outcome? outcome = new(NotificationFailure.Unknown, false);
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -70,20 +73,28 @@ public sealed partial class NotificationScheduler(
                 scope.ServiceProvider.GetRequiredService<TenantContext>().SetSystem(candidate.AccountId);
                 var db = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
                 var notification = await db.NotificationMessages.SingleAsync(m => m.Id == candidate.Id && m.LeaseId == leaseId, deadline.Token);
-                var settings = await db.SmtpSettings.SingleAsync(deadline.Token);
-                await scope.ServiceProvider.GetRequiredService<SmtpTransport>().SendAsync(settings, notification, deadline.Token);
-                sent = true;
+                var settings = await db.SmtpSettings.SingleOrDefaultAsync(deadline.Token);
+                if (settings is null)
+                {
+                    outcome = new(NotificationFailure.SmtpNotConfigured, false);
+                }
+                else
+                {
+                    await scope.ServiceProvider.GetRequiredService<SmtpTransport>().SendAsync(settings, notification, deadline.Token);
+                    outcome = null;
+                }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                LogSendFailed(candidate.Id, ex.GetType().Name);
+                var (failure, permanent) = SmtpTransport.Classify(ex);
+                outcome = new(failure, permanent);
             }
             finally
             {
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 try
                 {
-                    await CompleteAsync(candidate, leaseId.Value, sent, cleanup.Token);
+                    await CompleteAsync(candidate, leaseId.Value, outcome, cleanup.Token);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || cleanup.IsCancellationRequested)
                 {
@@ -93,7 +104,7 @@ public sealed partial class NotificationScheduler(
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
-            LogSendFailed(candidate.Id, ex.GetType().Name);
+            LogLeaseFailed(candidate.Id, ex.GetType().Name);
         }
     }
 
@@ -109,7 +120,7 @@ public sealed partial class NotificationScheduler(
             FOR UPDATE SKIP LOCKED
             """).IgnoreQueryFilters().ToListAsync(cancellationToken)).SingleOrDefault();
         var now = timeProvider.GetUtcNow();
-        if (notification is null || notification.SentAt is not null || notification.NextAttemptAt > now || notification.LeaseExpiresAt > now)
+        if (notification is null || notification.SentAt is not null || notification.AbandonedAt is not null || notification.NextAttemptAt > now || notification.LeaseExpiresAt > now)
         {
             return null;
         }
@@ -127,7 +138,8 @@ public sealed partial class NotificationScheduler(
         return leaseId;
     }
 
-    private async Task CompleteAsync(Candidate candidate, Guid leaseId, bool sent, CancellationToken cancellationToken)
+    /// <param name="outcome"><see langword="null"/> when the server accepted the message.</param>
+    private async Task CompleteAsync(Candidate candidate, Guid leaseId, Outcome? outcome, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetSystem(candidate.AccountId);
@@ -138,23 +150,48 @@ public sealed partial class NotificationScheduler(
             throw new InvalidOperationException("Notification lease no longer belongs to this Worker.");
         }
 
-        if (sent)
+        if (outcome is null)
         {
             notification.MarkSent(timeProvider.GetUtcNow());
         }
         else
         {
-            notification.MarkFailed(timeProvider.GetUtcNow());
+            notification.MarkFailed(timeProvider.GetUtcNow(), outcome.Failure, outcome.Permanent);
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (outcome is null)
+        {
+            LogSent(notification.Id, candidate.AccountId);
+        }
+        else if (notification.AbandonedAt is null)
+        {
+            LogSendFailed(notification.Id, candidate.AccountId, outcome.Failure, notification.AttemptCount);
+        }
+        else
+        {
+            LogAbandoned(notification.Id, candidate.AccountId, outcome.Failure, notification.AttemptCount);
+        }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Notification {NotificationId} failed ({ErrorType}); it will be retried.")]
-    private partial void LogSendFailed(Guid notificationId, string errorType);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notification {NotificationId} sent for MSP account {MspAccountId}.")]
+    private partial void LogSent(Guid notificationId, Guid mspAccountId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Notification {NotificationId} for MSP account {MspAccountId} failed ({Failure}, attempt {Attempt}); it will be retried.")]
+    private partial void LogSendFailed(Guid notificationId, Guid mspAccountId, NotificationFailure failure, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Error,
+        Message = "Notification {NotificationId} for MSP account {MspAccountId} abandoned after attempt {Attempt} ({Failure}).")]
+    private partial void LogAbandoned(Guid notificationId, Guid mspAccountId, NotificationFailure failure, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Notification {NotificationId} could not be reserved ({ErrorType}); it will be retried.")]
+    private partial void LogLeaseFailed(Guid notificationId, string errorType);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Notification {NotificationId} could not be finalized ({ErrorType}); its lease will expire.")]
     private partial void LogCompletionFailed(Guid notificationId, string errorType);
 
     private sealed record Candidate(Guid Id, Guid AccountId);
+
+    private sealed record Outcome(NotificationFailure Failure, bool Permanent);
 }

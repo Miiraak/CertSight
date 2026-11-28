@@ -2,10 +2,21 @@ using CertSight.Core.Tenancy;
 
 namespace CertSight.Core.Monitoring;
 
+public enum NotificationStatus
+{
+    Pending,
+    Retrying,
+    Sent,
+    Abandoned,
+}
+
 public sealed class NotificationMessage : ITenantOwned
 {
     public const int SubjectMaxLength = 200;
     public const int BodyMaxLength = 2000;
+
+    /// <summary>Attempts after which a message is abandoned; with the backoff below, about four hours of retries.</summary>
+    public const int MaxAttempts = 10;
 
     private NotificationMessage()
     {
@@ -45,6 +56,14 @@ public sealed class NotificationMessage : ITenantOwned
     public Guid? LeaseId { get; private set; }
     public DateTimeOffset? LeaseExpiresAt { get; private set; }
     public bool LastAttemptFailed { get; private set; }
+    public NotificationFailure? LastFailure { get; private set; }
+    public DateTimeOffset? AbandonedAt { get; private set; }
+
+    public NotificationStatus Status =>
+        SentAt is not null ? NotificationStatus.Sent
+        : AbandonedAt is not null ? NotificationStatus.Abandoned
+        : LastAttemptFailed ? NotificationStatus.Retrying
+        : NotificationStatus.Pending;
 
     public void SetLease(Guid id, DateTimeOffset expiresAt)
     {
@@ -56,15 +75,23 @@ public sealed class NotificationMessage : ITenantOwned
     {
         SentAt = now.ToUniversalTime();
         LastAttemptFailed = false;
+        LastFailure = null;
         LeaseId = null;
         LeaseExpiresAt = null;
     }
 
-    public void MarkFailed(DateTimeOffset now)
+    /// <param name="permanent">The server refused the message for good (5xx on the recipient or content): no further attempt.</param>
+    public void MarkFailed(DateTimeOffset now, NotificationFailure failure, bool permanent = false)
     {
         AttemptCount++;
         LastAttemptFailed = true;
+        LastFailure = failure;
         NextAttemptAt = now.ToUniversalTime().AddMinutes(Math.Min(60, Math.Pow(2, Math.Min(AttemptCount - 1, 6))));
+        if (permanent || AttemptCount >= MaxAttempts)
+        {
+            AbandonedAt = now.ToUniversalTime();
+        }
+
         LeaseId = null;
         LeaseExpiresAt = null;
     }

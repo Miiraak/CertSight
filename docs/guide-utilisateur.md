@@ -56,7 +56,11 @@ La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier
 
 Si les notifications d'alerte sont désactivées, les nouvelles alertes ne produisent pas d'e-mail et les messages déjà en attente sont suspendus jusqu'à réactivation ; un envoi déjà commencé peut se terminer. Les e-mails de test restent disponibles. La rétention peut être désactivée ou réglée en jours pour le compte ; la dernière mesure de chaque type reste conservée.
 
-Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port, le mode STARTTLS ou TLS dès la connexion, l'expéditeur et, si nécessaire, les identifiants. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Saisir une adresse de test, cliquer sur **Envoyer un e-mail de test**, puis actualiser la page : elle indique si le message est en attente, envoyé ou en échec avec une nouvelle tentative prévue. L'envoi nécessite un Worker actif et non mis en pause.
+Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port (habituellement 587 avec STARTTLS, 465 avec TLS dès la connexion), le mode de chiffrement, l'adresse et, si souhaité, le nom affiché de l'expéditeur (« CertSight » par défaut), puis les identifiants si nécessaire. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Enregistrer relance aussitôt les messages en échec.
+
+Saisir une adresse de test, cliquer sur **Envoyer un e-mail de test**, puis actualiser la page. Un test au plus par minute est accepté. L'envoi nécessite un Worker actif et non mis en pause.
+
+La section **Derniers envois** liste les 20 derniers messages (tests et alertes) : en attente, envoyé, en échec avec la cause et l'heure de la prochaine tentative, ou abandonné. Un message est abandonné après 10 tentatives (environ quatre heures) ou dès que le serveur refuse définitivement le destinataire ; **Réessayer maintenant** relance tous les messages en échec ou abandonnés. **Supprimer la configuration** efface les paramètres et le mot de passe : les alertes ne produisent alors plus d'e-mail.
 
 Dans **Organisations → Destinataires**, l'administrateur définit les adresses de chaque organisation. Un message est mis en file à l'ouverture ou à l'escalade d'une alerte, pas à chaque contrôle. Les envois en échec sont réessayés automatiquement ; un doublon reste possible après une panne survenant juste après l'acceptation par le serveur SMTP.
 
@@ -188,7 +192,8 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 | Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
-| E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Vérifier le Worker, le réseau et les paramètres SMTP ; consulter les journaux du Worker, puis attendre la nouvelle tentative |
+| E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Lire la cause affichée dans **Derniers envois** ; vérifier le Worker, le réseau et les paramètres SMTP, puis enregistrer les paramètres ou cliquer sur **Réessayer maintenant** |
+| Cause « mot de passe illisible par le Worker » | Le Worker n'utilise pas le même dossier de clés Data Protection que le Web | Configurer le même `DataProtection:KeysPath` dans les deux services, redémarrer, puis enregistrer à nouveau le mot de passe |
 | Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | `DataProtection:KeysPath` absent de la configuration du Web | Configurer le même chemin absolu dans le Web et le Worker, protéger le dossier puis redémarrer les deux ; [production §8](deployment.md#8-référence-de-configuration), [développement §2.3](development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées) |
 | « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md#34-services)) |
 | Le menu **Serveur** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
@@ -197,7 +202,7 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 
 ## 7. Limites connues
 
-- Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi ou à la suppression de leur organisation.
+- Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi, leur abandon (purgé ensuite par la rétention) ou la suppression de leur organisation.
 - La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le redémarrage repose sur le gestionnaire de services.

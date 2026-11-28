@@ -87,6 +87,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         {
             var organization = await context.Organizations.SingleAsync(cancellationToken);
             Assert.True(organization.TrySetNotificationRecipients(["alerts@example.com"]));
+            context.SmtpSettings.Add(Smtp(_accountA.Id));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -104,12 +105,32 @@ public sealed class AlertFlowTests : IAsyncLifetime
             Assert.All(notifications, m => Assert.Equal("alerts@example.com", m.Recipient));
             Assert.Contains("nouvelle alerte", notifications[0].Subject, StringComparison.Ordinal);
             Assert.Contains("escalade", notifications[1].Subject, StringComparison.Ordinal);
+            Assert.Contains("critique", notifications[1].Subject, StringComparison.Ordinal);
         }
 
         await using var other = _database.CreateContext(TestTenant.For(_accountB.Id, Guid.NewGuid(), Roles.MspAdmin));
         Assert.Empty(await other.NotificationMessages.ToListAsync(cancellationToken));
         await using var client = _database.CreateContext(TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.ClientUser));
         Assert.Empty(await client.NotificationMessages.ToListAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task AlertsQueueNoEmailWithoutSmtpServer()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenant = TestTenant.For(_accountA.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            Assert.True((await context.Organizations.SingleAsync(cancellationToken)).TrySetNotificationRecipients(["alerts@example.com"]));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        _checks.Ssl = Certificate(_start.AddDays(10));
+        await RunAsync(_start, CheckKinds.Ssl);
+
+        await using var check = _database.CreateContext(tenant);
+        Assert.Single(await check.Alerts.ToListAsync(cancellationToken));
+        Assert.Empty(await check.NotificationMessages.ToListAsync(cancellationToken));
     }
 
     [Fact]
@@ -120,6 +141,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         await using (var context = _database.CreateContext(tenant))
         {
             Assert.True((await context.Organizations.SingleAsync(cancellationToken)).TrySetNotificationRecipients(["alerts@example.com"]));
+            context.SmtpSettings.Add(Smtp(_accountA.Id));
             var service = new MonitoringSettingsService(context, tenant, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
             await service.SaveFeaturesAsync(new(false, null), cancellationToken);
         }
@@ -242,6 +264,13 @@ public sealed class AlertFlowTests : IAsyncLifetime
         tenant.SetSystem(_accountA.Id);
         await using var context = _database.CreateContext(tenant);
         return await context.Alerts.AsNoTracking().ToListAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static SmtpSettings Smtp(Guid accountId)
+    {
+        var settings = new SmtpSettings(accountId);
+        settings.Change("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", null, null);
+        return settings;
     }
 
     private static SslCheckResult Certificate(DateTimeOffset notAfter) =>

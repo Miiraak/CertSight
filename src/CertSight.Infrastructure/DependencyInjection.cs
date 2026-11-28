@@ -86,7 +86,7 @@ public static class DependencyInjection
         services.AddScoped<SmtpSettingsService>();
         services.AddSingleton<ISmtpClientFactory, SmtpClientFactory>();
         services.AddScoped<SmtpTransport>();
-        services.AddScoped<NotificationTestService>();
+        services.AddScoped<NotificationOutboxService>();
         services.AddScoped<ManualCheckService>();
         services.AddSingleton<WorkerHeartbeatService>();
         services.AddScoped<WorkerControlService>();

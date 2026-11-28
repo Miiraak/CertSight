@@ -14,6 +14,7 @@ using CertSight.Worker;
 using MailKit.Net.Smtp;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -95,6 +96,7 @@ public sealed class SmtpDeliveryTests
         {
             var failed = await context.NotificationMessages.SingleAsync(cancellationToken);
             Assert.True(failed.LastAttemptFailed);
+            Assert.Equal(NotificationFailure.HostRejected, failed.LastFailure);
             Assert.Equal(1, failed.AttemptCount);
             Assert.Null(failed.SentAt);
             Assert.Equal(now.AddMinutes(1), failed.NextAttemptAt);
@@ -130,6 +132,111 @@ public sealed class SmtpDeliveryTests
         }
     }
 
+    [Fact]
+    public async Task PermanentRejectionIsAbandonedUntilRetriedWhileUnconfiguredAccountsWait()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var server = new TestSmtpServer(SmtpSecurity.Tls, recipientReply: "550 5.1.1 No such user");
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var clock = new FixedTime(now);
+        var configured = new MspAccount("MSP A", now);
+        var unconfigured = new MspAccount("MSP B", now);
+        var settings = new SmtpSettings(configured.Id);
+        settings.Change("127.0.0.1", server.Port, SmtpSecurity.Tls, "sender@example.com", null, null);
+        await using (var context = database.CreateContext())
+        {
+            context.AddRange(configured, unconfigured, settings,
+                new NotificationMessage(configured.Id, null, "unknown@example.com", "Test", "Body", now),
+                new NotificationMessage(unconfigured.Id, null, "waiting@example.com", "Test", "Body", now));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var options = new MonitoringOptions { AllowPrivateAddresses = true, CheckTimeout = TimeSpan.FromSeconds(10) };
+        using var provider = CreateServices(database, options, new EphemeralDataProtectionProvider(), server.CreateClient);
+        var scheduler = new NotificationScheduler(provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(options),
+            clock, NullLogger<NotificationScheduler>.Instance);
+        await scheduler.ProcessAsync(cancellationToken);
+        clock.Now = now.AddDays(1);
+        await scheduler.ProcessAsync(cancellationToken);
+
+        var tenantA = TestTenant.For(configured.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using (var context = database.CreateContext(TestTenant.For(unconfigured.Id, Guid.NewGuid(), Roles.MspAdmin)))
+        {
+            var waiting = await context.NotificationMessages.SingleAsync(cancellationToken);
+            Assert.Equal(NotificationStatus.Pending, waiting.Status);
+            Assert.Equal(0, waiting.AttemptCount);
+        }
+
+        await using (var context = database.CreateContext(tenantA))
+        {
+            var rejected = await context.NotificationMessages.SingleAsync(cancellationToken);
+            Assert.Equal(NotificationStatus.Abandoned, rejected.Status);
+            Assert.Equal(NotificationFailure.RecipientRejected, rejected.LastFailure);
+            Assert.Equal(1, rejected.AttemptCount);
+
+            var outbox = new NotificationOutboxService(context, tenantA, clock, NullLogger<NotificationOutboxService>.Instance);
+            var listed = Assert.Single(await outbox.ListRecentAsync(cancellationToken));
+            Assert.Equal((NotificationStatus.Abandoned, NotificationFailure.RecipientRejected), (listed.Status, listed.LastFailure));
+            Assert.Equal(1, await outbox.CountFailedAsync(cancellationToken));
+            Assert.Equal(1, await outbox.RetryFailedAsync(cancellationToken));
+        }
+
+        await using (var context = database.CreateContext(tenantA))
+        {
+            var retried = await context.NotificationMessages.SingleAsync(cancellationToken);
+            Assert.Equal(NotificationStatus.Pending, retried.Status);
+            Assert.Equal(0, retried.AttemptCount);
+            Assert.Equal(clock.Now, retried.NextAttemptAt);
+        }
+    }
+
+    [Fact]
+    public async Task TestMessagesAreThrottledAndSavingSettingsRetriesFailuresAtOnce()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var clock = new FixedTime(now);
+        var account = new MspAccount("MSP", now);
+        var settings = new SmtpSettings(account.Id);
+        settings.Change("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", null, null);
+        var failed = new NotificationMessage(account.Id, null, "old@example.com", "Old", "Body", now.AddHours(-1));
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            failed.MarkFailed(now, NotificationFailure.AuthenticationFailed);
+        }
+
+        Assert.True(failed.NextAttemptAt > now + NotificationOutboxService.TestInterval);
+        await using (var context = database.CreateContext())
+        {
+            context.AddRange(account, settings, failed);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var tenant = TestTenant.For(account.Id, Guid.NewGuid(), Roles.MspAdmin);
+        await using var tenantContext = database.CreateContext(tenant);
+        var outbox = new NotificationOutboxService(tenantContext, tenant, clock, NullLogger<NotificationOutboxService>.Instance);
+        Assert.Equal(NotificationTestResult.Queued, await outbox.QueueTestAsync("test@example.com", cancellationToken));
+        Assert.Equal(NotificationTestResult.TooFrequent, await outbox.QueueTestAsync("test@example.com", cancellationToken));
+        clock.Now = now + NotificationOutboxService.TestInterval;
+        Assert.Equal(NotificationTestResult.Queued, await outbox.QueueTestAsync("test@example.com", cancellationToken));
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["DataProtection:KeysPath"] = "/configured/keys" }).Build();
+        var service = new SmtpSettingsService(tenantContext, tenant, new EphemeralDataProtectionProvider(), configuration, clock,
+            NullLogger<SmtpSettingsService>.Instance);
+        Assert.Equal(SmtpSettingsResult.Saved, await service.SaveAsync(
+            "smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", "Supervision", null, null, cancellationToken));
+        Assert.Equal(clock.Now, (await tenantContext.NotificationMessages.AsNoTracking()
+            .SingleAsync(m => m.Id == failed.Id, cancellationToken)).NextAttemptAt);
+        Assert.Equal("Supervision", (await service.GetAsync(cancellationToken))?.SenderName);
+
+        Assert.True(await service.DeleteAsync(cancellationToken));
+        Assert.Null(await service.GetAsync(cancellationToken));
+        Assert.Equal(NotificationTestResult.SmtpNotConfigured, await outbox.QueueTestAsync("test@example.com", cancellationToken));
+    }
+
     private static ServiceProvider CreateServices(
         TestDatabase database, MonitoringOptions options, IDataProtectionProvider protector, Func<SmtpClient> createClient) =>
         new ServiceCollection()
@@ -162,11 +269,13 @@ public sealed class SmtpDeliveryTests
         private readonly X509Certificate2 _certificate;
         private readonly Task _serve;
         private readonly SmtpSecurity _security;
+        private readonly string _recipientReply;
         private int _messages;
 
-        public TestSmtpServer(SmtpSecurity security)
+        public TestSmtpServer(SmtpSecurity security, string recipientReply = "250 OK")
         {
             _security = security;
+            _recipientReply = recipientReply;
             using var rsa = RSA.Create(2048);
             var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             var names = new SubjectAlternativeNameBuilder();
@@ -237,10 +346,13 @@ public sealed class SmtpDeliveryTests
                         Authentication.TrySetResult(Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])));
                         await writer.WriteLineAsync("235 Authenticated");
                     }
-                    else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase)
-                        || line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+                    else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase))
                     {
                         await writer.WriteLineAsync("250 OK");
+                    }
+                    else if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await writer.WriteLineAsync(_recipientReply);
                     }
                     else if (line.Equals("DATA", StringComparison.OrdinalIgnoreCase))
                     {
@@ -268,6 +380,10 @@ public sealed class SmtpDeliveryTests
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+            }
+            catch (IOException)
+            {
+                // The client may drop the connection without QUIT after a rejected command.
             }
         }
 

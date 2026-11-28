@@ -39,7 +39,7 @@ public sealed class RetentionService(CertSightDbContext dbContext, IOptions<Moni
             .Where(a => a.State == AlertState.Resolved && a.ResolvedAt < cutoff)
             .ExecuteDeleteAsync(cancellationToken);
         deleted += await dbContext.NotificationMessages
-            .Where(m => m.SentAt != null && m.SentAt < cutoff)
+            .Where(m => (m.SentAt != null && m.SentAt < cutoff) || (m.AbandonedAt != null && m.AbandonedAt < cutoff))
             .ExecuteDeleteAsync(cancellationToken);
         return deleted;
     }

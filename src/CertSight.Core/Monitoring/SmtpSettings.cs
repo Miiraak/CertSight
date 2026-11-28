@@ -13,6 +13,8 @@ public sealed class SmtpSettings : ITenantOwned
     public const int HostMaxLength = 253;
     public const int UsernameMaxLength = 254;
     public const int ProtectedPasswordMaxLength = 4096;
+    public const int SenderNameMaxLength = 100;
+    public const string DefaultSenderName = "CertSight";
 
     private SmtpSettings()
     {
@@ -32,11 +34,14 @@ public sealed class SmtpSettings : ITenantOwned
 
     public string Sender { get; private set; }
 
+    public string? SenderName { get; private set; }
+
     public string? Username { get; private set; }
 
     public string? ProtectedPassword { get; private set; }
 
-    public void Change(string host, int port, SmtpSecurity security, string sender, string? username, string? protectedPassword)
+    public void Change(
+        string host, int port, SmtpSecurity security, string sender, string? username, string? protectedPassword, string? senderName = null)
     {
         host = Validate.Text(host, HostMaxLength);
         sender = Validate.Text(sender, EmailAddressValidator.MaxLength);
@@ -57,6 +62,12 @@ public sealed class SmtpSettings : ITenantOwned
             throw new ArgumentException("Invalid sender address.", nameof(sender));
         }
 
+        senderName = string.IsNullOrWhiteSpace(senderName) ? null : Validate.Text(senderName, SenderNameMaxLength);
+        if (senderName is not null && senderName.Any(char.IsControl))
+        {
+            throw new ArgumentException("Invalid sender name.", nameof(senderName));
+        }
+
         username = string.IsNullOrWhiteSpace(username) ? null : Validate.Text(username, UsernameMaxLength);
         if (username is null && protectedPassword is not null || username is not null && string.IsNullOrEmpty(protectedPassword))
         {
@@ -72,6 +83,7 @@ public sealed class SmtpSettings : ITenantOwned
         Port = port;
         Security = security;
         Sender = sender;
+        SenderName = senderName;
         Username = username;
         ProtectedPassword = protectedPassword;
     }
