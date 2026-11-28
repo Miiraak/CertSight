@@ -136,7 +136,12 @@ La CI construit aussi les archives autonomes avec le même script que la release
 (`.github/scripts/package.sh`), les extrait dans un dossier temporaire et vérifie
 les migrations (deux passages), l'inscription HTTPS, l'enregistrement SMTP avec
 un trousseau persistant et un cycle du Worker. Aucun domaine externe ni e-mail
-réel n'est sollicité. Les archives validées sont disponibles sept jours dans
+réel n'est sollicité. Sous Windows, le script compile aussi l'installeur
+(`deploy/windows/certsight.iss`, Inno Setup 6 préinstallé sur le runner) ; la CI
+l'exécute en mode silencieux, vérifie les services, HTTPS et le Worker, le
+réexécute en mise à jour puis le désinstalle. Pour construire localement le
+paquet Windows, installer [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+Les archives et l'installeur validés sont disponibles sept jours dans
 les artefacts `preview-linux-x64` et `preview-win-x64` du workflow CI ;
 ce sont des versions de prévisualisation, pas une release `v1.0.0`.
 Ce contrôle ne remplace pas la validation manuelle des services décrite dans
@@ -190,9 +195,9 @@ Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les dom
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows), couverture de code (≥ 80 % sur `CertSight.Core`) |
+| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows), couverture de code (≥ 80 % sur `CertSight.Core`), archives autonomes validées, installeur Windows installé, mis à jour et désinstallé |
 | `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
-| `release.yml` | Tag `vX.Y.Z` | Tests, publication autonome Windows/Linux, release GitHub |
+| `release.yml` | Tag `vX.Y.Z` | CI complète, archives Windows/Linux, installeur `-setup.exe`, sommes de contrôle, release GitHub |
 
 La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulnérabilité connue. Corriger en mettant à jour sa version dans `Directory.Packages.props`.
 

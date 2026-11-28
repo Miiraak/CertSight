@@ -40,6 +40,19 @@ cp -r docs "$output/staging/"
 name="certsight-${version}-${rid}"
 if [ "$rid" = "win-x64" ]; then
   (cd "$output/staging" && 7z a -tzip "../dist/${name}.zip" . > /dev/null)
+  # Windows installer (Inno Setup 6, preinstalled on GitHub Windows runners): docs/deployment.md §4.6.
+  iscc="$(command -v iscc || command -v ISCC || true)"
+  for candidate in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "${LOCALAPPDATA:-}/Programs/Inno Setup 6/ISCC.exe"; do
+    if [ -z "$iscc" ] && [ -f "$candidate" ]; then iscc="$candidate"; fi
+  done
+  if [ -z "$iscc" ]; then
+    echo "Inno Setup 6 (ISCC.exe) not found: required to build the Windows installer." >&2
+    exit 1
+  fi
+  "$iscc" -Q \
+    "-DAppVersion=$version" "-DNumericVersion=${version%%-*}" \
+    "-DSourceDir=$(cygpath -aw "$output/staging")" "-DOutputDir=$(cygpath -aw "$output/dist")" \
+    "-DOutputBaseFilename=${name}-setup" "$(cygpath -aw deploy/windows/certsight.iss)"
 else
   tar -czf "$output/dist/${name}.tar.gz" -C "$output/staging" .
 fi
