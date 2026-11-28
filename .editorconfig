@@ -55,3 +55,6 @@ dotnet_naming_style.underscore_camel_case.required_prefix = _
 
 [src/CertSight.Infrastructure/Migrations/*.cs]
 generated_code = true
+
+[*.iss]
+charset = utf-8-bom

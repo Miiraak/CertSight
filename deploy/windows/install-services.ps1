@@ -6,7 +6,9 @@
     Procédure complète : docs/deployment.md §4.
     À exécuter dans une console PowerShell administrateur, après avoir extrait l'archive dans -InstallDir,
     défini les variables d'environnement machine (§4.2) et appliqué les migrations (§4.3).
-    Le script est réexécutable : il met à jour les services existants. Les deux services redémarrent seuls
+    Le script est réexécutable : il met à jour les services existants et leur recopie la configuration
+    machine (variables contenant « __ », ASPNETCORE_* et DOTNET_*) ; le réexécuter après toute modification
+    de ces variables. Les deux services redémarrent seuls
     après un arrêt inattendu ou un redémarrage du Worker demandé depuis la console Serveur.
 
 .PARAMETER InstallDir
@@ -67,6 +69,13 @@ if ([string]::IsNullOrWhiteSpace($keysPath) -or $keysPath -notmatch '^(?:[A-Za-z
     throw 'DataProtection__KeysPath doit désigner un dossier existant par un chemin absolu : voir docs/deployment.md §4.2.'
 }
 
+# Services see machine variables defined after boot only after a reboot: copy the configuration
+# (names with "__", ASPNETCORE_*, DOTNET_*) into each service's own environment.
+$configuration = @([Environment]::GetEnvironmentVariables('Machine').GetEnumerator() |
+    Where-Object { $_.Key -match '^[A-Za-z][A-Za-z0-9]*__' -or $_.Key -match '^(ASPNETCORE|DOTNET)_' } |
+    Sort-Object Key |
+    ForEach-Object { '{0}={1}' -f $_.Key, $_.Value })
+
 foreach ($service in $services) {
     if (-not (Test-Path $service.Exe)) {
         throw "Fichier introuvable : $($service.Exe). Extraire l'archive dans $InstallDir."
@@ -85,6 +94,9 @@ foreach ($service in $services) {
         New-Service -Name $service.Name -DisplayName $service.DisplayName -StartupType Automatic -BinaryPathName $binaryPath | Out-Null
         Write-Host "Service $($service.Name) créé."
     }
+
+    New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name Environment `
+        -PropertyType MultiString -Value $configuration -Force | Out-Null
 
     # Reprise : redémarrage après 5 s après un plantage ou un arrêt avec code non nul (redémarrage du Worker).
     Invoke-Sc failure $service.Name reset= 86400 actions= restart/5000/restart/5000/restart/5000

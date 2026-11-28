@@ -23,6 +23,7 @@ Chaque version publiée sur la page [Releases](https://github.com/Miiraak/CertSi
 |---|---|
 | `certsight-<version>-linux-x64.tar.gz` | Linux x64 |
 | `certsight-<version>-win-x64.zip` | Windows x64 |
+| `certsight-<version>-win-x64-setup.exe` | Windows x64 : installeur (§4.6) |
 | `SHA256SUMS.txt` | Sommes de contrôle |
 
 Les applications sont publiées en mode autonome : aucun runtime .NET n'est à installer.
@@ -126,7 +127,9 @@ Placer un reverse proxy HTTPS (Nginx, Caddy ou Apache) **sur la même machine** 
 
 ## 4. Installation sous Windows (services)
 
-Dans une console PowerShell administrateur :
+L'installeur `certsight-<version>-win-x64-setup.exe` automatise §4.1 à §4.4 :
+voir §4.6. Procédure manuelle avec l'archive, dans une console PowerShell
+administrateur :
 
 ### 4.1. Fichiers
 
@@ -166,13 +169,60 @@ C:\CertSight\deploy\install-services.ps1 -InstallDir C:\CertSight -Urls https://
 ```
 
 Le script refuse l'installation si la chaîne de connexion machine ou le dossier
-de clés partagé (chemin absolu existant) manque. Il est réexécutable après une
-mise à jour ; `-Uninstall` supprime les deux services sans toucher aux fichiers
-ni à la base.
+de clés partagé (chemin absolu existant) manque. Un service ne voit les
+variables machine créées après le démarrage de Windows qu'après un redémarrage :
+le script recopie donc dans chaque service les variables de configuration
+machine (noms contenant `__`, `ASPNETCORE_*`, `DOTNET_*`). Le réexécuter après
+toute modification de ces variables et après une mise à jour ; `-Uninstall`
+supprime les deux services sans toucher aux fichiers ni à la base.
 
 ### 4.5. HTTPS
 
 Configurer le certificat HTTPS de Kestrel dans `C:\CertSight\web\appsettings.Production.json` (section `Kestrel:Certificates:Default`), ou placer CertSight derrière IIS / un reverse proxy local configuré comme en §3.5.
+
+### 4.6. Installeur
+
+Prérequis : la base PostgreSQL de §2. Exécuter
+`certsight-<version>-win-x64-setup.exe` en administrateur et renseigner :
+
+1. le dossier d'installation (par défaut `C:\CertSight`) ;
+2. la connexion PostgreSQL (serveur, port, base, utilisateur, mot de passe) ;
+3. les adresses d'écoute (par défaut `https://0.0.0.0:443`) et le certificat
+   PFX avec son mot de passe. Le fichier PFX reste à son emplacement : le
+   placer dans un dossier réservé aux administrateurs. Derrière un reverse
+   proxy local (§4.5), indiquer `http://127.0.0.1:5000` sans certificat.
+
+L'installeur arrête les services existants, applique les migrations (il
+s'interrompt sans rien modifier si la base est injoignable), copie les
+fichiers, définit les variables machine de §4.2 (dossier de clés
+`C:\ProgramData\CertSight\keys` restreint comme en §4.2, s'il n'existe pas),
+puis exécute `install-services.ps1`. Le journal d'installation est écrit dans
+`%TEMP%\Setup Log *.txt`.
+
+**Mise à jour** : exécuter l'installeur de la nouvelle version. Laisser le mot
+de passe PostgreSQL vide conserve la connexion et le certificat existants ;
+sauvegarder auparavant selon §7.
+
+**Désinstallation** : *Paramètres → Applications → CertSight*. Les services et
+les fichiers sont supprimés ; la base, le dossier de clés et les variables
+machine sont conservés.
+
+**Installation silencieuse** (les mots de passe apparaissent dans la ligne de
+commande : réserver cet usage à un outil de déploiement) :
+
+```powershell
+.\certsight-<version>-win-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART `
+  /DIR="C:\CertSight" /DBHOST=<serveur> /DBPORT=5432 /DBNAME=certsight /DBUSER=certsight `
+  /DBPASSWORD=<mot-de-passe-fort> /URLS=https://0.0.0.0:443 `
+  /CERTPATH="C:\ProgramData\CertSight\certificat.pfx" /CERTPASSWORD=<mot-de-passe-pfx>
+```
+
+Code de sortie `0` : installation réussie ; `7` : base injoignable ou
+paramètre invalide (rien n'est modifié) ; `1` : services non installés
+(voir le journal).
+
+L'installeur n'est pas signé : Windows SmartScreen peut demander une
+confirmation. Vérifier son empreinte dans `SHA256SUMS.txt` (§1).
 
 ---
 
@@ -274,9 +324,11 @@ applique deux fois le bundle sur une base jetable, démarre les exécutables en
 `Production`, crée le premier MSP via HTTPS, enregistre un mot de passe SMTP
 protégé et vérifie un cycle du Worker lu par le Web. Linux utilise PostgreSQL 18 ;
 Windows utilise la version préinstallée du runner (actuellement 17).
-Les guides sont inclus dans chaque archive. Ce test valide les exécutables et
-les migrations, pas l'installation systemd, le gestionnaire de services Windows,
-le reverse proxy ni la délivrabilité d'un serveur SMTP réel.
+Les guides sont inclus dans chaque archive. Sous Windows, la CI exécute aussi
+l'installeur en mode silencieux (§4.6) : services démarrés, HTTPS, signe de vie
+du Worker, mise à jour conservant la configuration, puis désinstallation. Ces
+tests ne valident ni l'installation systemd, ni le reverse proxy, ni la
+délivrabilité d'un serveur SMTP réel.
 
 Avant le tag `v1.0.0`, exécuter la recette suivante **sur une machine Linux vierge
 et une machine Windows vierge**, avec PostgreSQL 18 et les archives du commit

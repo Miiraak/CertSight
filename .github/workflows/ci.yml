@@ -139,11 +139,11 @@ jobs:
           retention-days: 14
 
   windows:
-    name: Windows — build, tests et déploiement
+    name: Windows — build, tests, archive et installeur
     needs: detect
     if: needs.detect.outputs.solution != ''
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       SOLUTION: ${{ needs.detect.outputs.solution }}
       ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=root
@@ -198,6 +198,63 @@ jobs:
           python .github/scripts/smoke-test.py \
             artifacts/package/win-x64/dist/certsight-1.0.0-ci-win-x64.zip \
             "$RUNNER_TEMP/certsight-smoke.pfx"
+
+      # Installation silencieuse réelle : services Windows, HTTPS, mise à jour, désinstallation (docs/deployment.md §4.6).
+      - name: Valider l'installeur Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'CREATE DATABASE certsight_installer_windows'
+          if ($LASTEXITCODE -ne 0) { throw 'Création de la base de validation impossible.' }
+          $setup = (Resolve-Path 'artifacts/package/win-x64/dist/certsight-1.0.0-ci-win-x64-setup.exe').Path
+          $installDir = 'C:\CertSight CI'
+          $url = 'https://127.0.0.1:5443'
+          function Invoke-Setup([string[]] $Arguments, [string] $Log) {
+            $common = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\$Log`"", "/DIR=`"$installDir`"", "/URLS=$url"
+            $process = Start-Process -FilePath $setup -ArgumentList ($common + $Arguments) -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Installeur : code $($process.ExitCode), voir $Log." }
+          }
+          function Assert-Running {
+            Start-Sleep -Seconds 15
+            foreach ($name in 'CertSightWeb', 'CertSightWorker') {
+              $service = Get-Service -Name $name
+              if ($service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw "$name : $($service.Status), $($service.StartType)." }
+            }
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              try { $response = Invoke-WebRequest -Uri "$url/" -SkipCertificateCheck -TimeoutSec 5; if ($response.StatusCode -eq 200) { return } } catch { }
+              Start-Sleep -Seconds 2
+            }
+            throw "CertSight Web ne répond pas sur $url."
+          }
+          function Assert-WorkerHeartbeat {
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              $count = & "$env:PGBIN\psql.exe" -h localhost -U postgres -d certsight_installer_windows -tAc 'SELECT count(*) FROM "WorkerHeartbeats"'
+              if ($LASTEXITCODE -eq 0 -and [int]$count -gt 0) { return }
+              Start-Sleep -Seconds 2
+            }
+            throw 'Le service Worker n''a enregistré aucun signe de vie.'
+          }
+          Invoke-Setup @('/DBHOST=localhost', '/DBPORT=5432', '/DBNAME=certsight_installer_windows', '/DBUSER=postgres',
+            '/DBPASSWORD=root', "/CERTPATH=`"$env:RUNNER_TEMP\certsight-smoke.pfx`"", '/CERTPASSWORD=certsight-smoke') 'setup-install.log'
+          Assert-Running
+          Assert-WorkerHeartbeat
+          # Mise à jour sans mot de passe : la configuration existante est conservée.
+          Invoke-Setup @() 'setup-upgrade.log'
+          Assert-Running
+          $process = Start-Process -FilePath "$installDir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Désinstalleur : code $($process.ExitCode)." }
+          for ($attempt = 0; $attempt -lt 30 -and (Get-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue); $attempt++) { Start-Sleep -Seconds 2 }
+          if (Get-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue) { throw 'Services encore présents après désinstallation.' }
+
+      - name: Publier les journaux de l'installeur en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-logs-windows
+          path: ${{ runner.temp }}/setup-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Publier l'archive Windows validée
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
