@@ -5,7 +5,7 @@
 
 Plateforme **self-hosted** de supervision des certificats SSL/TLS, des enregistrements DNS et des noms de domaine, conçue pour les MSP, prestataires informatiques et hébergeurs qui gèrent l'infrastructure de plusieurs clients.
 
-**Statut : MVP en développement.** Le but est d'être alerté avant qu'un certificat ou un domaine n'expire, depuis une interface unique et avec une séparation stricte des données entre clients.
+**Statut : fonctionnalités du MVP implémentées, validation de livraison en cours.** La publication `v1.0.0` reste conditionnée à la validation du déploiement Windows/Linux (voir [roadmap §2.2](docs/ROADMAP.md#22-jalon-mvp--fin-du-sprint-06-v100)). Le but est d'être alerté avant qu'un certificat ou un domaine n'expire, depuis une interface unique et avec une séparation stricte des données entre clients.
 
 ## Fonctionnalités
 
@@ -36,11 +36,17 @@ dotnet dev-certs https --trust
 CS="Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight"
 dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Web
 dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Worker
+KEYS="$HOME/.certsight/keys"
+mkdir -p "$KEYS" && chmod 700 "$KEYS"
+dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSight.Web
+dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSight.Worker
 dotnet run --project src/CertSight.Web      # terminal 1
 dotnet run --project src/CertSight.Worker   # terminal 2
 ```
 
 Ouvrir `https://localhost:7117/Account/Register` pour créer le compte MSP, puis suivre [docs/tester.md](docs/tester.md) pour ajouter des domaines de démonstration (`badssl.com`, `unknown.nothere.no`…) et vérifier chaque contrôle.
+
+Les commandes ci-dessus utilisent Bash sous Linux. Sous Windows, suivre les commandes PowerShell de [development.md §2.3](docs/development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées). Le dossier de clés doit être identique pour les deux projets : sans lui, l'enregistrement SMTP est refusé pour éviter un mot de passe indéchiffrable par le Worker.
 
 ## Tests
 

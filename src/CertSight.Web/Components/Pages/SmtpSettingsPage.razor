@@ -13,6 +13,17 @@
 <h1>Serveur SMTP</h1>
 <p>Les paramètres sont enregistrés pour ce compte MSP ; le Worker envoie les notifications.</p>
 
+@if (!Settings.HasSharedKeysPath)
+{
+    <div class="alert alert-warning" role="alert">
+        L'enregistrement SMTP nécessite un dossier de clés partagé entre le Web et le Worker.
+        Définissez <code>DataProtection__KeysPath</code> dans la configuration des deux services,
+        avec le même chemin absolu vers un dossier protégé, lisible et inscriptible par leurs comptes de service,
+        puis redémarrez-les. Ce réglage se fait sur le serveur, pas dans le formulaire SMTP.
+        Consultez <code>docs/deployment.md §8</code> (production) ou <code>docs/development.md §2.3</code> (développement).
+    </div>
+}
+
 @if (saved)
 {
     <div class="alert alert-success" role="alert">Paramètres SMTP enregistrés.</div>
@@ -170,7 +181,7 @@
                 saved = true;
                 break;
             case SmtpSettingsResult.KeysPathMissing:
-                error = "Le dossier des clés Data Protection n'est pas configuré sur le serveur.";
+                error = "Enregistrement impossible : configurez DataProtection__KeysPath pour le Web et le Worker, puis redémarrez les deux services.";
                 break;
             default:
                 error = "Vérifiez les paramètres SMTP et fournissez un mot de passe si l'identifiant est renseigné.";

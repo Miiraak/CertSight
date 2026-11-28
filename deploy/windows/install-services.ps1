@@ -62,6 +62,11 @@ if (-not [Environment]::GetEnvironmentVariable('ConnectionStrings__CertSight', '
     throw 'Variable machine ConnectionStrings__CertSight absente : voir docs/deployment.md §4.2.'
 }
 
+$keysPath = [Environment]::GetEnvironmentVariable('DataProtection__KeysPath', 'Machine')
+if ([string]::IsNullOrWhiteSpace($keysPath) -or $keysPath -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+(?:\\|$))' -or -not (Test-Path -LiteralPath $keysPath -PathType Container)) {
+    throw 'DataProtection__KeysPath doit désigner un dossier existant par un chemin absolu : voir docs/deployment.md §4.2.'
+}
+
 foreach ($service in $services) {
     if (-not (Test-Path $service.Exe)) {
         throw "Fichier introuvable : $($service.Exe). Extraire l'archive dans $InstallDir."

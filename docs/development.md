@@ -36,17 +36,42 @@ docker compose up -d
 
 Une installation locale de PostgreSQL 18 convient aussi, avec un rôle `certsight` / `certsight` disposant du droit `CREATEDB` (requis par les tests d'intégration).
 
-### 2.3. Configurer la chaîne de connexion
+### 2.3. Configurer la chaîne de connexion et les clés partagées
 
-Les secrets de développement sont stockés hors du dépôt avec `dotnet user-secrets` :
+Les secrets de développement sont stockés hors du dépôt avec `dotnet user-secrets`.
+Configurer **les deux projets**, avec le même chemin absolu pour le trousseau Data Protection.
+Il chiffre les mots de passe SMTP dans le Web et permet au Worker de les déchiffrer.
+
+Sous Linux (Bash) :
 
 ```bash
 CS="Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight"
 dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Web
 dotnet user-secrets set "ConnectionStrings:CertSight" "$CS" --project src/CertSight.Worker
+KEYS="$HOME/.certsight/keys"
+mkdir -p "$KEYS" && chmod 700 "$KEYS"
+dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSight.Web
+dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSight.Worker
+```
+
+Sous Windows (PowerShell) :
+
+```powershell
+$cs = 'Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight'
+$keys = Join-Path $env:LOCALAPPDATA 'CertSight\keys'
+New-Item -ItemType Directory -Force $keys | Out-Null
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $keys /inheritance:r /grant:r "*${sid}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+dotnet user-secrets set "ConnectionStrings:CertSight" $cs --project src/CertSight.Web
+dotnet user-secrets set "ConnectionStrings:CertSight" $cs --project src/CertSight.Worker
+dotnet user-secrets set "DataProtection:KeysPath" $keys --project src/CertSight.Web
+dotnet user-secrets set "DataProtection:KeysPath" $keys --project src/CertSight.Worker
 ```
 
 Sans cette chaîne de connexion, le Web et le Worker refusent de démarrer (`Connection string 'ConnectionStrings:CertSight' is missing`).
+Sans `DataProtection:KeysPath`, le Web démarre mais refuse l'enregistrement des paramètres SMTP.
+Après modification, redémarrer les deux processus. Ne pas supprimer le trousseau :
+les mots de passe SMTP existants en dépendent. Ne jamais placer ces clés dans le dépôt.
 
 ### 2.4. Créer la base de données
 
@@ -94,14 +119,28 @@ python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80
 Règles :
 
 - Les tests utilisent xUnit v3 sur **Microsoft.Testing.Platform**, activé par la section `"test": { "runner": "Microsoft.Testing.Platform" }` de `global.json` (configuration par défaut des modèles `dotnet new xunit3`).
-- Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent une base dédiée et unique par exécution, supprimée à la fin.
+- Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent explicitement une base vide dédiée et unique avec `TestDatabase.CreateAsync()`, puis appliquent les migrations ; la base est supprimée à la fin. Le rôle doit pouvoir se connecter à la base administrative `postgres` et disposer de `CREATEDB`. Comme en production, les migrations ciblent une base déjà créée : cela évite les fermetures de connexion à une base inexistante pendant l'authentification SCRAM sous Windows.
 - `TestDatabase.CreateContext()` crée un contexte sans locataire : les filtres globaux masquent alors les entités `ITenantOwned`. Pour les relire, passer un locataire avec `TestDatabase.CreateContext(TestTenant.For(mspAccountId, userId, role))`.
 - Les tests du Web démarrent l'application en mémoire (`WebApplicationFactory`, environnement `Testing`, client HTTPS) et soumettent les formulaires avec leur jeton antiforgery. Ils utilisent des clés Data Protection éphémères en mémoire et ne lisent jamais le trousseau du poste (`%LOCALAPPDATA%\ASP.NET\DataProtection-Keys` sous Windows).
 - Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
 - L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
 - Le code de sortie 8 signifie qu'aucun test n'a été exécuté dans un projet (projet encore vide ou ne contenant que des tests d'intégration) : `--ignore-exit-code 8` le tolère.
 
-La CI exécute les tests d'intégration sur Linux avec un service PostgreSQL 18, et les tests unitaires sur Windows. Sur Linux, elle mesure la couverture de code (`Microsoft.Testing.Extensions.CodeCoverage`) et échoue si moins de 80 % des lignes de `CertSight.Core` sont couvertes ; le tableau de couverture apparaît dans le résumé du workflow.
+La CI exécute les tests unitaires et d'intégration sur Linux avec PostgreSQL 18,
+et sur Windows avec PostgreSQL fourni par le runner (actuellement 17).
+Sur Linux, elle mesure la couverture de code (`Microsoft.Testing.Extensions.CodeCoverage`)
+et échoue si moins de 80 % des lignes de `CertSight.Core` sont couvertes ;
+le tableau de couverture apparaît dans le résumé du workflow.
+
+La CI construit aussi les archives autonomes avec le même script que la release
+(`.github/scripts/package.sh`), les extrait dans un dossier temporaire et vérifie
+les migrations (deux passages), l'inscription HTTPS, l'enregistrement SMTP avec
+un trousseau persistant et un cycle du Worker. Aucun domaine externe ni e-mail
+réel n'est sollicité. Les archives validées sont disponibles sept jours dans
+les artefacts `preview-linux-x64` et `preview-win-x64` du workflow CI ;
+ce sont des versions de prévisualisation, pas une release `v1.0.0`.
+Ce contrôle ne remplace pas la validation manuelle des services décrite dans
+[deployment.md §9](deployment.md#9-validation-avant-publication).
 
 ---
 

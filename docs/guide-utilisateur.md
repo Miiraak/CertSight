@@ -189,6 +189,7 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
 | E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Vérifier le Worker, le réseau et les paramètres SMTP ; consulter les journaux du Worker, puis attendre la nouvelle tentative |
+| Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | `DataProtection:KeysPath` absent de la configuration du Web | Configurer le même chemin absolu dans le Web et le Worker, protéger le dossier puis redémarrer les deux ; [production §8](deployment.md#8-référence-de-configuration), [développement §2.3](development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées) |
 | « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md#34-services)) |
 | Le menu **Serveur** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
 

@@ -47,56 +47,13 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Publier Web et Worker (autonomes)
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          for app in Web Worker; do
-            dotnet publish "src/CertSight.${app}/CertSight.${app}.csproj" \
-              --configuration Release \
-              --runtime "$RID" \
-              --self-contained true \
-              -p:Version="$version" \
-              --output "staging/${app,,}"
-          done
-
-      - name: Générer le bundle de migration
-        run: |
-          ext=""
-          if [ "$RID" = "win-x64" ]; then ext=".exe"; fi
-          dotnet tool restore
-          dotnet ef migrations bundle \
-            --project src/CertSight.Infrastructure \
-            --startup-project src/CertSight.Web \
-            --configuration Release \
-            --target-runtime "$RID" \
-            --self-contained \
-            --output "staging/migrate/certsight-migrate${ext}" \
-            --force
-
-      - name: Ajouter les fichiers de service
-        run: |
-          mkdir -p staging/deploy
-          if [ "$RID" = "win-x64" ]; then
-            cp deploy/windows/install-services.ps1 staging/deploy/
-          else
-            cp deploy/linux/*.service staging/deploy/
-          fi
-
-      - name: Créer l'archive
-        run: |
-          name="certsight-${GITHUB_REF_NAME#v}-${RID}"
-          mkdir -p dist
-          if [ "$RID" = "win-x64" ]; then
-            (cd staging && 7z a -tzip "../dist/${name}.zip" . > /dev/null)
-          else
-            tar -czf "dist/${name}.tar.gz" -C staging .
-          fi
-          ls -l dist
+      - name: Créer les artefacts autonomes avec documentation
+        run: bash .github/scripts/package.sh "${GITHUB_REF_NAME#v}" "$RID"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: certsight-${{ matrix.rid }}
-          path: dist/*
+          path: artifacts/package/${{ matrix.rid }}/dist/*
           if-no-files-found: error
           retention-days: 7
 

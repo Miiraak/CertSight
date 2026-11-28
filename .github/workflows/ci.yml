@@ -110,6 +110,25 @@ jobs:
       - name: Vérifier la couverture de code
         run: python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80 CertSight.Infrastructure=0 CertSight.Web=0
 
+      - name: Construire et valider l'archive Linux
+        env:
+          ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight_smoke_linux;Username=certsight;Password=certsight
+        run: |
+          bash .github/scripts/package.sh 1.0.0-ci linux-x64
+          PGPASSWORD=certsight psql -h localhost -U certsight -d postgres -c 'CREATE DATABASE certsight_smoke_linux'
+          dotnet dev-certs https --export-path "$RUNNER_TEMP/certsight-smoke.pfx" --password certsight-smoke
+          python3 .github/scripts/smoke-test.py \
+            artifacts/package/linux-x64/dist/certsight-1.0.0-ci-linux-x64.tar.gz \
+            "$RUNNER_TEMP/certsight-smoke.pfx"
+
+      - name: Publier l'archive Linux validée
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-linux-x64
+          path: artifacts/package/linux-x64/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publier les résultats de tests
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -120,13 +139,14 @@ jobs:
           retention-days: 14
 
   windows:
-    name: Windows — build, tests unitaires
+    name: Windows — build, tests et déploiement
     needs: detect
     if: needs.detect.outputs.solution != ''
     runs-on: windows-latest
     timeout-minutes: 20
     env:
       SOLUTION: ${{ needs.detect.outputs.solution }}
+      ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,14 +162,59 @@ jobs:
       - name: Compiler
         run: dotnet build "$SOLUTION" --configuration Release --no-restore
 
-      # Code de sortie 8 : un projet ne contient que des tests d'intégration (aucun test exécuté).
-      - name: Tester (unitaires)
+      - name: Démarrer PostgreSQL fourni par le runner Windows
+        id: postgres
+        shell: pwsh
+        run: |
+          "logs=$env:PGDATA\log" >> $env:GITHUB_OUTPUT
+          $service = Get-Service -Name 'postgresql-x64-*' | Select-Object -First 1
+          if (-not $service) { throw 'PostgreSQL absent du runner Windows.' }
+          Set-Service -Name $service.Name -StartupType Manual
+          Start-Service -Name $service.Name
+          $env:PGPASSWORD = 'root'
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'SELECT 1'
+            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 2
+          }
+          if (-not $ready) { throw 'PostgreSQL ne répond pas après 60 secondes.' }
+          & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'CREATE DATABASE certsight_smoke_windows'
+          if ($LASTEXITCODE -ne 0) { throw 'Création de la base de validation impossible.' }
+
+      - name: Tester (unitaires et intégration)
         run: >-
           dotnet test --solution "$SOLUTION" --configuration Release --no-build
-          --filter-not-trait "Category=Integration"
           --ignore-exit-code 8
           --results-directory TestResults
           --report-xunit-trx
+
+      - name: Construire et valider l'archive Windows
+        env:
+          ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight_smoke_windows;Username=postgres;Password=root
+        run: |
+          bash .github/scripts/package.sh 1.0.0-ci win-x64
+          dotnet dev-certs https --export-path "$RUNNER_TEMP/certsight-smoke.pfx" --password certsight-smoke
+          python .github/scripts/smoke-test.py \
+            artifacts/package/win-x64/dist/certsight-1.0.0-ci-win-x64.zip \
+            "$RUNNER_TEMP/certsight-smoke.pfx"
+
+      - name: Publier l'archive Windows validée
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-win-x64
+          path: artifacts/package/win-x64/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publier les journaux PostgreSQL en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-logs-windows
+          path: ${{ steps.postgres.outputs.logs }}/*
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Publier les résultats de tests
         if: always()

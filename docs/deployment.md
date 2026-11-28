@@ -1,6 +1,8 @@
 # Guide de déploiement — CertSight
 
-> Procédure cible du MVP. Elle sera validée sur des machines vierges au Sprint 06 (tâche S06-06 de la [roadmap](ROADMAP.md)).
+> Procédure du MVP. Le contrôle automatisé des archives et la recette manuelle
+> sur machines vierges sont distingués en §9 ; la tâche S06-06 reste ouverte
+> tant que la recette Windows et Linux n'est pas consignée.
 
 CertSight est auto-hébergé. Une installation comprend :
 
@@ -32,6 +34,8 @@ web/                     # CertSight Web
 worker/                  # CertSight Worker
 migrate/certsight-migrate(.exe)
 deploy/                  # Unités systemd (Linux) ou script d'installation des services (Windows)
+docs/                    # Documentation correspondant à cette version
+README.md
 ```
 
 Vérifier l'intégrité de l'archive avant installation :
@@ -161,7 +165,10 @@ Le script fourni crée (ou met à jour) les services `CertSightWeb` et `CertSigh
 C:\CertSight\deploy\install-services.ps1 -InstallDir C:\CertSight -Urls https://0.0.0.0:443
 ```
 
-Le script est réexécutable après une mise à jour ; `-Uninstall` supprime les deux services sans toucher aux fichiers ni à la base.
+Le script refuse l'installation si la chaîne de connexion machine ou le dossier
+de clés partagé (chemin absolu existant) manque. Il est réexécutable après une
+mise à jour ; `-Uninstall` supprime les deux services sans toucher aux fichiers
+ni à la base.
 
 ### 4.5. HTTPS
 
@@ -206,7 +213,7 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 |---|---|---|---|
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
 | `Registration:Enabled` | Web | `true` | Valeur initiale de l'écran d'inscription. L'administrateur du serveur peut ensuite l'activer ou le désactiver dans l'interface ; la création publique après le premier compte reste un réglage distinct |
-| `DataProtection:KeysPath` | Web, Worker | — | Dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP |
+| `DataProtection:KeysPath` | Web, Worker | — | Chemin absolu du dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP ; variable `DataProtection__KeysPath` |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des contrôles et notifications à traiter |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
 | `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle ou d'une tentative SMTP |
@@ -223,6 +230,28 @@ Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), 
 
 Le dossier de clés doit être lisible et inscriptible par les comptes de service Web et Worker, et protégé contre les autres utilisateurs. Sous Linux, les clés ne sont pas chiffrées par défaut : protéger aussi leurs sauvegardes. Sous Windows, elles sont protégées par DPAPI à l'échelle de la machine : les services qui partagent ces clés doivent fonctionner sur cette machine. Après restauration sur une autre machine, utiliser un nouveau dossier de clés vide et ressaisir les mots de passe SMTP ; conserver la sauvegarde du trousseau d'origine. Activer ou changer ce dossier peut invalider les sessions Web existantes.
 
+### Erreur « le dossier des clés Data Protection n'est pas configuré »
+
+Cette erreur indique que `DataProtection:KeysPath` est absent ou vide dans la
+configuration **effective du Web**. Ce n'est ni un problème de serveur SMTP ni
+un dossier à saisir dans le formulaire. ASP.NET Core peut utiliser un trousseau
+par défaut pour les cookies du Web, mais ce trousseau n'est pas nécessairement
+partagé avec le Worker : CertSight refuse donc l'enregistrement SMTP.
+
+1. Créer et protéger le dossier de clés selon §3.1 (Linux) ou §4.1–§4.2 (Windows).
+2. Définir `DataProtection__KeysPath` avec le même chemin absolu dans les deux
+   services, selon §3.2 ou §4.2. Sous Linux, une variable exportée dans votre
+   terminal n'est pas transmise aux services systemd : utiliser
+   `/etc/certsight/certsight.env`. En développement, suivre
+   [development.md §2.3](development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées).
+3. Redémarrer Web et Worker. Sous Windows, après modification des variables
+   machine, redémarrer la machine si les services ne reçoivent pas les nouvelles
+   valeurs. Un terminal déjà ouvert ne les reçoit pas automatiquement non plus.
+4. Ouvrir **Paramètres → Notifications → Configurer le serveur SMTP**, enregistrer
+   puis envoyer un e-mail de test. Si le dossier est renseigné mais inaccessible,
+   vérifier les permissions et les journaux des services ; ne pas supprimer
+   d'anciennes clés pour contourner une erreur.
+
 Une erreur DNS « timed out or is a transient error » indique qu'une requête n'a
 pas obtenu de réponse exploitable du résolveur indiqué ; elle ne prouve pas une
 panne du domaine surveillé. Vérifier l'accès à ce résolveur depuis les machines
@@ -234,3 +263,43 @@ automatique vers d'autres serveurs. Ce réglage concerne la collecte des
 enregistrements DNS, pas la résolution système utilisée par TLS et RDAP.
 Un contrôle DNS incomplet reste en échec pour ne pas signaler de fausses
 suppressions d'enregistrements.
+
+---
+
+## 9. Validation avant publication
+
+Le workflow CI teste les archives autonomes Linux et Windows avant que le
+workflow Release puisse publier un tag. Le contrôle extrait une archive,
+applique deux fois le bundle sur une base jetable, démarre les exécutables en
+`Production`, crée le premier MSP via HTTPS, enregistre un mot de passe SMTP
+protégé et vérifie un cycle du Worker lu par le Web. Linux utilise PostgreSQL 18 ;
+Windows utilise la version préinstallée du runner (actuellement 17).
+Les guides sont inclus dans chaque archive. Ce test valide les exécutables et
+les migrations, pas l'installation systemd, le gestionnaire de services Windows,
+le reverse proxy ni la délivrabilité d'un serveur SMTP réel.
+
+Avant le tag `v1.0.0`, exécuter la recette suivante **sur une machine Linux vierge
+et une machine Windows vierge**, avec PostgreSQL 18 et les archives du commit
+retenu :
+
+1. Suivre §1–§4 sans SDK ni runtime .NET ; vérifier les sommes de contrôle.
+2. Appliquer le bundle, puis l'appliquer de nouveau : aucune migration restante.
+3. Installer les services, ouvrir l'interface via HTTPS, créer le premier MSP
+   et son administrateur ; vérifier que l'inscription publique se ferme.
+4. Configurer SMTP, les destinataires et envoyer un e-mail de test ; constater
+   sa réception. Ajouter un domaine de démonstration selon [demo.md](demo.md)
+   et constater les contrôles automatiques, l'historique et l'alerte.
+5. Redémarrer la machine : Web et Worker repartent automatiquement, la
+   configuration et les mots de passe SMTP restent utilisables.
+6. Sauvegarder puis restaurer la base et les clés sur la même machine selon §7 ;
+   vérifier la connexion et un nouvel e-mail de test.
+7. Consigner dans [#47](https://github.com/Miiraak/CertSight/issues/47) le commit,
+   les versions du système et de PostgreSQL, les archives et leurs empreintes,
+   les résultats et les corrections éventuelles (aucun secret ni donnée client).
+   Fermer S06-06 seulement après les deux recettes réussies.
+
+Après fusion du commit validé dans `main` et CI verte, créer le tag `v1.0.0`
+selon [CONTRIBUTING.md](../CONTRIBUTING.md). Le workflow Release compile les deux
+archives, inclut le bundle et les guides, calcule `SHA256SUMS.txt` et publie la
+release GitHub. Vérifier la présence des trois fichiers, puis clôturer
+[#50](https://github.com/Miiraak/CertSight/issues/50) et le jalon Sprint 06.

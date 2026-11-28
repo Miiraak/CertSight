@@ -9,7 +9,7 @@ using Npgsql;
 namespace CertSight.Infrastructure.Tests;
 
 /// <summary>
-/// Dedicated PostgreSQL database, unique per test, created by the test (e.g. by migrations) and dropped on dispose.
+/// Dedicated PostgreSQL database, unique per test, explicitly created before migrations and dropped on dispose.
 /// Server from the <c>ConnectionStrings__CertSight</c> environment variable,
 /// or the development container described in docs/development.md.
 /// </summary>
@@ -22,7 +22,7 @@ internal sealed class TestDatabase : IAsyncDisposable
 
     public string ConnectionString { get; }
 
-    public static TestDatabase Create()
+    public static async Task<TestDatabase> CreateAsync(CancellationToken cancellationToken)
     {
         var server = Environment.GetEnvironmentVariable("ConnectionStrings__CertSight") ?? DefaultConnectionString;
         var builder = new NpgsqlConnectionStringBuilder(server)
@@ -30,15 +30,29 @@ internal sealed class TestDatabase : IAsyncDisposable
             Database = $"certsight_test_{Guid.NewGuid():N}",
         };
 
-        return new TestDatabase(builder.ConnectionString);
+        var database = new TestDatabase(builder.ConnectionString);
+        var admin = new NpgsqlConnectionStringBuilder(server) { Database = "postgres", Pooling = false };
+        await using var connection = new NpgsqlConnection(admin.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand($"CREATE DATABASE \"{builder.Database}\"", connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return database;
     }
 
     public static async Task<TestDatabase> CreateMigratedAsync(CancellationToken cancellationToken)
     {
-        var database = Create();
-        await using var context = database.CreateContext();
-        await context.Database.MigrateAsync(cancellationToken);
-        return database;
+        var database = await CreateAsync(cancellationToken);
+        try
+        {
+            await using var context = database.CreateContext();
+            await context.Database.MigrateAsync(cancellationToken);
+            return database;
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>Context of the given tenant; without one, tenant-owned queries return nothing.</summary>

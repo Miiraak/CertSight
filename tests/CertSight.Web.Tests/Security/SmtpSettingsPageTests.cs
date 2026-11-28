@@ -12,6 +12,33 @@ namespace CertSight.Web.Tests.Security;
 public sealed class SmtpSettingsPageTests
 {
     [Fact]
+    public async Task MissingSharedKeysExplainsConfigurationBeforeAndAfterSaving()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var admin = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(admin, "MSP", "admin@example.com", TestUsers.Password, cancellationToken)).Dispose();
+
+        var page = WebUtility.HtmlDecode(await admin.GetStringAsync("/settings/smtp", cancellationToken));
+        Assert.Contains("DataProtection__KeysPath", page, StringComparison.Ordinal);
+        Assert.Contains("docs/development.md §2.3", page, StringComparison.Ordinal);
+        using var response = await FormClient.SubmitAsync(admin, "/settings/smtp", "save-smtp",
+        [
+            new("Input.Host", "smtp.example.com"),
+            new("Input.Port", "587"),
+            new("Input.Security", "StartTls"),
+            new("Input.Sender", "sender@example.com"),
+            new("Input.Username", "login"),
+            new("Input.Password", "secret-for-test"),
+        ], cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Contains("Enregistrement impossible", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-for-test", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AdminCanSaveSettingsWithoutEverRedisplayingPassword()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
