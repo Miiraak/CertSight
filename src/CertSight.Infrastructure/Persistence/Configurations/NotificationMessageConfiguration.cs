@@ -13,6 +13,7 @@ internal sealed class NotificationMessageConfiguration : IEntityTypeConfiguratio
         builder.Property(m => m.Recipient).HasMaxLength(EmailAddressValidator.MaxLength);
         builder.Property(m => m.Subject).HasMaxLength(NotificationMessage.SubjectMaxLength);
         builder.Property(m => m.Body).HasMaxLength(NotificationMessage.BodyMaxLength);
+        builder.Property(m => m.LastFailure).HasConversion<string>().HasMaxLength(30);
         builder.HasIndex(m => new { m.SentAt, m.NextAttemptAt });
         builder.HasOne<MspAccount>().WithMany().HasForeignKey(m => m.MspAccountId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Organization>().WithMany().HasForeignKey(m => new { m.MspAccountId, m.OrganizationId })

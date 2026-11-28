@@ -12,6 +12,7 @@ internal sealed class SmtpSettingsConfiguration : IEntityTypeConfiguration<SmtpS
         builder.HasKey(s => s.MspAccountId);
         builder.Property(s => s.Host).HasMaxLength(SmtpSettings.HostMaxLength);
         builder.Property(s => s.Sender).HasMaxLength(EmailAddressValidator.MaxLength);
+        builder.Property(s => s.SenderName).HasMaxLength(SmtpSettings.SenderNameMaxLength);
         builder.Property(s => s.Username).HasMaxLength(SmtpSettings.UsernameMaxLength);
         builder.Property(s => s.ProtectedPassword).HasMaxLength(SmtpSettings.ProtectedPasswordMaxLength);
         builder.Property(s => s.Security).HasConversion<string>().HasMaxLength(20);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +62,8 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         }
 
         var notificationsEnabled = notifications.Count > 0
-            && !await dbContext.MonitoringSettings.AnyAsync(s => s.NotificationsEnabledOverride == false, cancellationToken);
+            && !await dbContext.MonitoringSettings.AnyAsync(s => s.NotificationsEnabledOverride == false, cancellationToken)
+            && await dbContext.SmtpSettings.AnyAsync(cancellationToken);
         if (notificationsEnabled)
         {
             var organization = await dbContext.Organizations.SingleAsync(o => o.Id == domain.OrganizationId, cancellationToken);
@@ -74,8 +76,27 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
                     AlertSeverity.Critical => "Critique",
                     _ => throw new InvalidOperationException("Unsupported alert severity."),
                 };
-                var subject = escalated ? "CertSight : escalade d'une alerte" : "CertSight : nouvelle alerte";
-                var body = $"Organisation : {organization.Name}\nDomaine : {domain.Hostname}\nGravité : {severity}\n{alert.Message}";
+                var subject = escalated
+                    ? $"CertSight : escalade d'une alerte ({severity.ToLowerInvariant()}) sur {domain.Hostname}"
+                    : $"CertSight : nouvelle alerte ({severity.ToLowerInvariant()}) sur {domain.Hostname}";
+                if (subject.Length > NotificationMessage.SubjectMaxLength)
+                {
+                    subject = string.Concat(subject.AsSpan(0, NotificationMessage.SubjectMaxLength - 1), "…");
+                }
+
+                var body = $"""
+                    {(escalated ? "La gravité d'une alerte existante a augmenté." : "Une nouvelle alerte a été ouverte.")}
+
+                    Organisation : {organization.Name}
+                    Domaine : {domain.Hostname}
+                    Gravité : {severity}
+                    Détectée le : {alert.FirstSeenAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC
+
+                    {alert.Message}
+
+                    --
+                    Message automatique envoyé par CertSight. Consultez la page Alertes pour la prendre en charge.
+                    """;
                 foreach (var recipient in organization.NotificationRecipients)
                 {
                     dbContext.NotificationMessages.Add(new NotificationMessage(domain.MspAccountId, organization.Id, recipient, subject, body, now));

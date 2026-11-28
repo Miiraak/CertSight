@@ -72,6 +72,19 @@ public sealed class SmtpSettingsPageTests
         Assert.NotNull(settings.ProtectedPassword);
         Assert.DoesNotContain("secret-for-test", settings.ProtectedPassword, StringComparison.Ordinal);
         Assert.Equal("test@example.com", (await tenantContext.NotificationMessages.SingleAsync(cancellationToken)).Recipient);
+
+        var history = WebUtility.HtmlDecode(await admin.GetStringAsync("/settings/smtp", cancellationToken));
+        Assert.Contains("Derniers envois", history, StringComparison.Ordinal);
+        Assert.Contains("en attente d'envoi", history, StringComparison.Ordinal);
+        using var throttled = await FormClient.SubmitAsync(admin, "/settings/smtp", "test-smtp",
+            [new("TestInput.Recipient", "test@example.com")], cancellationToken);
+        Assert.Contains("patientez une minute", WebUtility.HtmlDecode(await throttled.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+
+        using var unconfirmed = await FormClient.SubmitAsync(admin, "/settings/smtp", "delete-smtp", [], cancellationToken);
+        Assert.Contains("Cochez la confirmation", WebUtility.HtmlDecode(await unconfirmed.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        using var deleted = await FormClient.SubmitAsync(admin, "/settings/smtp", "delete-smtp", [new("confirm", "true")], cancellationToken);
+        Assert.Contains("Paramètres SMTP supprimés", WebUtility.HtmlDecode(await deleted.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        Assert.Empty(await tenantContext.SmtpSettings.ToListAsync(cancellationToken));
     }
 
     [Fact]

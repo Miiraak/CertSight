@@ -34,13 +34,13 @@ public sealed class SmtpSettingsTests
         {
             var service = Service(context, tenantA, protector, keysPath: "/configured/keys");
             Assert.Equal(SmtpSettingsResult.Saved,
-                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", "login", "sample-password", cancellationToken));
+                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", null, "login", "sample-password", cancellationToken));
             var encrypted = (await context.SmtpSettings.SingleAsync(cancellationToken)).ProtectedPassword;
             Assert.NotNull(encrypted);
             Assert.DoesNotContain("sample-password", encrypted, StringComparison.Ordinal);
             Assert.Equal("sample-password", protector.CreateProtector("CertSight.SmtpPassword.v1").Unprotect(encrypted));
             Assert.Equal(SmtpSettingsResult.Saved,
-                await service.SaveAsync("smtp.example.com", 465, SmtpSecurity.Tls, "sender@example.com", "login", "", cancellationToken));
+                await service.SaveAsync("smtp.example.com", 465, SmtpSecurity.Tls, "sender@example.com", null, "login", "", cancellationToken));
             Assert.Equal(encrypted, (await context.SmtpSettings.SingleAsync(cancellationToken)).ProtectedPassword);
         }
 
@@ -59,9 +59,9 @@ public sealed class SmtpSettingsTests
         {
             var service = Service(context, tenantA, protector, keysPath: "/configured/keys");
             Assert.Equal(SmtpSettingsResult.Invalid,
-                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "invalid", "login", "", cancellationToken));
+                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "invalid", null, "login", "", cancellationToken));
             Assert.Equal(SmtpSettingsResult.Saved,
-                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", "", "", cancellationToken));
+                await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", null, "", "", cancellationToken));
             Assert.Null((await context.SmtpSettings.SingleAsync(cancellationToken)).ProtectedPassword);
         }
     }
@@ -82,7 +82,7 @@ public sealed class SmtpSettingsTests
         await using var tenantContext = database.CreateContext(tenant);
         var service = Service(tenantContext, tenant, new EphemeralDataProtectionProvider(), keysPath: null);
         Assert.Equal(SmtpSettingsResult.KeysPathMissing,
-            await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", "login", "password", cancellationToken));
+            await service.SaveAsync("smtp.example.com", 587, SmtpSecurity.StartTls, "sender@example.com", null, "login", "password", cancellationToken));
         Assert.Empty(await tenantContext.SmtpSettings.ToListAsync(cancellationToken));
     }
 
@@ -112,6 +112,6 @@ public sealed class SmtpSettingsTests
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["DataProtection:KeysPath"] = keysPath }).Build();
-        return new SmtpSettingsService(context, tenant, provider, configuration, NullLogger<SmtpSettingsService>.Instance);
+        return new SmtpSettingsService(context, tenant, provider, configuration, TimeProvider.System, NullLogger<SmtpSettingsService>.Instance);
     }
 }

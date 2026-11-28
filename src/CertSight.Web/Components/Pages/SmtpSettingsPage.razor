@@ -5,8 +5,7 @@
 @using CertSight.Core.Tenancy
 @using CertSight.Infrastructure.Monitoring
 @inject SmtpSettingsService Settings
-@inject NotificationTestService TestNotifications
-@inject NavigationManager NavigationManager
+@inject NotificationOutboxService Outbox
 
 <PageTitle>Serveur SMTP</PageTitle>
 
@@ -24,9 +23,9 @@
     </div>
 }
 
-@if (saved)
+@if (success is not null)
 {
-    <div class="alert alert-success" role="alert">Paramètres SMTP enregistrés.</div>
+    <div class="alert alert-success" role="alert">@success</div>
 }
 @if (error is not null)
 {
@@ -34,6 +33,12 @@
 }
 @if (ready)
 {
+    @if (!configured)
+    {
+        <div class="alert alert-info" role="status">
+            Aucun serveur SMTP n'est configuré : aucune notification d'alerte n'est envoyée.
+        </div>
+    }
     <div class="row">
         <div class="col-lg-6">
             <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="save-smtp">
@@ -47,6 +52,7 @@
                 <div class="mb-3">
                     <label class="form-label" for="Input.Port">Port</label>
                     <InputNumber @bind-Value="Input.Port" id="Input.Port" class="form-control" />
+                    <div class="form-text">Habituellement 587 avec STARTTLS et 465 avec TLS dès la connexion.</div>
                     <ValidationMessage For="() => Input.Port" class="text-danger" />
                 </div>
                 <div class="mb-3">
@@ -62,14 +68,22 @@
                     <ValidationMessage For="() => Input.Sender" class="text-danger" />
                 </div>
                 <div class="mb-3">
+                    <label class="form-label" for="Input.SenderName">Nom de l'expéditeur (facultatif)</label>
+                    <InputText @bind-Value="Input.SenderName" id="Input.SenderName" class="form-control" placeholder="@SmtpSettings.DefaultSenderName" />
+                    <div class="form-text">Nom affiché dans la boîte de réception ; « @SmtpSettings.DefaultSenderName » par défaut.</div>
+                    <ValidationMessage For="() => Input.SenderName" class="text-danger" />
+                </div>
+                <div class="mb-3">
                     <label class="form-label" for="Input.Username">Identifiant (facultatif)</label>
                     <InputText @bind-Value="Input.Username" id="Input.Username" class="form-control" autocomplete="off" />
                     <div class="form-text">Laisser vide pour une connexion sans authentification.</div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="Input.Password">Mot de passe</label>
-                    <input type="password" id="Input.Password" name="Input.Password" value="" maxlength="1024" autocomplete="new-password" class="form-control" />
-                    <div class="form-text">Laisser vide pour conserver le mot de passe enregistré. Effacer l'identifiant supprime le mot de passe.</div>
+                    <input type="password" id="Input.Password" name="Input.Password" value="" maxlength="@SmtpSettingsService.PasswordMaxLength" autocomplete="new-password" class="form-control" />
+                    <div class="form-text">
+                        @(hasPassword ? "Un mot de passe est enregistré. " : "")Laisser vide pour conserver le mot de passe enregistré. Effacer l'identifiant supprime le mot de passe.
+                    </div>
                 </div>
                 <button type="submit" class="btn btn-primary">Enregistrer</button>
                 <a class="btn btn-link" href="settings">Retour</a>
@@ -77,45 +91,94 @@
         </div>
     </div>
 
-    <h2 class="mt-4">Tester l'envoi</h2>
-    <p>Le Worker envoie le message en arrière-plan. Actualisez cette page pour connaître son état.</p>
-    @if (queued)
+    @if (configured)
     {
-        <div class="alert alert-success" role="alert">Message de test mis en file pour le Worker.</div>
+        <h2 class="mt-4">Tester l'envoi</h2>
+        <p>Le Worker envoie le message en arrière-plan. Actualisez cette page pour connaître son état.</p>
+        @if (lastTest is not null)
+        {
+            <p>Dernier test : @StatusText(lastTest.Status, lastTest.LastFailure, lastTest.NextAttemptAt)</p>
+        }
+        <EditForm Model="TestInput" method="post" OnValidSubmit="SendTestAsync" FormName="test-smtp">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="mb-3">
+                <label class="form-label" for="TestInput.Recipient">Adresse du destinataire du test</label>
+                <InputText @bind-Value="TestInput.Recipient" id="TestInput.Recipient" type="email" class="form-control" />
+                <ValidationMessage For="() => TestInput.Recipient" class="text-danger" />
+            </div>
+            <button type="submit" class="btn btn-outline-primary">Envoyer un e-mail de test</button>
+        </EditForm>
     }
-    @if (lastTest is not null)
+
+    <h2 class="mt-4">Derniers envois</h2>
+    @if (history.Count == 0)
     {
-        @if (lastTest.SentAt is not null)
-        {
-            <p>Dernier test : envoyé.</p>
-        }
-        else if (lastTest.LastAttemptFailed)
-        {
-            <p>Dernier test : échec d'envoi, nouvelle tentative prévue à @lastTest.NextAttemptAt.ToLocalTime().ToString("g").</p>
-        }
-        else
-        {
-            <p>Dernier test : en attente.</p>
-        }
+        <p>Aucun message pour l'instant.</p>
     }
-    <EditForm Model="TestInput" method="post" OnValidSubmit="SendTestAsync" FormName="test-smtp">
-        <DataAnnotationsValidator />
-        <ValidationSummary class="text-danger" role="alert" />
-        <div class="mb-3">
-            <label class="form-label" for="TestInput.Recipient">Adresse du destinataire du test</label>
-            <InputText @bind-Value="TestInput.Recipient" id="TestInput.Recipient" type="email" class="form-control" />
-            <ValidationMessage For="() => TestInput.Recipient" class="text-danger" />
+    else
+    {
+        @if (failedCount > 0)
+        {
+            <form method="post" class="mb-3" @formname="retry-notifications" @onsubmit="RetryAsync">
+                <AntiforgeryToken />
+                <span class="me-2">@failedCount message(s) en échec.</span>
+                <button type="submit" class="btn btn-sm btn-outline-primary">Réessayer maintenant</button>
+            </form>
+        }
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">Créé le</th>
+                        <th scope="col">Origine</th>
+                        <th scope="col">Destinataire</th>
+                        <th scope="col">Objet</th>
+                        <th scope="col">Tentatives</th>
+                        <th scope="col">État</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in history)
+                    {
+                        <tr>
+                            <td>@item.CreatedAt.ToLocalTime().ToString("g")</td>
+                            <td>@(item.OrganizationName ?? "Test")</td>
+                            <td>@item.Recipient</td>
+                            <td>@item.Subject</td>
+                            <td>@item.AttemptCount</td>
+                            <td>@StatusText(item.Status, item.LastFailure, item.NextAttemptAt)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         </div>
-        <button type="submit" class="btn btn-outline-primary">Envoyer un e-mail de test</button>
-    </EditForm>
+    }
+
+    @if (configured)
+    {
+        <h2 class="mt-4">Supprimer la configuration</h2>
+        <p>Le mot de passe enregistré est effacé et plus aucune notification n'est envoyée ; les messages en attente sont conservés jusqu'à une nouvelle configuration.</p>
+        <form method="post" @formname="delete-smtp" @onsubmit="DeleteAsync">
+            <AntiforgeryToken />
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="confirm-delete" name="confirm" value="true" required />
+                <label class="form-check-label" for="confirm-delete">Je confirme la suppression des paramètres SMTP</label>
+            </div>
+            <button type="submit" class="btn btn-outline-danger">Supprimer</button>
+        </form>
+    }
 }
 
 @code {
     private bool ready;
-    private bool saved;
-    private bool queued;
+    private bool configured;
+    private bool hasPassword;
+    private string? success;
     private string? error;
+    private int failedCount;
     private NotificationMessage? lastTest;
+    private List<NotificationListItem> history = [];
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -131,54 +194,42 @@
         var settingsPosted = Input is not null;
         Input ??= new();
         TestInput ??= new();
+        await LoadAsync(fillForm: !settingsPosted);
+    }
+
+    private async Task LoadAsync(bool fillForm)
+    {
         var settings = await Settings.GetAsync(HttpContext.RequestAborted);
-        var latestTest = await TestNotifications.GetLatestAsync(HttpContext.RequestAborted);
-        if (!settingsPosted && settings is not null)
+        var latestTest = await Outbox.GetLatestTestAsync(HttpContext.RequestAborted);
+        var recent = await Outbox.ListRecentAsync(HttpContext.RequestAborted);
+        var failed = await Outbox.CountFailedAsync(HttpContext.RequestAborted);
+        if (fillForm && settings is not null)
         {
             Input.Host = settings.Host;
             Input.Port = settings.Port;
             Input.Security = settings.Security;
             Input.Sender = settings.Sender;
+            Input.SenderName = settings.SenderName;
             Input.Username = settings.Username;
         }
 
+        configured = settings is not null;
+        hasPassword = settings?.HasPassword == true;
         lastTest = latestTest;
+        history = recent;
+        failedCount = failed;
         ready = true;
-    }
-
-    private async Task SendTestAsync()
-    {
-        switch (await TestNotifications.QueueAsync(TestInput.Recipient, HttpContext.RequestAborted))
-        {
-            case NotificationTestResult.Queued:
-                queued = true;
-                lastTest = await TestNotifications.GetLatestAsync(HttpContext.RequestAborted);
-                break;
-            case NotificationTestResult.SmtpNotConfigured:
-                error = "Enregistrez d'abord les paramètres SMTP.";
-                break;
-            default:
-                error = "L'adresse du destinataire du test n'est pas valide.";
-                break;
-        }
-    }
-
-    private sealed class TestModel
-    {
-        [Required(ErrorMessage = "L'adresse du destinataire est obligatoire.")]
-        [EmailAddress(ErrorMessage = "L'adresse du destinataire n'est pas valide.")]
-        [StringLength(EmailAddressValidator.MaxLength, ErrorMessage = "L'adresse est trop longue.")]
-        public string Recipient { get; set; } = "";
     }
 
     private async Task SaveAsync()
     {
         var password = Input.Password;
         Input.Password = null;
-        switch (await Settings.SaveAsync(Input.Host, Input.Port, Input.Security, Input.Sender, Input.Username, password, HttpContext.RequestAborted))
+        switch (await Settings.SaveAsync(Input.Host, Input.Port, Input.Security, Input.Sender, Input.SenderName, Input.Username, password,
+            HttpContext.RequestAborted))
         {
             case SmtpSettingsResult.Saved:
-                saved = true;
+                success = "Paramètres SMTP enregistrés.";
                 break;
             case SmtpSettingsResult.KeysPathMissing:
                 error = "Enregistrement impossible : configurez DataProtection__KeysPath pour le Web et le Worker, puis redémarrez les deux services.";
@@ -187,6 +238,86 @@
                 error = "Vérifiez les paramètres SMTP et fournissez un mot de passe si l'identifiant est renseigné.";
                 break;
         }
+
+        await LoadAsync(fillForm: false);
+    }
+
+    private async Task SendTestAsync()
+    {
+        switch (await Outbox.QueueTestAsync(TestInput.Recipient, HttpContext.RequestAborted))
+        {
+            case NotificationTestResult.Queued:
+                success = "Message de test mis en file pour le Worker.";
+                break;
+            case NotificationTestResult.SmtpNotConfigured:
+                error = "Enregistrez d'abord les paramètres SMTP.";
+                break;
+            case NotificationTestResult.TooFrequent:
+                error = "Un message de test vient d'être demandé : patientez une minute avant d'en envoyer un autre.";
+                break;
+            default:
+                error = "L'adresse du destinataire du test n'est pas valide.";
+                break;
+        }
+
+        await LoadAsync(fillForm: true);
+    }
+
+    private async Task RetryAsync()
+    {
+        var count = await Outbox.RetryFailedAsync(HttpContext.RequestAborted);
+        success = $"{count} message(s) replanifié(s) pour un envoi immédiat par le Worker.";
+        await LoadAsync(fillForm: true);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (HttpContext.Request.Form["confirm"] != "true")
+        {
+            error = "Cochez la confirmation pour supprimer les paramètres SMTP.";
+        }
+        else if (await Settings.DeleteAsync(HttpContext.RequestAborted))
+        {
+            success = "Paramètres SMTP supprimés.";
+            Input = new();
+        }
+
+        await LoadAsync(fillForm: true);
+    }
+
+    private static string StatusText(NotificationStatus status, NotificationFailure? failure, DateTimeOffset nextAttemptAt) => status switch
+    {
+        NotificationStatus.Sent => "envoyé.",
+        NotificationStatus.Pending => "en attente d'envoi par le Worker.",
+        NotificationStatus.Retrying =>
+            $"échec ({FailureText(failure)}), nouvelle tentative prévue à {nextAttemptAt.ToLocalTime():g}.",
+        NotificationStatus.Abandoned => $"abandonné ({FailureText(failure)}).",
+        _ => "",
+    };
+
+    private static string FailureText(NotificationFailure? failure) => failure switch
+    {
+        NotificationFailure.SmtpNotConfigured => "aucun serveur SMTP configuré",
+        NotificationFailure.HostRejected => "serveur introuvable ou adresse privée refusée",
+        NotificationFailure.ConnectionFailed => "connexion au serveur impossible",
+        NotificationFailure.TlsFailed => "certificat TLS du serveur refusé ou chiffrement incorrect",
+        NotificationFailure.UnsupportedByServer => "STARTTLS ou authentification non pris en charge par le serveur",
+        NotificationFailure.AuthenticationFailed => "identifiant ou mot de passe refusé",
+        NotificationFailure.PasswordUnreadable => "mot de passe illisible par le Worker : vérifier le dossier de clés partagé",
+        NotificationFailure.SenderRejected => "adresse de l'expéditeur refusée",
+        NotificationFailure.RecipientRejected => "destinataire refusé par le serveur",
+        NotificationFailure.MessageRejected => "message refusé par le serveur",
+        NotificationFailure.ProtocolError => "réponse inattendue du serveur",
+        NotificationFailure.Timeout => "délai dépassé",
+        _ => "erreur inconnue, voir les journaux du Worker",
+    };
+
+    private sealed class TestModel
+    {
+        [Required(ErrorMessage = "L'adresse du destinataire est obligatoire.")]
+        [EmailAddress(ErrorMessage = "L'adresse du destinataire n'est pas valide.")]
+        [StringLength(EmailAddressValidator.MaxLength, ErrorMessage = "L'adresse est trop longue.")]
+        public string Recipient { get; set; } = "";
     }
 
     private sealed class InputModel
@@ -205,10 +336,13 @@
         [StringLength(EmailAddressValidator.MaxLength, ErrorMessage = "L'adresse est trop longue.")]
         public string Sender { get; set; } = "";
 
+        [StringLength(SmtpSettings.SenderNameMaxLength, ErrorMessage = "Le nom de l'expéditeur est trop long.")]
+        public string? SenderName { get; set; }
+
         [StringLength(SmtpSettings.UsernameMaxLength, ErrorMessage = "L'identifiant est trop long.")]
         public string? Username { get; set; }
 
-        [StringLength(1024, ErrorMessage = "Le mot de passe est trop long.")]
+        [StringLength(SmtpSettingsService.PasswordMaxLength, ErrorMessage = "Le mot de passe est trop long.")]
         public string? Password { get; set; }
     }
 }
