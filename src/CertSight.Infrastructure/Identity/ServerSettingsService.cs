@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging;
 namespace CertSight.Infrastructure.Identity;
 
 /// <summary>
-/// Settings of the whole installation. Changes must be restricted to server administrators
-/// (<c>AuthorizationPolicies.RequireServerAdmin</c>); reading is allowed to anyone, including anonymous visitors.
+/// Installation settings: registration requires the owner MSP administrator; network policy is changed
+/// only by the elevated local console (docs/security.md §5). Reading also serves anonymous registration pages.
 /// </summary>
 public sealed partial class ServerSettingsService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<ServerSettingsService> logger)
 {

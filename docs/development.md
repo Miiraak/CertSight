@@ -213,6 +213,16 @@ Le processus de contribution (branches, commits, pull requests) est décrit dans
 
 ## 7. Surveillance, administration et tests de bout en bout
 
-La procédure de test de bout en bout (compte, domaines de démonstration `badssl.com` et `unknown.nothere.no`, Worker, console serveur) est dans [tester.md](tester.md). Le fonctionnement de la surveillance, la gestion des comptes et la console serveur sont décrits dans le [guide utilisateur](guide-utilisateur.md) ; les réglages `Monitoring` dans [deployment.md §8](deployment.md#8-référence-de-configuration).
+La procédure de test de bout en bout (compte, domaines de démonstration `badssl.com` et `unknown.nothere.no`, Worker, état Web et application locale Windows) est dans [tester.md](tester.md). Le fonctionnement de la surveillance et de l'administration est décrit dans le [guide utilisateur](guide-utilisateur.md) ; les réglages `Monitoring` dans [deployment.md §8](deployment.md#8-référence-de-configuration).
+
+`CertSight.Server` cible Windows Forms (`net10.0-windows`) et se compile aussi
+sous Linux grâce au ciblage Windows, sans pouvoir y être exécuté. Ses tests
+`CertSight.Server.Tests` s'exécutent uniquement sous Windows ; le projet est
+vide sous Linux (code 8 ignoré). La console attend les services installés
+`CertSightWeb` et `CertSightWorker`, ainsi que le dossier `web/` voisin de
+`server/` dans la distribution. Pour la tester réellement, utiliser l'installeur
+Windows ; elle ne pilote pas les processus lancés avec `dotnet run`.
+Pour vérifier la compilation des tests Windows depuis Linux :
+`dotnet build tests/CertSight.Server.Tests -p:BuildWindowsTests=true`.
 
 Mise en route locale en bref : démarrer PostgreSQL, lancer `src/CertSight.Web` (en `Development`, il applique les migrations), lancer `src/CertSight.Worker` dans un second terminal, puis créer le compte MSP (voir [§2.6](#26-créer-le-premier-compte)).

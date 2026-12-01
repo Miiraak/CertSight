@@ -1,4 +1,5 @@
 using CertSight.Infrastructure;
+using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Web.Components;
 using CertSight.Web.Components.Account;
@@ -43,6 +44,9 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 app.UseTenantContext();
 app.UseRequiredPasswordChange();
@@ -53,6 +57,5 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapIdentityEndpoints();
 app.MapWorkerStatus();
-app.MapLocalCertificate();
 
 app.Run();

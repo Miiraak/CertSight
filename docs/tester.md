@@ -86,14 +86,15 @@ Les statuts et les alertes sont décrits dans le [guide utilisateur](guide-utili
 
 1. Ajouter un nouveau domaine (par exemple `sha256.badssl.com`) sans cliquer sur un bouton de vérification : le Worker le contrôle de lui-même à son prochain passage (15 secondes au plus), puisqu'il n'a jamais été vérifié.
 2. Arrêter le Worker (Ctrl+C) : la bannière **Surveillance automatique inactive** apparaît en 30 secondes au moins, 45 au plus. Le relancer : elle disparaît seule, sans recharger la page.
-3. Dans **Serveur**, lancer le diagnostic, un cycle, une mise en pause puis une reprise, et observer la bannière.
-4. **Redémarrer le Worker** l'arrête : avec `dotnet run`, il faut le relancer à la main. Sous systemd ou en service Windows, il repart seul (voir [deployment.md](deployment.md)).
+3. Dans le Web, ouvrir **État du service** et lancer le diagnostic. Vérifier l'absence de commandes de service, de réglage réseau et de gestion de certificat.
+4. Sur le serveur Windows installé, lancer le raccourci **CertSight Serveur** et accepter l'élévation. Dans **Worker**, demander un cycle, une pause puis une reprise ; observer la bannière Web. Dans **Services**, arrêter et redémarrer le Worker. Vérifier que fermer l'application locale n'arrête pas les services. Avec `dotnet run` ou sous Linux, gérer les processus localement, jamais depuis le Web.
+5. Dans l'application locale, **Redémarrer** arrête puis démarre réellement le service choisi. Avec `dotnet run`, arrêter et relancer le processus dans son terminal (voir [deployment.md](deployment.md)).
 
 ---
 
 ## 7. Tester un domaine interne
 
-Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x`, `127.0.0.1`…) est refusé par la garde anti-SSRF et apparaît **Injoignable** avec le message « adresse privée ou réservée ». Pour surveiller des services internes sur un réseau de confiance, l'administrateur du serveur ouvre **Paramètres → Fonctionnalités du serveur**, confirme le risque et clique sur **Autoriser les adresses privées**. Le réglage s'applique à tous les comptes MSP, au Web et au Worker, sans redémarrage. Le désactiver après le test.
+Un nom d'hôte qui se résout vers une adresse privée (`192.168.x.x`, `10.x.x.x`, `127.0.0.1`…) est refusé par la garde anti-SSRF et apparaît **Injoignable** avec le message « adresse privée ou réservée ». Pour surveiller des services internes sur un réseau de confiance, l'administrateur Windows ouvre **CertSight Serveur → Réseau**, confirme le risque et clique sur **Autoriser les réseaux privés**. Le réglage s'applique à tous les comptes MSP, au Web et au Worker, sans redémarrage. Le bloquer après le test. Sous Linux, utiliser la configuration locale décrite dans [deployment.md §8](deployment.md#8-référence-de-configuration).
 
 ---
 

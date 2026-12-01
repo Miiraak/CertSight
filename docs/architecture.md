@@ -20,6 +20,8 @@ Ce document précise l'architecture décrite dans le [document de conception](co
 flowchart LR
     U["Utilisateurs<br/>(navigateur)"] -->|HTTPS| WEB["CertSight.Web<br/>Blazor (rendu serveur)"]
     WEB --> DB[("PostgreSQL")]
+    LOCAL["CertSight.Server<br/>Windows Forms, administrateur local"] --> DB
+    LOCAL --> SCM["Services Windows / configuration locale"]
     WRK["CertSight.Worker<br/>BackgroundService"] --> DB
     WRK -->|TLS| T1["Serveurs des domaines"]
     WRK -->|DNS| T2["Résolveurs DNS"]
@@ -30,7 +32,8 @@ flowchart LR
 - **CertSight.Web** et **CertSight.Worker** sont deux processus indépendants qui partagent la même base PostgreSQL.
 - Le Worker effectue les contrôles planifiés et envoie les e-mails SMTP mis en file en base.
 - L'interface web peut déclencher un contrôle immédiat (« Vérifier ») en réutilisant les services de contrôle d'`Infrastructure`.
-- Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats` ; le Web écrit ses ordres (pause, cycle, purge, redémarrage) dans `WorkerControls`, que le Worker lit toutes les 10 secondes. Cela fonctionne que les deux processus soient sur la même machine ou non.
+- Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats`. Seule l'application locale élevée écrit les ordres dans `WorkerControls`, lus toutes les 10 secondes. Le Web conserve les demandes de vérification métier, mais ne pilote aucun service système.
+- **CertSight.Server** est une application Windows Forms autonome, livrée sous le nom `CertSight-Serveur.exe`. Elle contrôle uniquement les deux services Windows locaux, lit leur configuration effective et réutilise `Infrastructure` pour les ordres Worker, la politique réseau et les certificats. Elle ne dépend ni du Web ni du Worker et n'expose aucun serveur HTTP.
 - Les écritures d'ordres sont sérialisées par verrou transactionnel PostgreSQL,
   y compris la création du premier enregistrement, pour préserver les ordres
   d'administrateurs agissant simultanément.
@@ -49,13 +52,15 @@ Directory.Packages.props         # Versions centralisées des paquets NuGet
 src/
   CertSight.Core/                # Domaine : entités, énumérations, interfaces, règles métier
   CertSight.Infrastructure/      # EF Core, Npgsql, Identity, contrôles SSL/DNS/RDAP, alertes, état du serveur
-  CertSight.Web/                 # Blazor (rendu serveur), pages, autorisation, console serveur
+  CertSight.Web/                 # Blazor, administration métier, état et diagnostic en lecture seule
   CertSight.Worker/              # Cycle de contrôle, signe de vie, ordres d'administration
+  CertSight.Server/              # Administration Windows locale élevée, CertSight-Serveur.exe
 tests/
   Directory.Build.props          # Paramètres communs des tests (xUnit v3, Microsoft.Testing.Platform)
   CertSight.Core.Tests/          # Tests unitaires des règles métier
   CertSight.Infrastructure.Tests/# Tests d'intégration (PostgreSQL, serveur TLS local…)
   CertSight.Web.Tests/           # Tests d'autorisation et d'isolation
+  CertSight.Server.Tests/        # Tests de la console locale, exécutés sous Windows uniquement
   CertSight.Architecture.Tests/  # Vérification des dépendances entre projets
 docs/                            # Documentation (français)
 ```
@@ -73,14 +78,16 @@ flowchart BT
     WEB --> INFRA
     WRK["CertSight.Worker"] --> CORE
     WRK --> INFRA
+    LOCAL["CertSight.Server"] --> INFRA
 ```
 
 | Projet | Peut référencer | Ne doit jamais référencer |
 |---|---|---|
-| `Core` | Bibliothèques de base .NET uniquement | ASP.NET Core, EF Core, Npgsql, `Infrastructure`, `Web`, `Worker` |
-| `Infrastructure` | `Core` | `Web`, `Worker` |
-| `Web` | `Core`, `Infrastructure` | `Worker` |
-| `Worker` | `Core`, `Infrastructure` | `Web` |
+| `Core` | Bibliothèques de base .NET uniquement | ASP.NET Core, EF Core, Npgsql, `Infrastructure`, `Web`, `Worker`, `Server` |
+| `Infrastructure` | `Core` | `Web`, `Worker`, `Server` |
+| `Web` | `Core`, `Infrastructure` | `Worker`, `Server` |
+| `Worker` | `Core`, `Infrastructure` | `Web`, `Server` |
+| `Server` | `Core`, `Infrastructure`, API Windows locales | `Web`, `Worker` |
 
 Ces règles sont vérifiées par `CertSight.Architecture.Tests`.
 
@@ -128,7 +135,7 @@ erDiagram
 | `WorkerControl` | Une ligne (`monitoring`), écrite par le Web : `PausedAt`, `RestartRequestedAt`, `CycleRequestedAt`, `PruneRequestedAt` |
 | `ServerSettings` | Une ligne (`Id` = 1), réglages de l'installation : création publique après le premier MSP, écran d'inscription, accès aux adresses privées et date de modification |
 
-`WorkerHeartbeat` et `WorkerControl` sont globales à l'installation (pas de `MspAccountId`) : seule la console serveur y accède.
+`WorkerHeartbeat` et `WorkerControl` sont globales à l'installation (pas de `MspAccountId`) : le Web lit l'état ; seuls le Worker et l'application locale traitent les ordres.
 
 Distinction nom d'hôte / domaine enregistré (conception §6) : `Hostname` (ex. `www.client.ch`) est utilisé pour SSL et DNS ; `RegistrableDomain` (ex. `client.ch`), calculé à partir de la Public Suffix List, est utilisé pour RDAP.
 
@@ -156,7 +163,7 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
    - `MspAccount`, racine du locataire, n'est lu que par l'identifiant `ITenantContext.MspAccountId`.
 3. **Autorisation.** Les pages et services utilisent des politiques nommées (`RequireMspAdmin`, `RequireMspOperator`, `RequireOrganizationAccess`, `RequireServerAdmin`). Aucune décision d'accès ne repose uniquement sur l'interface.
 4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de la console serveur utilisent du SQL en lecture seule.
-5. **Console serveur.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Le Worker étant partagé par tous les comptes, un administrateur d'un autre compte n'a pas accès à la console.
+5. **Administration.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Elle protège uniquement le diagnostic, l'état synthétique et l'inscription au service Web. Le pilotage technique est réservé à l'administrateur Windows local via une élévation UAC, sans identité MSP ni API Web de commande.
 
 ---
 

@@ -18,7 +18,7 @@ Livré :
 - **Notifications par e-mail** : serveur SMTP par MSP et destinataires par organisation.
 - **Multi-clients** : un compte MSP, plusieurs organisations, rôles et isolation des données.
 - **Worker** de surveillance autonome, avec bannière d'état en direct.
-- **Console serveur** : diagnostic, pause/reprise, redémarrage du Worker, état des modules.
+- **Administration locale Windows** : `CertSight-Serveur.exe`, démarrage/arrêt des services, ordres Worker, configuration technique, réseau, HTTPS et journaux. Le Web conserve uniquement l'état synthétique et le diagnostic des modules.
 - Vérifications immédiates et paramètres par compte.
 
 À venir : la suite de la [roadmap](docs/ROADMAP.md).

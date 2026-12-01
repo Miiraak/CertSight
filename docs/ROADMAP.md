@@ -152,7 +152,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S01-04 | Configurer EF Core + Npgsql, le `CertSightDbContext` et la première migration |
 | S01-05 | Modéliser `MspAccount`, `Organization`, `AppUser`, `OrganizationMembership`, `MonitoredDomain` |
 | S01-06 | Intégrer ASP.NET Core Identity ; définir les rôles `MspAdmin`, `MspOperator`, `ClientUser` et les politiques d'autorisation associées |
-| S01-07 | Écran d'inscription créant un `MspAccount` et son administrateur (désactivable par configuration ; fermé après le premier compte, réouvrable depuis la console serveur) |
+| S01-07 | Écran d'inscription créant un `MspAccount` et son administrateur (désactivable par configuration ; fermé après le premier compte, réouvrable depuis les paramètres Web du service) |
 | S01-08 | Mettre en place le contexte locataire (`ITenantContext`) et les filtres de requête globaux EF Core sur `MspAccountId` |
 | S01-09 | CRUD des organisations (Administrateur MSP) |
 | S01-10 | Gestion des utilisateurs : création, rôle, rattachement aux organisations |

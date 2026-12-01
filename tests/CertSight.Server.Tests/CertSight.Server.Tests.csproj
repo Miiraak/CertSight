@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <BuildWindowsTests Condition="'$(BuildWindowsTests)' == ''">$([MSBuild]::IsOSPlatform('Windows'))</BuildWindowsTests>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(BuildWindowsTests)' == 'true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BuildWindowsTests)' == 'true'">
+    <ProjectReference Include="..\..\src\CertSight.Server\CertSight.Server.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BuildWindowsTests)' != 'true'">
+    <Compile Remove="LocalInstallationTests.cs" />
+  </ItemGroup>
+</Project>

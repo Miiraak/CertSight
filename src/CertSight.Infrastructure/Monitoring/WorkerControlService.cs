@@ -6,8 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace CertSight.Infrastructure.Monitoring;
 
 /// <summary>
-/// Orders to the monitoring Worker, given from the server console. The Worker is shared by every MSP account:
-/// callers must be restricted to server administrators (<c>AuthorizationPolicies.RequireServerAdmin</c>).
+/// Orders to the shared Worker, issued only by the elevated local console (docs/security.md §5).
 /// </summary>
 public sealed partial class WorkerControlService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<WorkerControlService> logger)
 {

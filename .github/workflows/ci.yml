@@ -239,9 +239,49 @@ jobs:
             '/DBPASSWORD=root', "/CERTPATH=`"$env:RUNNER_TEMP\certsight-smoke.pfx`"", '/CERTPASSWORD=certsight-smoke') 'setup-install.log'
           Assert-Running
           Assert-WorkerHeartbeat
+          $desktop = "$installDir\server\CertSight-Serveur.exe"
+          if (-not (Test-Path -LiteralPath $desktop)) { throw 'Application locale absente.' }
+          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'CertSight Serveur.lnk'
+          if (-not (Test-Path -LiteralPath $shortcut)) { throw 'Raccourci bureau absent.' }
+          $console = Start-Process -FilePath $desktop -PassThru
+          try {
+            if (-not $console.WaitForInputIdle(30000)) { throw 'Console locale non initialisée.' }
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
+              $console.Refresh()
+              if ($console.MainWindowHandle -ne 0 -and $console.Responding -and
+                  $console.MainWindowTitle -eq 'CertSight Serveur — Administration locale') {
+                $ready = $true
+                break
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
+              throw 'Fenêtre de la console locale indisponible.'
+            }
+          }
+          finally {
+            if (-not $console.HasExited) {
+              for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
+                $console.Refresh()
+                if (-not $console.CloseMainWindow()) {
+                  Write-Host 'Demande de fermeture refusée : fenêtre absente ou désactivée.'
+                }
+                if ($console.WaitForExit(1000)) { break }
+              }
+              if (-not $console.HasExited) { Stop-Process -Id $console.Id; throw 'Fermeture de la console locale impossible.' }
+            }
+          }
+          $workerKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSightWorker'
+          $localConfiguration = @((Get-ItemProperty $workerKey).Environment |
+            Where-Object { $_ -notlike 'Monitoring__MaxParallelChecks=*' }) + 'Monitoring__MaxParallelChecks=3'
+          Set-ItemProperty $workerKey -Name Environment -Value $localConfiguration
           # Mise à jour sans mot de passe : la configuration existante est conservée.
           Invoke-Setup @() 'setup-upgrade.log'
           Assert-Running
+          if ('Monitoring__MaxParallelChecks=3' -notin (Get-ItemProperty $workerKey).Environment) {
+            throw 'La mise à jour a perdu la configuration technique locale.'
+          }
           $process = Start-Process -FilePath "$installDir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Désinstalleur : code $($process.ExitCode)." }
           for ($attempt = 0; $attempt -lt 30 -and (Get-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue); $attempt++) { Start-Sleep -Seconds 2 }

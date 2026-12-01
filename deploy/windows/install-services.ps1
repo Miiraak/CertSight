@@ -9,7 +9,7 @@
     Le script est réexécutable : il met à jour les services existants et leur recopie la configuration
     machine (variables contenant « __ », ASPNETCORE_* et DOTNET_*) ; le réexécuter après toute modification
     de ces variables. Les deux services redémarrent seuls
-    après un arrêt inattendu ou un redémarrage du Worker demandé depuis la console Serveur.
+    après un arrêt inattendu.
 
 .PARAMETER InstallDir
     Dossier contenant web\ et worker\ (par défaut C:\CertSight).
@@ -20,6 +20,12 @@
 .PARAMETER Uninstall
     Arrête et supprime les deux services ; les fichiers et la base de données sont conservés.
 
+.PARAMETER PreserveConfiguration
+    Conserve l'environnement et les adresses d'écoute des services existants, modifiés depuis l'application locale.
+
+.PARAMETER MigrationBundle
+    Exécute uniquement le bundle de migration. Avec PreserveConfiguration, utilise la base effective du service Web.
+
 .EXAMPLE
     .\install-services.ps1 -InstallDir C:\CertSight -Urls https://0.0.0.0:443
 #>
@@ -27,7 +33,9 @@
 param(
     [string] $InstallDir = 'C:\CertSight',
     [string] $Urls = 'https://0.0.0.0:443',
-    [switch] $Uninstall
+    [switch] $Uninstall,
+    [switch] $PreserveConfiguration,
+    [string] $MigrationBundle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +43,22 @@ $ErrorActionPreference = 'Stop'
 $principal = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Ce script doit être exécuté dans une console PowerShell administrateur.'
+}
+
+if ($MigrationBundle) {
+    if ($PreserveConfiguration -and (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSightWeb')) {
+        $serviceEnvironment = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSightWeb' -Name Environment).Environment
+        $connection = @($serviceEnvironment | Where-Object { $_ -like 'ConnectionStrings__CertSight=*' })
+        if ($connection.Count -ne 1 -or [string]::IsNullOrWhiteSpace($connection[0].Split('=', 2)[1])) {
+            throw 'Connexion PostgreSQL absente ou ambiguë dans la configuration du service Web.'
+        }
+        $env:ConnectionStrings__CertSight = $connection[0].Split('=', 2)[1]
+    }
+    & $MigrationBundle
+    if ($LASTEXITCODE -ne 0) {
+        throw "Échec de la migration (code $LASTEXITCODE)."
+    }
+    return
 }
 
 $services = @(
@@ -86,6 +110,12 @@ foreach ($service in $services) {
     if ($existing) {
         Stop-Service -Name $service.Name -ErrorAction SilentlyContinue
         # Registry rather than sc.exe: Windows PowerShell 5.1 does not escape the quotes of the path for native commands.
+        if ($PreserveConfiguration -and $service.Name -eq 'CertSightWeb') {
+            $previousPath = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name ImagePath).ImagePath
+            if ($previousPath -match ' --urls (.+)$') {
+                $binaryPath = '"{0}" --urls {1}' -f $service.Exe, $Matches[1]
+            }
+        }
         Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name ImagePath -Value $binaryPath
         Set-Service -Name $service.Name -DisplayName $service.DisplayName -StartupType Automatic
         Write-Host "Service $($service.Name) mis à jour."
@@ -95,8 +125,10 @@ foreach ($service in $services) {
         Write-Host "Service $($service.Name) créé."
     }
 
-    New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name Environment `
-        -PropertyType MultiString -Value $configuration -Force | Out-Null
+    if (-not ($existing -and $PreserveConfiguration)) {
+        New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($service.Name)" -Name Environment `
+            -PropertyType MultiString -Value $configuration -Force | Out-Null
+    }
 
     # Reprise : redémarrage après 5 s après un plantage ou un arrêt avec code non nul (redémarrage du Worker).
     Invoke-Sc failure $service.Name reset= 86400 actions= restart/5000/restart/5000/restart/5000

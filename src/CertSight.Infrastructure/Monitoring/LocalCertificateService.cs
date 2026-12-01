@@ -2,9 +2,10 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace CertSight.Web.Security;
+namespace CertSight.Infrastructure.Monitoring;
 
 public sealed record LocalCertificateStatus(
     string Subject,

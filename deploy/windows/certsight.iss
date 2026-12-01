@@ -8,6 +8,7 @@
 [Setup]
 AppId={{79249BC6-4EB9-4895-9FBF-AAC0BFC92244}
 AppName=CertSight
+AppMutex=Global\CertSight.Server.Console
 AppVersion={#AppVersion}
 AppVerName=CertSight {#AppVersion}
 AppPublisher=Miiraak
@@ -30,22 +31,28 @@ SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 UninstallDisplayName=CertSight
-UninstallDisplayIcon={app}\web\CertSight.Web.exe
+UninstallDisplayIcon={app}\server\CertSight-Serveur.exe
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [Files]
 Source: "{#SourceDir}\migrate\certsight-migrate.exe"; Flags: dontcopy
+Source: "{#SourceDir}\deploy\install-services.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\worker\*"; DestDir: "{app}\worker"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\server\*"; DestDir: "{app}\server"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\migrate\*"; DestDir: "{app}\migrate"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\deploy\*"; DestDir: "{app}\deploy"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[Icons]
+Name: "{commondesktop}\CertSight Serveur"; Filename: "{app}\server\CertSight-Serveur.exe"
+Name: "{commonprograms}\CertSight Serveur"; Filename: "{app}\server\CertSight-Serveur.exe"
+
 [Run]
-Filename: "{code:BrowseUrl}"; Description: "Ouvrir CertSight dans le navigateur"; Flags: postinstall shellexec nowait skipifsilent; Check: ServicesInstalled
+Filename: "{app}\server\CertSight-Serveur.exe"; Description: "Ouvrir l'administration locale CertSight Serveur"; Flags: postinstall nowait skipifsilent runascurrentuser; Check: ServicesInstalled
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\deploy\install-services.ps1"" -Uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveServices"
@@ -256,7 +263,7 @@ end;
 { Order of docs/deployment.md §6: stop the services, migrate, replace the files, restart. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ResultCode: Integer;
+  PreserveArgument: String;
 begin
   Result := DatabaseError;
   if Result = '' then
@@ -269,14 +276,17 @@ begin
 
   { The bundle reads the connection string from the environment: no password on a command line. }
   ExtractTemporaryFile('certsight-migrate.exe');
+  ExtractTemporaryFile('install-services.ps1');
   SetEnvironmentVariable(ConnectionVariable, ConnectionString);
-  if not ExecAndLogOutput(ExpandConstant('{tmp}\certsight-migrate.exe'), '', ExpandConstant('{tmp}'),
-    SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) or (ResultCode <> 0) then
+  PreserveArgument := '';
+  if KeepConfiguration then
+    PreserveArgument := ' -PreserveConfiguration';
+  if not RunPowerShell('-File "' + ExpandConstant('{tmp}\install-services.ps1')
+    + '" -MigrationBundle "' + ExpandConstant('{tmp}\certsight-migrate.exe') + '"' + PreserveArgument) then
   begin
     if ServicesExisted then
       RunPowerShell('-Command "Start-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue"');
-    Result := 'Échec de la mise à jour de la base de données (code ' + IntToStr(ResultCode)
-      + '). Vérifier la connexion PostgreSQL ; détails dans le journal d''installation.';
+    Result := 'Échec de la mise à jour de la base de données. Vérifier la connexion PostgreSQL ; détails dans le journal d''installation.';
   end;
 end;
 
@@ -288,7 +298,7 @@ end;
 
 procedure ConfigureServices;
 var
-  KeysPath, Certificate: String;
+  KeysPath, Certificate, PreserveArgument: String;
   ResultCode: Integer;
 begin
   { docs/deployment.md §4.2: shared Data Protection keys, readable only by LocalSystem and administrators. }
@@ -321,8 +331,11 @@ begin
       WriteVariable(CertificatePasswordVariable, AccessPage.Values[2]);
   end;
 
+  PreserveArgument := '';
+  if KeepConfiguration then
+    PreserveArgument := ' -PreserveConfiguration';
   if not RunPowerShell('-File "' + ExpandConstant('{app}\deploy\install-services.ps1') + '" -InstallDir "'
-    + ExpandConstant('{app}') + '" -Urls "' + Trim(AccessPage.Values[0]) + '"') then
+    + ExpandConstant('{app}') + '" -Urls "' + Trim(AccessPage.Values[0]) + '"' + PreserveArgument) then
     RaiseException('Installation des services Windows impossible.');
 end;
 
@@ -350,20 +363,6 @@ end;
 function ServicesInstalled: Boolean;
 begin
   Result := not ConfigurationFailed;
-end;
-
-function BrowseUrl(Param: String): String;
-var
-  Separator: Integer;
-begin
-  Result := Trim(AccessPage.Values[0]);
-  Separator := Pos(';', Result);
-  if Separator > 0 then
-    Result := Copy(Result, 1, Separator - 1);
-  StringChangeEx(Result, '://0.0.0.0', '://localhost', True);
-  StringChangeEx(Result, '://[::]', '://localhost', True);
-  StringChangeEx(Result, '://*', '://localhost', True);
-  StringChangeEx(Result, '://+', '://localhost', True);
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
