@@ -197,7 +197,7 @@ Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les dom
 |---|---|---|
 | `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows), couverture de code (≥ 80 % sur `CertSight.Core`), archives autonomes validées, installeur Windows installé, mis à jour et désinstallé |
 | `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
-| `release.yml` | Tag `vX.Y.Z` | CI complète, archives Windows/Linux, installeur `-setup.exe`, sommes de contrôle, release GitHub |
+| `release.yml` | Manuel uniquement (version saisie, branche `main`) | CI complète, archives Windows/Linux, installeur `-setup.exe`, sommes de contrôle, tag `vX.Y.Z` et release GitHub |
 
 La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulnérabilité connue. Corriger en mettant à jour sa version dans `Directory.Packages.props`.
 
