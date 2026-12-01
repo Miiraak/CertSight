@@ -1,6 +1,6 @@
 # Guide utilisateur — CertSight
 
-Ce guide explique comment utiliser CertSight au quotidien : piloter la surveillance SSL/TLS, DNS et nom de domaine, lire les alertes, gérer les comptes et administrer le serveur depuis la console. Pour installer et vérifier l'application pas à pas, suivre [tester.md](tester.md) ; pour les réglages du Worker, voir [deployment.md §8](deployment.md#8-référence-de-configuration).
+Ce guide explique comment utiliser CertSight au quotidien : surveiller SSL/TLS, DNS et nom de domaine, lire les alertes et gérer les comptes depuis le Web. L'administration technique du serveur Windows se fait uniquement dans l'application locale **CertSight Serveur**. Pour installer et vérifier l'application pas à pas, suivre [tester.md](tester.md) ; pour les réglages du Worker, voir [deployment.md §8](deployment.md#8-référence-de-configuration).
 
 - [1. Principe de fonctionnement](#1-principe-de-fonctionnement)
 - [2. Piloter la surveillance](#2-piloter-la-surveillance)
@@ -19,7 +19,8 @@ Deux processus partagent la même base PostgreSQL :
 | Processus | Rôle |
 |---|---|
 | **CertSight.Web** | Interface : gestion des organisations, domaines et utilisateurs, affichage des résultats, déclenchement de vérifications immédiates |
-| **CertSight.Worker** | Surveillance automatique : contrôle les domaines à échéance, calcule les alertes, applique les ordres de la console serveur |
+| **CertSight.Worker** | Surveillance automatique : contrôle les domaines à échéance, calcule les alertes, applique les ordres de l'application locale |
+| **CertSight Serveur** | Application Windows locale élevée : services, configuration technique, réseau, HTTPS et journaux |
 
 Pour chaque domaine actif, trois types de contrôle existent :
 
@@ -156,28 +157,24 @@ Garde-fous : on ne peut pas agir sur son propre compte (désactivation, rôle, s
 
 ## 5. Console serveur
 
-Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes MSP de l'installation : la console est donc réservée aux administrateurs du **plus ancien compte MSP** (le propriétaire de l'installation). Les autres utilisateurs obtiennent un refus d'accès et ne voient pas le menu.
+Le menu Web **État du service** (`/admin/server`) est réservé aux administrateurs du **plus ancien compte MSP** (le propriétaire de l'installation). Il affiche uniquement l'état du Worker, la durée de son dernier cycle, la latence PostgreSQL et la mémoire du Web. La page se rafraîchit automatiquement toutes les 30 secondes.
 
-**Cartes d'état** : Worker, base de données (latence), migrations (à jour ou en attente), file de vérifications demandées mais pas encore traitées. La page se rafraîchit toute seule toutes les 30 secondes.
+**Diagnostic des modules** (**Lancer le diagnostic**) : teste la base de données, la résolution DNS, TLS et RDAP avec `iana.org`, sans modifier le serveur. Les paramètres métier, les utilisateurs, les organisations, SMTP et l'inscription au service restent dans le Web. L'inscription est réservée au compte propriétaire dans **Paramètres**.
 
-**Fonctionnalités du serveur** : activer ou désactiver l'écran d'inscription, ouvrir ou fermer la création publique après le premier MSP et, uniquement sur un réseau de confiance, autoriser les adresses privées. Ces réglages s'appliquent à toute l'installation et sont aussi accessibles dans **Paramètres** par l'administrateur du serveur.
+Pour l'administration technique, lancer le raccourci de bureau **CertSight Serveur**, ou `server\CertSight-Serveur.exe`, directement sur le serveur Windows. Accepter l'élévation administrateur Windows. Aucune connexion MSP n'est demandée ; aucun accès distant d'administration n'est ouvert.
 
-**Panneau Worker** : état, hôte et version, heure de démarrage, intervalle de passage, dernier cycle (heure, nombre de contrôles, durée), dernière erreur, dernière purge.
-
-**Panneau Application et données** : version de l'application, puis le nombre de comptes MSP, d'utilisateurs, d'organisations, de domaines surveillés, de contrôles enregistrés (SSL, DNS, nom de domaine) et d'alertes. La carte Migrations indique aussi la taille de la base.
-
-**Actions sur le Worker** : le Worker prend un ordre en compte en 10 secondes au plus.
-
-| Bouton | Effet |
+| Onglet local | Usage |
 |---|---|
-| **Lancer un cycle maintenant** | Contrôle immédiatement tous les domaines échus, sans attendre le prochain passage |
-| **Mettre en pause** / **Reprendre la surveillance** | Suspend ou reprend les cycles de contrôle (le signe de vie continue) |
-| **Purger l'historique maintenant** | Applique la rétention tout de suite |
-| **Redémarrer le Worker** | Arrête le processus du Worker |
+| **Services** | Démarrer/arrêter le serveur ou redémarrer séparément le Web et le Worker |
+| **Worker** | Consulter l'état détaillé, demander un cycle, mettre en pause, reprendre ou purger l'historique selon les règles de rétention |
+| **Réseau** | Consulter, bloquer ou autoriser les adresses privées ; l'activation exige une confirmation de risque |
+| **HTTPS** | Consulter, renouveler et exporter le certificat public local ; arrêter le Web avant le renouvellement, puis le redémarrer |
+| **Configuration** | Modifier les paramètres techniques des services et les adresses d'écoute du Web, services arrêtés |
+| **Journaux** | Lire le résultat des actions et ouvrir les journaux Windows Application |
 
-**Redémarrer le Worker** ne fait que l'arrêter. Il repart seul s'il est géré par un service qui redémarre les processus arrêtés : systemd avec `Restart=always` ou service Windows avec une action de reprise (voir [deployment.md](deployment.md#34-services)). Avec `dotnet run`, il faut le relancer à la main.
+Fermer la fenêtre locale ne stoppe pas les services. Le Worker doit être démarré pour appliquer les ordres stockés en base (environ 10 secondes). Une pause suspend les contrôles périodiques, mais pas les vérifications manuelles métier.
 
-**Diagnostic des modules** (**Lancer le diagnostic**) : teste la base de données, la résolution DNS, la connexion TLS sortante et l'accès au registre RDAP en interrogeant `iana.org`, et affiche le résultat de chaque module. À utiliser en premier quand tous les contrôles échouent.
+La procédure complète et les sauvegardes figurent dans [deployment.md §4.6](deployment.md#46-installeur). Sous Linux, utiliser les commandes locales de déploiement et systemd ; le navigateur n'offre pas de commandes système.
 
 ---
 
@@ -186,17 +183,17 @@ Menu **Serveur** (`/admin/server`). Le Worker est partagé par tous les comptes 
 | Symptôme | Cause probable | Action |
 |---|---|---|
 | Bannière « Surveillance automatique inactive » | Le Worker n'est pas lancé, ou il utilise une autre base que le Web | Lancer le Worker ; vérifier que `ConnectionStrings__CertSight` est identique pour les deux |
-| Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Ouvrir **Serveur**, lancer le diagnostic, lire le message de la dernière erreur |
+| Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Lancer le diagnostic dans **État du service**, puis consulter les détails dans l'application locale |
 | Le statut d'un domaine reste « Non vérifié » | Contrôle désactivé dans les paramètres, domaine désactivé ou Worker arrêté | Vérifier les paramètres, puis cliquer sur **Tout vérifier** |
-| Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic de la console serveur |
+| Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic dans **État du service** |
 | Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
 | E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Lire la cause affichée dans **Derniers envois** ; vérifier le Worker, le réseau et les paramètres SMTP, puis enregistrer les paramètres ou cliquer sur **Réessayer maintenant** |
 | Cause « mot de passe illisible par le Worker » | Le Worker n'utilise pas le même dossier de clés Data Protection que le Web | Configurer le même `DataProtection:KeysPath` dans les deux services, redémarrer, puis enregistrer à nouveau le mot de passe |
 | Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | `DataProtection:KeysPath` absent de la configuration du Web | Configurer le même chemin absolu dans le Web et le Worker, protéger le dossier puis redémarrer les deux ; [production §8](deployment.md#8-référence-de-configuration), [développement §2.3](development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées) |
-| « Redémarrer le Worker » l'arrête sans le relancer | Il n'est pas géré par un service | Le relancer à la main ou l'installer en service (voir [deployment.md](deployment.md#34-services)) |
-| Le menu **Serveur** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
+| **CertSight-Serveur.exe** ne trouve pas les services | Web et Worker ne sont pas installés en services Windows | Relancer l'installeur ou `install-services.ps1` (voir [deployment.md §4.4](deployment.md#44-services)) |
+| Le menu **État du service** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
 
 ---
 

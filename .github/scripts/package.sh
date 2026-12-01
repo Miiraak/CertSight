@@ -31,6 +31,9 @@ dotnet ef migrations bundle \
   --configuration Release --target-runtime "$rid" --self-contained \
   --output "$output/staging/migrate/certsight-migrate${ext}"
 if [ "$rid" = "win-x64" ]; then
+  dotnet publish src/CertSight.Server/CertSight.Server.csproj \
+    --configuration Release --runtime "$rid" --self-contained true \
+    -p:Version="$version" --output "$output/staging/server"
   cp deploy/windows/install-services.ps1 "$output/staging/deploy/"
 else
   cp deploy/linux/*.service "$output/staging/deploy/"

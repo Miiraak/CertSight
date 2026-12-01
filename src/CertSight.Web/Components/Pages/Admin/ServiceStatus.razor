@@ -1,0 +1,81 @@
+@page "/admin/server"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireServerAdmin)]
+@using CertSight.Infrastructure.Monitoring
+@inject ServerStatusService ServerStatus
+
+<PageTitle>État du service</PageTitle>
+
+@if (diagnostics is null)
+{
+    <span data-server-auto-refresh hidden></span>
+}
+
+<h1>État du service CertSight</h1>
+<p>Vue synthétique en lecture seule. La gestion technique s'effectue sur le serveur avec <strong>CertSight-Serveur.exe</strong>.</p>
+
+@if (summary is not null)
+{
+    <section class="panel mb-4">
+        <div class="panel-title"><h2>Surveillance et performances</h2></div>
+        <div class="panel-body">
+            <dl>
+                <dt>Worker</dt>
+                <dd>@(!summary.Worker.Running ? (summary.Worker.NeverStarted ? "Jamais démarré" : "Arrêté") : summary.Worker.Paused ? "En pause" : "Actif")</dd>
+                <dt>Dernier cycle</dt>
+                <dd>@summary.Worker.LastCycleChecks vérification(s) en @summary.Worker.LastCycleDuration.TotalSeconds.ToString("0.#") s</dd>
+                <dt>Base de données</dt>
+                <dd>@HealthLabel(summary.Database.Health) — @summary.Database.Detail</dd>
+                <dt>Mémoire du Web</dt>
+                <dd>@((summary.WorkingSetBytes / 1_048_576.0).ToString("0")) Mo</dd>
+            </dl>
+        </div>
+    </section>
+}
+
+<section class="panel">
+    <div class="panel-title"><h2>Diagnostic des modules</h2></div>
+    <div class="panel-body">
+        <p>Teste PostgreSQL, DNS, TLS et RDAP avec <code>@ServerStatusService.ProbeDomain</code>, sans modifier la configuration.</p>
+        <form method="post" @formname="server-diagnostics" @onsubmit="RunDiagnosticsAsync">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-outline-primary">Lancer le diagnostic</button>
+        </form>
+        @if (diagnostics is not null)
+        {
+            <table class="table mt-3">
+                <thead><tr><th scope="col">Module</th><th scope="col">Résultat</th><th scope="col">Détail</th></tr></thead>
+                <tbody>
+                    @foreach (var module in diagnostics)
+                    {
+                        <tr><td>@module.Name</td><td>@HealthLabel(module.Health)</td><td>@module.Detail</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</section>
+
+@code {
+    private ServiceSummary? summary;
+    private IReadOnlyList<ModuleStatus>? diagnostics;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        summary = await ServerStatus.GetSummaryAsync(HttpContext.RequestAborted);
+    }
+
+    private async Task RunDiagnosticsAsync()
+    {
+        diagnostics = await ServerStatus.RunDiagnosticsAsync(HttpContext.RequestAborted);
+    }
+
+    private static string HealthLabel(ModuleHealth health) => health switch
+    {
+        ModuleHealth.Ok => "OK",
+        ModuleHealth.Warning => "Lent",
+        _ => "Erreur",
+    };
+}

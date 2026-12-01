@@ -66,7 +66,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
 En IPv6, seules les adresses de `2000::/3` sont admises, sauf `2001::/23`, `2001:db8::/32` et `2002::/16` qui sont refusées. Cette politique restrictive bloque notamment les adresses de traduction NAT64 et 6to4 ; les adresses IPv4 mappées sont évaluées selon les règles IPv4.
 
-L'autorisation des adresses privées et réservées est désactivée par défaut. L'administrateur du serveur peut l'activer après confirmation dans **Paramètres** ou **Serveur** ; ce choix est journalisé, partagé par tous les comptes MSP et prend le pas sur `Monitoring:AllowPrivateAddresses`. La garde résout toujours le nom et connecte l'adresse retenue, mais ne bloque plus ces plages : cette option est réservée au laboratoire et aux réseaux de confiance. Une connexion déjà commencée peut se terminer après la désactivation ; chaque nouvelle connexion RDAP, y compris après redirection, relit la politique. Sans réglage enregistré, configurer `Monitoring:AllowPrivateAddresses` identiquement pour le Web et le Worker.
+L'autorisation des adresses privées et réservées est désactivée par défaut. Seul l'administrateur Windows local peut la modifier dans l'onglet **Réseau** de `CertSight-Serveur.exe`, avec confirmation pour l'activation ; ce choix est journalisé, partagé par tous les comptes MSP et prend le pas sur `Monitoring:AllowPrivateAddresses`. Aucun formulaire Web ne permet cette modification. La garde résout toujours le nom et connecte l'adresse retenue, mais ne bloque plus ces plages : cette option est réservée au laboratoire et aux réseaux de confiance. Une connexion déjà commencée peut se terminer après la désactivation ; chaque nouvelle connexion RDAP, y compris après redirection, relit la politique. Sans réglage enregistré, configurer `Monitoring:AllowPrivateAddresses` identiquement pour le Web et le Worker.
 
 ### 3.3. Ports et protocoles
 
@@ -117,18 +117,30 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 |---|---|
 | `RequireMspAdmin` | Rôle `MspAdmin` |
 | `RequireMspOperator` | Rôle `MspAdmin` ou `MspOperator` |
-| `RequireServerAdmin` | Rôle `MspAdmin` **et** appartenance au plus ancien compte MSP (propriétaire de l'installation) : console `/admin/server`, ordres au Worker, diagnostic |
+| `RequireServerAdmin` | Rôle `MspAdmin` **et** appartenance au plus ancien compte MSP (propriétaire de l'installation) : état et diagnostic `/admin/server`, inscription au service dans **Paramètres** |
 | `RequireOrganizationAccess` | Ressource : identifiant de l'organisation. Rôles MSP : organisation de leur compte MSP. `ClientUser` : organisation d'un de ses `OrganizationMembership` |
 
 - Le cookie d'authentification porte le `MspAccountId` de l'utilisateur (claim `certsight:msp_account_id`) et ses rôles.
-- L'inscription publique crée un nouveau compte MSP et son administrateur. Elle n'est ouverte que tant qu'aucun compte MSP n'existe (création du compte propriétaire de l'installation) ; ensuite, seul l'administrateur serveur peut la rouvrir depuis **Paramètres** ou `/admin/server` (réglage `ServerSettings.PublicRegistrationEnabled`, fermé par défaut, changement journalisé). Il peut aussi activer ou désactiver l'écran d'inscription ; ce choix enregistré prime sur `Registration:Enabled`. Fermée, la page répond 404 et le lien disparaît de la connexion et du menu.
+- L'inscription publique crée un nouveau compte MSP et son administrateur. Elle n'est ouverte que tant qu'aucun compte MSP n'existe (création du compte propriétaire de l'installation) ; ensuite, seul l'administrateur du compte propriétaire peut la rouvrir depuis **Paramètres** (réglage `ServerSettings.PublicRegistrationEnabled`, fermé par défaut, changement journalisé). Il peut aussi activer ou désactiver l'écran d'inscription ; ce choix enregistré prime sur `Registration:Enabled`. Fermée, la page répond 404 et le lien disparaît de la connexion et du menu.
 - L'administrateur MSP crée les autres utilisateurs avec un mot de passe initial. L'utilisateur doit le changer à sa première connexion : tant qu'il ne l'a pas fait, toute page le redirige vers `/Account/ChangePassword`.
 - Un utilisateur désactivé ne peut plus se connecter ; la connexion affiche le même message qu'un mot de passe incorrect. Ses sessions ouvertes sont revalidées chaque minute et fermées au plus tard une minute après la désactivation. Un administrateur ne peut pas désactiver son propre compte.
 - Une réinitialisation de mot de passe par un administrateur impose un changement à la prochaine connexion. « Fermer les sessions » invalide les cookies existants de l'utilisateur. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
-- La console serveur, ses ordres (pause, cycle, purge, redémarrage) et l'ouverture de la création de comptes MSP sont protégés par `RequireServerAdmin` côté serveur ; les formulaires sont protégés par antiforgery. Le redémarrage ne fait qu'arrêter le Worker : le Web n'a aucun droit sur les services du système.
-- La gestion du certificat HTTPS local et son téléchargement public exigent
-  aussi `RequireServerAdmin`. La génération exige un formulaire antiforgery
-  et une confirmation du remplacement. Les noms DNS et IP ne sont jamais
+- Le Web n'expose aucun ordre Worker, réglage réseau, contrôle de service ou
+  gestion de certificat, même à l'administrateur du compte propriétaire.
+  Les anciens formulaires sont rejetés ; les anciennes routes de certificat
+  ne sont plus publiées. L'état synthétique et le diagnostic restent
+  protégés par `RequireServerAdmin`, avec antiforgery pour le diagnostic.
+- `CertSight-Serveur.exe` exige une élévation UAC et vérifie aussi le rôle
+  administrateur Windows au démarrage. Il contrôle uniquement les services
+  locaux `CertSightWeb` et `CertSightWorker` ; aucun port d'administration
+  supplémentaire n'est ouvert. Les opérations locales sont journalisées
+  dans le journal Windows Application avec le SID de l'auteur, sans secrets.
+  Les ordres et la politique réseau sont transmis par PostgreSQL, sans
+  contournement des filtres de locataire.
+- La gestion du certificat HTTPS local et l'export du certificat public sont
+  exclusivement locaux. Le Web doit être arrêté pour le renouvellement,
+  puis redémarré pour charger le nouveau fichier. La génération exige une
+  confirmation du remplacement. Les noms DNS et IP ne sont jamais
   résolus. Un certificat auto-signé ne prouve pas l'identité du serveur :
   vérifier son empreinte par un canal de confiance avant de l'approuver sur
   les postes, et renouveler cette approbation après chaque remplacement.

@@ -17,6 +17,8 @@ public sealed record ModuleStatus(string Name, ModuleHealth Health, string Detai
 
 public sealed record DataCount(string Label, long Value);
 
+public sealed record ServiceSummary(WorkerStatus Worker, ModuleStatus Database, long WorkingSetBytes);
+
 public sealed record ServerOverview(
     WorkerStatus Worker,
     ModuleStatus Database,
@@ -46,6 +48,14 @@ public sealed class ServerStatusService(
     public static string ApplicationVersion { get; } =
         (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev").Split('+')[0];
 
+    public async Task<ServiceSummary> GetSummaryAsync(CancellationToken cancellationToken)
+    {
+        var worker = await heartbeat.GetStatusAsync(cancellationToken);
+        var database = await CheckDatabaseAsync(cancellationToken);
+        using var process = Process.GetCurrentProcess();
+        return new(worker, database, process.WorkingSet64);
+    }
+
     public async Task<ServerOverview> GetOverviewAsync(CancellationToken cancellationToken)
     {
         var worker = await heartbeat.GetStatusAsync(cancellationToken);
@@ -74,7 +84,7 @@ public sealed class ServerStatusService(
             ];
         }
 
-        var process = Process.GetCurrentProcess();
+        using var process = Process.GetCurrentProcess();
         return new ServerOverview(
             worker, database, size, pendingMigrations, counts, pendingChecks, ApplicationVersion, new DateTimeOffset(process.StartTime.ToUniversalTime(), TimeSpan.Zero));
     }

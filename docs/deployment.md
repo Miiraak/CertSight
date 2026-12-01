@@ -162,7 +162,7 @@ C:\CertSight\migrate\certsight-migrate.exe --connection $cs
 
 ### 4.4. Services
 
-Le script fourni crée (ou met à jour) les services `CertSightWeb` et `CertSightWorker` en démarrage automatique, configure leur redémarrage après 5 s en cas d'arrêt inattendu ou de redémarrage du Worker demandé depuis la console **Serveur**, puis les démarre :
+Le script fourni crée (ou met à jour) les services `CertSightWeb` et `CertSightWorker` en démarrage automatique, configure leur redémarrage après 5 s en cas d'arrêt inattendu, puis les démarre :
 
 ```powershell
 C:\CertSight\deploy\install-services.ps1 -InstallDir C:\CertSight -Urls https://0.0.0.0:443
@@ -175,6 +175,9 @@ le script recopie donc dans chaque service les variables de configuration
 machine (noms contenant `__`, `ASPNETCORE_*`, `DOTNET_*`). Le réexécuter après
 toute modification de ces variables et après une mise à jour ; `-Uninstall`
 supprime les deux services sans toucher aux fichiers ni à la base.
+Si les services ont été configurés depuis l'application locale, utiliser
+`-PreserveConfiguration` pour conserver leur environnement et leurs adresses
+d'écoute. Sans ce paramètre, les variables machine remplacent les réglages locaux.
 
 ### 4.5. HTTPS
 
@@ -199,8 +202,43 @@ fichiers, définit les variables machine de §4.2 (dossier de clés
 puis exécute `install-services.ps1`. Le journal d'installation est écrit dans
 `%TEMP%\Setup Log *.txt`.
 
-**Mise à jour** : exécuter l'installeur de la nouvelle version. Laisser le mot
-de passe PostgreSQL vide conserve la connexion et le certificat existants ;
+L'installeur livre aussi `server\CertSight-Serveur.exe` et crée les raccourcis
+**CertSight Serveur** sur le bureau commun et dans le menu Démarrer. Son lancement
+demande une élévation Windows ; aucune connexion MSP n'est nécessaire.
+
+Après l'installation :
+
+1. Lancer **CertSight Serveur** depuis le serveur Windows.
+2. Dans **Services**, consulter l'état, démarrer ou arrêter le serveur, ou
+   redémarrer séparément le Web et le Worker. Fermer la fenêtre ne les arrête pas.
+3. Dans **Worker**, consulter l'état détaillé et demander un cycle, une pause,
+   une reprise ou une purge. Ces ordres sont stockés en base et nécessitent
+   un Worker démarré ; les boutons de démarrage/arrêt utilisent les services Windows.
+4. Dans **Configuration**, choisir le service, **Charger**, arrêter le service,
+   modifier les lignes `Section__Cle=valeur`, puis **Enregistrer** et le
+   redémarrer. Les valeurs sont celles de l'environnement propre au service,
+   prioritaires sur ses fichiers JSON. Les secrets sont visibles dans cet éditeur
+   local ; protéger aussi les clés de registre des services et les sauvegardes.
+   Garder la même connexion PostgreSQL et les mêmes réglages réseau communs
+   dans les deux services. Les adresses d'écoute du Web ont leurs propres
+   boutons de lecture et d'enregistrement ; vérifier certificat et pare-feu.
+5. Utiliser **Réseau** pour la politique d'accès privé, **HTTPS** pour le certificat
+   local (§8) et **Journaux** pour consulter les événements Windows Application
+   (sources `CertSight.Web`, `CertSight.Worker`, `CertSight Serveur`).
+
+L'application lit les fichiers JSON et l'environnement du service Web pour ses
+opérations en base et HTTPS, pas les variables héritées de son raccourci.
+Elle est réservée à l'installation locale ; elle ne fournit aucune API distante.
+Sous Linux, les opérations système restent effectuées localement avec systemd
+et la configuration de déploiement ; aucune interface Web ne les remplace.
+
+**Mise à jour** : fermer la console locale, puis exécuter l'installeur de la
+nouvelle version. L'installeur refuse de remplacer une console encore ouverte.
+Laisser le mot
+de passe PostgreSQL vide conserve la configuration des services et leurs
+adresses d'écoute, y compris les changements réalisés dans l'application locale.
+La migration utilise alors la connexion effective du service Web.
+Renseigner une nouvelle connexion réapplique les variables machine aux services ;
 sauvegarder auparavant selon §7.
 
 **Désinstallation** : *Paramètres → Applications → CertSight*. Les services et
@@ -230,7 +268,7 @@ confirmation. Vérifier son empreinte dans `SHA256SUMS.txt` (§1).
 
 1. Ouvrir l'URL de CertSight dans un navigateur.
 2. Créer le compte MSP et son administrateur via l'écran d'inscription. Ce premier compte est le propriétaire de l'installation : dès sa création, l'écran d'inscription disparaît et les autres utilisateurs se créent depuis **Utilisateurs**.
-3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis la console **Serveur** (`/admin/server`). Avant tout choix enregistré, `Registration__Enabled=false` bloque aussi la création du premier compte : laisser cette option activée pour le premier démarrage.
+3. Seulement si l'instance doit héberger plusieurs MSP indépendants : ouvrir la création de comptes MSP depuis **Paramètres → Inscription au service CertSight**, avec l'administrateur du compte propriétaire. Avant tout choix enregistré, `Registration__Enabled=false` bloque aussi la création du premier compte : laisser cette option activée pour le premier démarrage.
 4. Configurer le serveur SMTP et les destinataires par organisation, puis envoyer un e-mail de test depuis les paramètres. Actualiser la page pour suivre son état ; le Worker doit être actif.
 
 ---
@@ -239,7 +277,7 @@ confirmation. Vérifier son empreinte dans `SHA256SUMS.txt` (§1).
 
 1. Sauvegarder la base de données (voir §7).
 2. Arrêter les services Web et Worker.
-3. Remplacer les dossiers `web/`, `worker/`, `migrate/` et `deploy/` par ceux de la nouvelle version.
+3. Remplacer les dossiers `web/`, `worker/`, `migrate/`, `deploy/` et, sous Windows, `server/` par ceux de la nouvelle version.
 4. Exécuter `certsight-migrate` (voir §3.3 ou §4.3).
 5. Redémarrer les services.
 
@@ -252,6 +290,11 @@ confirmation. Vérifier son empreinte dans `SHA256SUMS.txt` (§1).
 - La base PostgreSQL : `pg_dump -Fc -U certsight certsight > certsight-<date>.dump`
 - Le dossier des clés Data Protection (`/var/lib/certsight/keys` ou `C:\ProgramData\CertSight\keys`). **Sans ces clés, les mots de passe SMTP enregistrés ne peuvent plus être déchiffrés.**
 - Le fichier de configuration (`/etc/certsight/certsight.env` ou les variables d'environnement machine).
+- Sous Windows, les valeurs `Environment` des clés
+  `HKLM\SYSTEM\CurrentControlSet\Services\CertSightWeb` et `CertSightWorker`,
+  ainsi que `ImagePath` du Web : les modifications de la console locale y sont
+  enregistrées, pas dans les variables machine. Ces sauvegardes contiennent des
+  secrets et doivent être protégées comme la configuration.
 
 ---
 
@@ -264,10 +307,10 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
 | `Registration:Enabled` | Web | `true` | Valeur initiale de l'écran d'inscription. L'administrateur du serveur peut ensuite l'activer ou le désactiver dans l'interface ; la création publique après le premier compte reste un réglage distinct |
 | `DataProtection:KeysPath` | Web, Worker | — | Chemin absolu du dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP ; variable `DataProtection__KeysPath` |
-| `LocalHttps:Enabled` | Web | `false` | Active la génération et la gestion du certificat auto-signé local de Kestrel depuis **Serveur → Gérer le certificat local** |
+| `LocalHttps:Enabled` | Web | `false` | Active le certificat auto-signé local de Kestrel ; gestion depuis l'onglet **HTTPS** de l'application locale Windows |
 | `LocalHttps:CertificatePath` | Web | — | Chemin absolu du fichier PFX local ; dossier inscriptible par le Web, hors du dossier public |
 | `LocalHttps:Password` | Web | — | Mot de passe du PFX, au moins 12 caractères, fourni par configuration protégée ou variable `LocalHttps__Password` ; ne pas le modifier sans remplacer le PFX |
-| `LocalHttps:Hosts` | Web | `["localhost"]` | Noms DNS et adresses IP du certificat initial ; tableau ASP.NET Core (`LocalHttps__Hosts__0`, etc.). Ensuite, les noms se modifient dans la console |
+| `LocalHttps:Hosts` | Web | `["localhost"]` | Noms DNS et adresses IP du certificat initial ; tableau ASP.NET Core (`LocalHttps__Hosts__0`, etc.). Ensuite, les noms se modifient dans l'application locale |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des contrôles et notifications à traiter |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
 | `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle ou d'une tentative SMTP |
@@ -276,9 +319,9 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `Monitoring:RdapBootstrapUrl` | Web, Worker | `https://data.iana.org/rdap/dns.json` | Liste IANA des serveurs RDAP par extension (cache 24 h) |
 | `Monitoring:RdapBaseUrl` | Web, Worker | `https://rdap.org/domain/` | Serveur RDAP de repli si le registre de l'extension ne répond pas |
 | `Monitoring:RetentionPeriod` | Worker | `90.00:00:00` | Durée de conservation par défaut de l'historique et des notifications envoyées (`00:00:00` = illimitée) ; personnalisable ou désactivable par compte dans **Paramètres** |
-| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Valeur initiale de l'autorisation des adresses privées et réservées ; modifiable par l'administrateur du serveur, uniquement pour un environnement de confiance (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
+| `Monitoring:AllowPrivateAddresses` | Web, Worker | `false` | Valeur initiale de l'autorisation des adresses privées et réservées ; modification en base uniquement depuis l'application locale Windows, avec confirmation (voir [security.md](security.md#32-validation-des-adresses-après-résolution)) |
 
-L'intervalle, les types de contrôle, les notifications d'alerte et la rétention se règlent par compte MSP dans **Paramètres**. Les réglages de l'inscription et des réseaux privés enregistrés en base par l'administrateur du serveur priment sur leurs valeurs de configuration et s'appliquent sans redémarrage au Web et au Worker. Sans réglage enregistré, conserver les mêmes valeurs `Monitoring:AllowPrivateAddresses` dans les deux processus. La chaîne PostgreSQL, le dossier de clés et les autres paramètres techniques restent configurés au déploiement.
+L'intervalle, les types de contrôle, les notifications d'alerte et la rétention se règlent par compte MSP dans **Paramètres**. L'inscription au service se gère également dans le Web, par le compte propriétaire. La politique réseau se gère uniquement localement. Les réglages enregistrés en base priment sur leurs valeurs de configuration et s'appliquent sans redémarrage au Web et au Worker. Sans réglage enregistré, conserver les mêmes valeurs `Monitoring:AllowPrivateAddresses` dans les deux processus. Les paramètres techniques se modifient au déploiement ou dans l'application locale Windows, avec redémarrage des services concernés.
 
 Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS, les serveurs RDAP en HTTPS et le serveur SMTP configuré. Les connexions RDAP sont directes, sans proxy HTTP système, et leurs URL configurées doivent être HTTPS sans identifiants. Le certificat SMTP doit être reconnu par le système.
 
@@ -287,7 +330,8 @@ Le dossier de clés doit être lisible et inscriptible par les comptes de servic
 ### Certificat HTTPS local
 
 Pour une installation locale sans reverse proxy, le Web peut générer son propre
-certificat auto-signé au premier démarrage, puis le renouveler depuis la console.
+certificat auto-signé au premier démarrage, puis l'administrateur Windows peut
+le renouveler depuis l'application locale.
 Ce mode est désactivé par défaut et ne remplace pas le certificat d'un proxy.
 
 1. Créer un dossier réservé au compte de service Web. Sous Linux, utiliser
@@ -306,20 +350,19 @@ Ce mode est désactivé par défaut et ne remplace pas le certificat d'un proxy.
    Sous Windows, réexécuter le script d'installation des services (§4.4)
    avec `-Urls https://0.0.0.0:5443` après modification des variables machine.
 4. Le fichier PFX est créé s'il manque (RSA 2048, usage serveur TLS, validité
-   initiale de 365 jours). Sur un poste d'administration de confiance,
-   ouvrir **Serveur → Gérer le certificat local**, vérifier l'empreinte
-   par un canal de confiance, télécharger le `.cer` public et l'importer
+   initiale de 365 jours). Depuis le serveur Windows,
+   ouvrir **CertSight Serveur → HTTPS → Consulter le certificat**, vérifier l'empreinte
+   par un canal de confiance, exporter le `.cer` public et l'importer
    dans le magasin de confiance du poste. Le navigateur signale initialement
    que le certificat est auto-signé.
-5. Depuis cette même page, ajuster les noms DNS/IP et la validité (1 à
-   397 jours), confirmer le remplacement, puis **Générer et appliquer**.
-   Le nouveau certificat s'applique aux nouvelles connexions TLS sans
-   redémarrage ; les connexions existantes peuvent conserver l'ancien.
+5. Arrêter le Web dans **Services**, ajuster les noms DNS/IP et la validité
+   (1 à 397 jours) dans **HTTPS**, confirmer **Générer / renouveler**, puis
+   démarrer le Web. Le nouveau certificat est chargé au démarrage.
    Réimporter le certificat public sur les postes après chaque renouvellement.
 
-La page affiche les dates, les SAN et l'empreinte SHA-256, avec un avertissement dans
-les 30 jours précédant l'expiration. Le renouvellement est manuel. Le PFX
-chiffré reste sur le serveur et seule la partie publique est téléchargeable.
+La console affiche les dates, les SAN et l'empreinte SHA-256 dans **Journaux**.
+Le renouvellement est manuel. Le PFX
+chiffré reste sur le serveur et seule la partie publique est exportable.
 Sous Linux, les nouveaux fichiers PFX ont les permissions `600`. Sauvegarder
 le PFX et son mot de passe séparément ; le Worker n'en a pas besoin.
 Sous Windows, le profil du compte de service Web doit être disponible :
@@ -329,8 +372,9 @@ temporaires éventuellement restantes selon les procédures de sécurité locale
 Un PFX existant illisible ou un mot de passe incorrect bloque explicitement
 le démarrage au lieu de remplacer silencieusement le certificat.
 Les modifications techniques de `LocalHttps` nécessitent un redémarrage.
-Avec plusieurs instances Web, chaque instance doit gérer son propre fichier :
-le renouvellement à chaud concerne uniquement le processus qui reçoit le formulaire.
+Avec plusieurs instances Web, chaque instance doit gérer son propre fichier.
+Sous Linux, remplacer le PFX localement pendant l'arrêt du Web puis redémarrer
+le service ; aucune gestion de certificat n'est exposée dans le navigateur.
 
 ### Erreur « le dossier des clés Data Protection n'est pas configuré »
 

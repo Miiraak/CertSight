@@ -1,4 +1,4 @@
-namespace CertSight.Web.Security;
+namespace CertSight.Infrastructure.Monitoring;
 
 public sealed class LocalHttpsOptions
 {

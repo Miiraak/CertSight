@@ -1,3 +1,5 @@
+using CertSight.Infrastructure.Monitoring;
+
 namespace CertSight.Web.Security;
 
 internal static class LocalHttpsExtensions
@@ -20,13 +22,4 @@ internal static class LocalHttpsExtensions
             }
         }));
     }
-
-    public static void MapLocalCertificate(this WebApplication app) =>
-        app.MapGet("/admin/server/certificate/download", (LocalCertificateService certificates, HttpContext context) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
-            return certificates.Enabled
-                ? Results.File(certificates.ExportPublicCertificate(), "application/pkix-cert", "certsight-local.cer")
-                : Results.NotFound();
-        }).RequireAuthorization(AuthorizationPolicies.RequireServerAdmin);
 }
