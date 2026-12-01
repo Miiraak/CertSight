@@ -14,10 +14,12 @@ builder.Host.UseSystemd();
 // Add services to the container.
 builder.Services.AddCertSightDatabase(builder.Configuration);
 builder.Services.AddCertSightSecurity();
+builder.AddLocalHttps();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<LocalCertificateService>();
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
@@ -51,5 +53,6 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapIdentityEndpoints();
 app.MapWorkerStatus();
+app.MapLocalCertificate();
 
 app.Run();

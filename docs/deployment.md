@@ -264,6 +264,10 @@ Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Env
 | `ConnectionStrings:CertSight` | Web, Worker | — | Chaîne de connexion PostgreSQL (obligatoire) |
 | `Registration:Enabled` | Web | `true` | Valeur initiale de l'écran d'inscription. L'administrateur du serveur peut ensuite l'activer ou le désactiver dans l'interface ; la création publique après le premier compte reste un réglage distinct |
 | `DataProtection:KeysPath` | Web, Worker | — | Chemin absolu du dossier partagé des clés Data Protection ; obligatoire pour enregistrer les paramètres SMTP ; variable `DataProtection__KeysPath` |
+| `LocalHttps:Enabled` | Web | `false` | Active la génération et la gestion du certificat auto-signé local de Kestrel depuis **Serveur → Gérer le certificat local** |
+| `LocalHttps:CertificatePath` | Web | — | Chemin absolu du fichier PFX local ; dossier inscriptible par le Web, hors du dossier public |
+| `LocalHttps:Password` | Web | — | Mot de passe du PFX, au moins 12 caractères, fourni par configuration protégée ou variable `LocalHttps__Password` ; ne pas le modifier sans remplacer le PFX |
+| `LocalHttps:Hosts` | Web | `["localhost"]` | Noms DNS et adresses IP du certificat initial ; tableau ASP.NET Core (`LocalHttps__Hosts__0`, etc.). Ensuite, les noms se modifient dans la console |
 | `Monitoring:PollInterval` | Worker | `00:00:15` | Fréquence de recherche des contrôles et notifications à traiter |
 | `Monitoring:HeartbeatInterval` | Worker | `00:00:10` | Signe de vie du Worker, y compris pendant un cycle long ; délai de prise en compte des ordres de la console |
 | `Monitoring:CheckTimeout` | Web, Worker | `00:00:15` | Délai maximum d'un contrôle ou d'une tentative SMTP |
@@ -279,6 +283,50 @@ L'intervalle, les types de contrôle, les notifications d'alerte et la rétentio
 Le Worker doit pouvoir joindre les domaines surveillés (TCP, port du domaine), un résolveur DNS, les serveurs RDAP en HTTPS et le serveur SMTP configuré. Les connexions RDAP sont directes, sans proxy HTTP système, et leurs URL configurées doivent être HTTPS sans identifiants. Le certificat SMTP doit être reconnu par le système.
 
 Le dossier de clés doit être lisible et inscriptible par les comptes de service Web et Worker, et protégé contre les autres utilisateurs. Sous Linux, les clés ne sont pas chiffrées par défaut : protéger aussi leurs sauvegardes. Sous Windows, elles sont protégées par DPAPI à l'échelle de la machine : les services qui partagent ces clés doivent fonctionner sur cette machine. Après restauration sur une autre machine, utiliser un nouveau dossier de clés vide et ressaisir les mots de passe SMTP ; conserver la sauvegarde du trousseau d'origine. Activer ou changer ce dossier peut invalider les sessions Web existantes.
+
+### Certificat HTTPS local
+
+Pour une installation locale sans reverse proxy, le Web peut générer son propre
+certificat auto-signé au premier démarrage, puis le renouveler depuis la console.
+Ce mode est désactivé par défaut et ne remplace pas le certificat d'un proxy.
+
+1. Créer un dossier réservé au compte de service Web. Sous Linux, utiliser
+   `/var/lib/certsight/tls` avec propriétaire `certsight` et permissions `700` ;
+   sous Windows, utiliser `C:\ProgramData\CertSight\tls` avec les mêmes ACL
+   restrictives que le dossier de clés (§4.2).
+2. Dans la configuration du Web, définir `LocalHttps__Enabled=true`,
+   `LocalHttps__CertificatePath` vers `server.pfx` dans ce dossier,
+   `LocalHttps__Password` avec un secret fort d'au moins 12 caractères et
+   `LocalHttps__Hosts__0` avec le nom utilisé pour ouvrir CertSight
+   (par exemple `certsight.local`). Ajouter les autres noms ou IP avec les
+   indices suivants. Aucun accès DNS ou réseau n'est effectué pour ces noms.
+3. Configurer `ASPNETCORE_URLS=https://0.0.0.0:5443` et ouvrir ce port si
+   nécessaire. Retirer les anciens réglages explicites de certificat Kestrel
+   pour ne conserver qu'une source de configuration. Redémarrer le Web.
+   Sous Windows, réexécuter le script d'installation des services (§4.4)
+   avec `-Urls https://0.0.0.0:5443` après modification des variables machine.
+4. Le fichier PFX est créé s'il manque (RSA 2048, usage serveur TLS, validité
+   initiale de 365 jours). Sur un poste d'administration de confiance,
+   ouvrir **Serveur → Gérer le certificat local**, vérifier l'empreinte
+   par un canal de confiance, télécharger le `.cer` public et l'importer
+   dans le magasin de confiance du poste. Le navigateur signale initialement
+   que le certificat est auto-signé.
+5. Depuis cette même page, ajuster les noms DNS/IP et la validité (1 à
+   397 jours), confirmer le remplacement, puis **Générer et appliquer**.
+   Le nouveau certificat s'applique aux nouvelles connexions TLS sans
+   redémarrage ; les connexions existantes peuvent conserver l'ancien.
+   Réimporter le certificat public sur les postes après chaque renouvellement.
+
+La page affiche les dates, les SAN et l'empreinte SHA-256, avec un avertissement dans
+les 30 jours précédant l'expiration. Le renouvellement est manuel. Le PFX
+chiffré reste sur le serveur et seule la partie publique est téléchargeable.
+Sous Linux, les nouveaux fichiers PFX ont les permissions `600`. Sauvegarder
+le PFX et son mot de passe séparément ; le Worker n'en a pas besoin.
+Un PFX existant illisible ou un mot de passe incorrect bloque explicitement
+le démarrage au lieu de remplacer silencieusement le certificat.
+Les modifications techniques de `LocalHttps` nécessitent un redémarrage.
+Avec plusieurs instances Web, chaque instance doit gérer son propre fichier :
+le renouvellement à chaud concerne uniquement le processus qui reçoit le formulaire.
 
 ### Erreur « le dossier des clés Data Protection n'est pas configuré »
 

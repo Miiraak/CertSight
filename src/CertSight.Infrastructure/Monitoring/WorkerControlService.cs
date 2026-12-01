@@ -33,6 +33,9 @@ public sealed partial class WorkerControlService(CertSightDbContext dbContext, T
 
     private async Task ChangeAsync(string change, Guid? actorId, Action<WorkerControl> apply, CancellationToken cancellationToken)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtextextended('CertSight.WorkerControl', 0))", cancellationToken);
         var control = await dbContext.WorkerControls.SingleOrDefaultAsync(c => c.Name == WorkerHeartbeat.MonitoringName, cancellationToken);
         if (control is null)
         {
@@ -42,6 +45,7 @@ public sealed partial class WorkerControlService(CertSightDbContext dbContext, T
 
         apply(control);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         LogChanged(logger, change, actorId);
     }
 

@@ -57,6 +57,7 @@ public sealed class ServerAdminTests
         var paused = WebUtility.HtmlDecode(await owner.GetStringAsync("/", cancellationToken));
         using var cycle = await FormClient.SubmitAsync(owner, "/admin/server", "worker-cycle", [], cancellationToken);
         using var restart = await FormClient.SubmitAsync(owner, "/admin/server", "worker-restart", [], cancellationToken);
+        using var prune = await FormClient.SubmitAsync(owner, "/admin/server", "worker-prune", [], cancellationToken);
         using var diagnostics = await FormClient.SubmitAsync(owner, "/admin/server", "server-diagnostics", [], cancellationToken);
 
         Assert.Contains("Jamais démarré", page, StringComparison.Ordinal);
@@ -69,7 +70,42 @@ public sealed class ServerAdminTests
         Assert.True(control.IsPaused);
         Assert.NotNull(control.CycleRequestedAt);
         Assert.NotNull(control.RestartRequestedAt);
+        Assert.NotNull(control.PruneRequestedAt);
         Assert.Contains("Base de données", WebUtility.HtmlDecode(await diagnostics.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        using var resume = await FormClient.SubmitAsync(owner, "/admin/server", "worker-resume", [], cancellationToken);
+        Assert.Equal("/admin/server", FormClient.RedirectPath(resume));
+        await context.Entry(control).ReloadAsync(cancellationToken);
+        Assert.False(control.IsPaused);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstWorkerOrdersAreAllRecorded()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var owner = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        var responses = await Task.WhenAll(
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-pause", [], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-cycle", [], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-prune", [], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-restart", [], cancellationToken));
+        foreach (var response in responses)
+        {
+            using (response)
+            {
+                Assert.Equal("/admin/server", FormClient.RedirectPath(response));
+            }
+        }
+
+        await using var context = database.CreateContext();
+        var control = await context.WorkerControls.SingleAsync(cancellationToken);
+        Assert.True(control.IsPaused);
+        Assert.NotNull(control.CycleRequestedAt);
+        Assert.NotNull(control.PruneRequestedAt);
+        Assert.NotNull(control.RestartRequestedAt);
     }
 
     [Fact]
