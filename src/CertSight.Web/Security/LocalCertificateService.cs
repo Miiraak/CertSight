@@ -23,6 +23,9 @@ public sealed partial class LocalCertificateService : IDisposable
     private readonly List<X509Certificate2> _certificates = [];
     private X509Certificate2? _current;
 
+    private static X509KeyStorageFlags KeyStorageFlags =>
+        OperatingSystem.IsWindows() ? X509KeyStorageFlags.DefaultKeySet : X509KeyStorageFlags.EphemeralKeySet;
+
     public LocalCertificateService(IOptions<LocalHttpsOptions> options, TimeProvider timeProvider, ILogger<LocalCertificateService> logger)
     {
         _options = options.Value;
@@ -34,7 +37,7 @@ public sealed partial class LocalCertificateService : IDisposable
             if (File.Exists(_options.CertificatePath))
             {
                 _current = X509CertificateLoader.LoadPkcs12FromFile(
-                    _options.CertificatePath, _options.Password, X509KeyStorageFlags.EphemeralKeySet);
+                    _options.CertificatePath, _options.Password, KeyStorageFlags);
                 if (!_current.HasPrivateKey || !_current.Extensions.OfType<X509SubjectAlternativeNameExtension>().Any())
                 {
                     _current.Dispose();
@@ -119,7 +122,7 @@ public sealed partial class LocalCertificateService : IDisposable
         {
             lock (_gate)
             {
-                var replacement = X509CertificateLoader.LoadPkcs12(pfx, _options.Password, X509KeyStorageFlags.EphemeralKeySet);
+                var replacement = X509CertificateLoader.LoadPkcs12(pfx, _options.Password, KeyStorageFlags);
                 try
                 {
                     Persist(pfx);

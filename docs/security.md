@@ -93,9 +93,11 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 - Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
 - Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration (utilisateurs, organisations, domaines, paramètres, console serveur).
 - Aucun secret réel n'est versionné ; en développement, utiliser `dotnet user-secrets`.
-- En mode HTTPS local optionnel, la clé privée reste dans un PFX chiffré,
+- En mode HTTPS local optionnel, la clé privée est conservée dans un PFX chiffré,
   hors du dossier public, avec accès limité au compte de service Web
   (nouveaux fichiers `600` sous Linux, ACL à configurer sous Windows).
+  Sous Windows, Schannel nécessite aussi une clé importée dans le profil du
+  compte de service ; elle est supprimée lors de la libération du certificat.
   Son mot de passe reste dans la configuration protégée. Seul le certificat
   public est exportable par l'interface ; le Worker ne lit pas ce fichier.
 

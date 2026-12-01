@@ -22,6 +22,12 @@ public sealed class LocalCertificateServiceTests : IDisposable
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var options = CreateOptions();
+        string storedThumbprint;
+        using (var stored = CreateService(options))
+        {
+            storedThumbprint = stored.GetCertificate().Thumbprint;
+        }
+
         await using var factory = new CertSightWebApplicationFactory(
             CertSightWebApplicationFactory.UnusedConnectionString, configureTestServices: services =>
                 services.Configure<LocalHttpsOptions>(configured =>
@@ -38,6 +44,7 @@ public sealed class LocalCertificateServiceTests : IDisposable
         var service = factory.Services.GetRequiredService<LocalCertificateService>();
 
         var original = await ReadThumbprintAsync(address, service.GetCertificate().Thumbprint, cancellationToken);
+        Assert.Equal(storedThumbprint, original);
         Assert.Equal(service.GetCertificate().Thumbprint, original);
         service.Generate("localhost, 127.0.0.1", 30, null);
         var renewed = await ReadThumbprintAsync(address, service.GetCertificate().Thumbprint, cancellationToken);
@@ -126,11 +133,15 @@ public sealed class LocalCertificateServiceTests : IDisposable
         using var oldKey = previous.GetRSAPrivateKey();
         Assert.NotNull(oldKey);
         Assert.NotEmpty(oldKey.SignData([1, 2, 3], HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
-        options.CertificatePath = _directory;
+        var stored = File.ReadAllBytes(options.CertificatePath);
+        options.CertificatePath = Path.Combine(_directory, "collision");
+        Directory.CreateDirectory(options.CertificatePath);
 
-        Assert.Throws<IOException>(() => service.Generate("another.local", 30, null));
+        var exception = Record.Exception(() => service.Generate("another.local", 30, null));
+        Assert.True(exception is IOException or UnauthorizedAccessException);
 
         Assert.Same(replacement, service.GetCertificate());
+        Assert.Equal(stored, File.ReadAllBytes(Path.Combine(_directory, "server.pfx")));
         Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
     }
 

@@ -322,6 +322,10 @@ les 30 jours précédant l'expiration. Le renouvellement est manuel. Le PFX
 chiffré reste sur le serveur et seule la partie publique est téléchargeable.
 Sous Linux, les nouveaux fichiers PFX ont les permissions `600`. Sauvegarder
 le PFX et son mot de passe séparément ; le Worker n'en a pas besoin.
+Sous Windows, le profil du compte de service Web doit être disponible :
+Schannel utilise une clé importée dans ce profil, supprimée à la libération
+du certificat. Après un arrêt brutal, vérifier et supprimer les clés
+temporaires éventuellement restantes selon les procédures de sécurité locales.
 Un PFX existant illisible ou un mot de passe incorrect bloque explicitement
 le démarrage au lieu de remplacer silencieusement le certificat.
 Les modifications techniques de `LocalHttps` nécessitent un redémarrage.
