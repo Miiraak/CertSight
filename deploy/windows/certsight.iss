@@ -9,7 +9,6 @@
 AppId={{79249BC6-4EB9-4895-9FBF-AAC0BFC92244}
 AppName=CertSight
 AppMutex=Global\CertSight.Server.Console
-UninstallAppMutex=Global\CertSight.Server.Console
 AppVersion={#AppVersion}
 AppVerName=CertSight {#AppVersion}
 AppPublisher=Miiraak
