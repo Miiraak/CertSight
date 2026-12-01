@@ -3,6 +3,7 @@
   <PropertyGroup>
     <UserSecretsId>certsight-web</UserSecretsId>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <ApplicationIcon>..\certsight.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

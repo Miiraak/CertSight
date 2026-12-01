@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup Condition="'$(BuildWindowsTests)' != 'true'">
     <Compile Remove="LocalInstallationTests.cs" />
+    <Compile Remove="ProcessSamplerTests.cs" />
   </ItemGroup>
 </Project>
