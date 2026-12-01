@@ -31,6 +31,9 @@ flowchart LR
 - Le Worker effectue les contrôles planifiés et envoie les e-mails SMTP mis en file en base.
 - L'interface web peut déclencher un contrôle immédiat (« Vérifier ») en réutilisant les services de contrôle d'`Infrastructure`.
 - Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats` ; le Web écrit ses ordres (pause, cycle, purge, redémarrage) dans `WorkerControls`, que le Worker lit toutes les 10 secondes. Cela fonctionne que les deux processus soient sur la même machine ou non.
+- Les écritures d'ordres sont sérialisées par verrou transactionnel PostgreSQL,
+  y compris la création du premier enregistrement, pour préserver les ordres
+  d'administrateurs agissant simultanément.
 
 ---
 
@@ -215,6 +218,16 @@ Pour chaque domaine, le Worker prend un verrou consultatif PostgreSQL pendant l'
 ## 8. Configuration
 
 Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Environment}.json`, puis variables d'environnement (`Section__Cle`). La liste complète des clés (chaîne de connexion, inscription, réglages `Monitoring`) est dans [deployment.md §8](deployment.md#8-référence-de-configuration), qui en est la référence unique.
+
+Le Web propose un mode HTTPS local optionnel : `LocalCertificateService`
+génère et conserve un certificat auto-signé dans un PFX chiffré propre à
+l'installation, sans données MSP ni échange avec le Worker. Kestrel sélectionne
+le certificat courant à chaque nouvelle connexion TLS. Un renouvellement
+enregistre atomiquement le fichier avant de remplacer le certificat en mémoire ;
+en cas d'échec, l'ancien reste actif. Les anciennes clés restent utilisables
+par les connexions en cours jusqu'à l'arrêt du Web. La configuration des
+certificats externes et des reverse proxies reste inchangée lorsque ce mode
+est désactivé. Voir [deployment.md §8](deployment.md#certificat-https-local).
 
 Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (**Paramètres**, entité `MonitoringSettings`), voir le [guide utilisateur](guide-utilisateur.md#21-paramètres-du-compte).
 

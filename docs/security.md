@@ -93,6 +93,13 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 - Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
 - Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration (utilisateurs, organisations, domaines, paramètres, console serveur).
 - Aucun secret réel n'est versionné ; en développement, utiliser `dotnet user-secrets`.
+- En mode HTTPS local optionnel, la clé privée est conservée dans un PFX chiffré,
+  hors du dossier public, avec accès limité au compte de service Web
+  (nouveaux fichiers `600` sous Linux, ACL à configurer sous Windows).
+  Sous Windows, Schannel nécessite aussi une clé importée dans le profil du
+  compte de service ; elle est supprimée lors de la libération du certificat.
+  Son mot de passe reste dans la configuration protégée. Seul le certificat
+  public est exportable par l'interface ; le Worker ne lit pas ce fichier.
 
 ---
 
@@ -119,6 +126,12 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 - Un utilisateur désactivé ne peut plus se connecter ; la connexion affiche le même message qu'un mot de passe incorrect. Ses sessions ouvertes sont revalidées chaque minute et fermées au plus tard une minute après la désactivation. Un administrateur ne peut pas désactiver son propre compte.
 - Une réinitialisation de mot de passe par un administrateur impose un changement à la prochaine connexion. « Fermer les sessions » invalide les cookies existants de l'utilisateur. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
 - La console serveur, ses ordres (pause, cycle, purge, redémarrage) et l'ouverture de la création de comptes MSP sont protégés par `RequireServerAdmin` côté serveur ; les formulaires sont protégés par antiforgery. Le redémarrage ne fait qu'arrêter le Worker : le Web n'a aucun droit sur les services du système.
+- La gestion du certificat HTTPS local et son téléchargement public exigent
+  aussi `RequireServerAdmin`. La génération exige un formulaire antiforgery
+  et une confirmation du remplacement. Les noms DNS et IP ne sont jamais
+  résolus. Un certificat auto-signé ne prouve pas l'identité du serveur :
+  vérifier son empreinte par un canal de confiance avant de l'approuver sur
+  les postes, et renouveler cette approbation après chaque remplacement.
 - Les journaux d'administration indiquent l'utilisateur concerné, l'auteur et le compte MSP par leurs identifiants, sans adresse e-mail ni mot de passe.
 
 ---

@@ -5,6 +5,7 @@
 @using CertSight.Infrastructure.Monitoring
 @inject ServerStatusService ServerStatus
 @inject WorkerControlService WorkerControl
+@inject LocalCertificateService Certificates
 @inject ITenantContext Tenant
 @inject NavigationManager NavigationManager
 
@@ -153,6 +154,22 @@
 </section>
 
 <ServerFeatures />
+
+<section class="panel mb-4">
+    <div class="panel-title"><h2>HTTPS du serveur</h2></div>
+    <div class="panel-body">
+        @if (Certificates.GetStatus() is { } certificate)
+        {
+            <p>Certificat local : <strong>@(certificate.NotAfter <= DateTime.UtcNow ? "expiré" : "actif")</strong>, expiration le @certificate.NotAfter.ToLocalTime().ToString("g").</p>
+        }
+        else
+        {
+            <p>Gestion locale désactivée : le certificat est géré par la configuration Kestrel ou le reverse proxy.</p>
+        }
+        <p>Consulter, générer et renouveler le certificat auto-signé utilisé par le HTTPS local de Kestrel.</p>
+        <a class="btn btn-outline-primary" href="admin/server/certificate">Gérer le certificat local</a>
+    </div>
+</section>
 
 <section class="panel mb-4">
     <div class="panel-title"><h2>Diagnostic des modules</h2></div>
