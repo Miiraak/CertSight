@@ -319,7 +319,7 @@ suppressions d'enregistrements.
 ## 9. Validation avant publication
 
 Le workflow CI teste les archives autonomes Linux et Windows avant que le
-workflow Release puisse publier un tag. Le contrôle extrait une archive,
+workflow Release puisse publier une version. Le contrôle extrait une archive,
 applique deux fois le bundle sur une base jetable, démarre les exécutables en
 `Production`, crée le premier MSP via HTTPS, enregistre un mot de passe SMTP
 protégé et vérifie un cycle du Worker lu par le Web. Linux utilise PostgreSQL 18 ;
@@ -330,7 +330,7 @@ du Worker, mise à jour conservant la configuration, puis désinstallation. Ces
 tests ne valident ni l'installation systemd, ni le reverse proxy, ni la
 délivrabilité d'un serveur SMTP réel.
 
-Avant le tag `v1.0.0`, exécuter la recette suivante **sur une machine Linux vierge
+Avant de publier `v1.0.0`, exécuter la recette suivante **sur une machine Linux vierge
 et une machine Windows vierge**, avec PostgreSQL 18 et les archives du commit
 retenu :
 
@@ -350,8 +350,9 @@ retenu :
    les résultats et les corrections éventuelles (aucun secret ni donnée client).
    Fermer S06-06 seulement après les deux recettes réussies.
 
-Après fusion du commit validé dans `main` et CI verte, créer le tag `v1.0.0`
-selon [CONTRIBUTING.md](../CONTRIBUTING.md). Le workflow Release compile les deux
-archives, inclut le bundle et les guides, calcule `SHA256SUMS.txt` et publie la
-release GitHub. Vérifier la présence des trois fichiers, puis clôturer
+Après fusion du commit validé dans `main` et CI verte, lancer le workflow
+Release avec la version `1.0.0` selon [CONTRIBUTING.md](../CONTRIBUTING.md).
+Il compile les deux archives et l'installeur, inclut le bundle et les guides,
+calcule `SHA256SUMS.txt`, crée le tag `v1.0.0` et publie la release GitHub.
+Vérifier la présence des quatre fichiers (§1), puis clôturer
 [#50](https://github.com/Miiraak/CertSight/issues/50) et le jalon Sprint 06.

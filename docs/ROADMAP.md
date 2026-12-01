@@ -102,7 +102,7 @@ ne remplace pas la recette des services et du redémarrage de la machine.
 - Chaque sprint correspond à un **milestone GitHub** (`Sprint 01`, `Sprint 02`, …).
 - Chaque tâche de ce document (identifiant `Sxx-yy`) devient une **issue** rattachée au milestone, créée avec le modèle « Fonctionnalité / tâche ».
 - Une issue est fermée par la pull request qui la réalise (`Closes #123`).
-- La fin d'un sprint est matérialisée par un tag `vX.Y.Z`, qui déclenche le workflow de release.
+- La fin d'un sprint est matérialisée par une version `vX.Y.Z`, publiée en lançant manuellement le workflow de release (voir [CONTRIBUTING.md](../CONTRIBUTING.md#3-versions-et-releases)).
 
 ### 3.2. Definition of Done (toute tâche)
 

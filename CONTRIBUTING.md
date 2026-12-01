@@ -56,14 +56,19 @@ Documents de référence :
 
 Le projet suit le [versionnage sémantique](https://semver.org/lang/fr/). Chaque fin de sprint produit une version (voir la [roadmap](docs/ROADMAP.md#1-vue-densemble)).
 
-Pour publier une version depuis `main` à jour :
+La publication se lance uniquement à la main, depuis `main` :
+
+1. Ouvrir **Actions → Release → Run workflow**.
+2. Laisser la branche `main` et saisir la version sans `v` (par exemple `0.2.0`, ou `0.2.0-rc.1` pour une préversion).
+3. Cliquer sur **Run workflow**.
+
+Équivalent en ligne de commande :
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+gh workflow run release.yml --ref main -f version=0.2.0
 ```
 
-Le workflow `release.yml` exécute les tests, publie les versions autonomes Windows et Linux et crée la release GitHub avec ses notes générées automatiquement.
+Le workflow `release.yml` refuse une autre branche, une version mal formée ou un tag existant. Il exécute la CI complète, compile les versions autonomes Windows et Linux et l'installeur Windows, calcule `SHA256SUMS.txt`, puis crée le tag `vX.Y.Z` sur le commit compilé et la release GitHub avec ses notes générées automatiquement. Une version avec suffixe (`-rc.1`) est publiée comme préversion.
 
 ---
 
