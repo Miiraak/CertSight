@@ -246,15 +246,30 @@ jobs:
           $console = Start-Process -FilePath $desktop -PassThru
           try {
             if (-not $console.WaitForInputIdle(30000)) { throw 'Console locale non initialisée.' }
-            $console.Refresh()
-            if ($console.HasExited -or $console.MainWindowHandle -eq 0 -or -not $console.Responding) {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
+              $console.Refresh()
+              if ($console.MainWindowHandle -ne 0 -and $console.Responding -and
+                  $console.MainWindowTitle -eq 'CertSight Serveur — Administration locale') {
+                $ready = $true
+                break
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) {
               throw 'Fenêtre de la console locale indisponible.'
             }
           }
           finally {
             if (-not $console.HasExited) {
-              $console.CloseMainWindow() | Out-Null
-              if (-not $console.WaitForExit(30000)) { Stop-Process -Id $console.Id; throw 'Fermeture de la console locale impossible.' }
+              for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
+                $console.Refresh()
+                if (-not $console.CloseMainWindow()) {
+                  Write-Host 'Demande de fermeture refusée : fenêtre absente ou désactivée.'
+                }
+                if ($console.WaitForExit(1000)) { break }
+              }
+              if (-not $console.HasExited) { Stop-Process -Id $console.Id; throw 'Fermeture de la console locale impossible.' }
             }
           }
           $workerKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSightWorker'
