@@ -13,7 +13,11 @@ public enum ModuleHealth
     Error,
 }
 
-public sealed record ModuleStatus(string Name, ModuleHealth Health, string Detail);
+public sealed record ModuleStatus(string Name, ModuleHealth Health, string Detail)
+{
+    /// <summary>Measured round trip, when the module answered.</summary>
+    public TimeSpan? ResponseTime { get; init; }
+}
 
 public sealed record DataCount(string Label, long Value);
 
@@ -136,9 +140,10 @@ public sealed class ServerStatusService(
             await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT 1 AS \"Value\""), cancellationToken);
             watch.Stop();
             var detail = $"PostgreSQL répond en {watch.ElapsedMilliseconds} ms.";
-            return watch.ElapsedMilliseconds > 500
-                ? new("Base de données", ModuleHealth.Warning, detail + " Temps de réponse élevé.")
-                : new("Base de données", ModuleHealth.Ok, detail);
+            var status = watch.ElapsedMilliseconds > 500
+                ? new ModuleStatus("Base de données", ModuleHealth.Warning, detail + " Temps de réponse élevé.")
+                : new ModuleStatus("Base de données", ModuleHealth.Ok, detail);
+            return status with { ResponseTime = watch.Elapsed };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

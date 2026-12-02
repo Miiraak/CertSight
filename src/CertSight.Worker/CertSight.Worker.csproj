@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <UserSecretsId>certsight-worker</UserSecretsId>
+    <ApplicationIcon>..\certsight.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

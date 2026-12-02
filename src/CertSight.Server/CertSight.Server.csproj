@@ -6,11 +6,15 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>CertSight-Serveur</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\certsight.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CertSight.Infrastructure\CertSight.Infrastructure.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="Microsoft.Extensions.Logging.EventLog" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\certsight.ico" LogicalName="CertSight.Server.certsight.ico" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CertSight.Server.Tests" />

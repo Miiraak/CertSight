@@ -163,10 +163,11 @@ Le menu Web **État du service** (`/admin/server`) est réservé aux administrat
 
 Pour l'administration technique, lancer le raccourci de bureau **CertSight Serveur**, ou `server\CertSight-Serveur.exe`, directement sur le serveur Windows. Accepter l'élévation administrateur Windows. Aucune connexion MSP n'est demandée ; aucun accès distant d'administration n'est ouvert.
 
-| Onglet local | Usage |
+| Rubrique locale | Usage |
 |---|---|
+| **Tableau de bord** | Suivre en temps réel les services, leur processeur et leur mémoire, l'activité du Worker, la latence PostgreSQL et le volume de données |
 | **Services** | Démarrer/arrêter le serveur ou redémarrer séparément le Web et le Worker |
-| **Worker** | Consulter l'état détaillé, demander un cycle, mettre en pause, reprendre ou purger l'historique selon les règles de rétention |
+| **Worker** | Demander un cycle, mettre en pause, reprendre ou purger l'historique selon les règles de rétention |
 | **Réseau** | Consulter, bloquer ou autoriser les adresses privées ; l'activation exige une confirmation de risque |
 | **HTTPS** | Consulter, renouveler et exporter le certificat public local ; arrêter le Web avant le renouvellement, puis le redémarrer |
 | **Configuration** | Modifier les paramètres techniques des services et les adresses d'écoute du Web, services arrêtés |

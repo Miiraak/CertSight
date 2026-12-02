@@ -32,6 +32,7 @@ OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
 UninstallDisplayName=CertSight
 UninstallDisplayIcon={app}\server\CertSight-Serveur.exe
+SetupIconFile=..\..\src\certsight.ico
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"

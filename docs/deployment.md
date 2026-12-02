@@ -208,10 +208,15 @@ demande une élévation Windows ; aucune connexion MSP n'est nécessaire.
 
 Après l'installation :
 
-1. Lancer **CertSight Serveur** depuis le serveur Windows.
+1. Lancer **CertSight Serveur** depuis le serveur Windows. Le **Tableau de bord**
+   affiche en temps réel (mesure toutes les 5 secondes, graphiques sur
+   5 minutes) l'état des services, leur processeur et leur mémoire, l'activité
+   du Worker, la latence PostgreSQL, les contrôles en attente, la taille de la
+   base et les migrations en attente. **Suspendre** arrête les mesures ; elles
+   sont aussi suspendues quand la fenêtre est réduite.
 2. Dans **Services**, consulter l'état, démarrer ou arrêter le serveur, ou
    redémarrer séparément le Web et le Worker. Fermer la fenêtre ne les arrête pas.
-3. Dans **Worker**, consulter l'état détaillé et demander un cycle, une pause,
+3. Dans **Worker**, demander un cycle, une pause,
    une reprise ou une purge. Ces ordres sont stockés en base et nécessitent
    un Worker démarré ; les boutons de démarrage/arrêt utilisent les services Windows.
 4. Dans **Configuration**, choisir le service, **Charger**, arrêter le service,
@@ -360,7 +365,8 @@ Ce mode est désactivé par défaut et ne remplace pas le certificat d'un proxy.
    démarrer le Web. Le nouveau certificat est chargé au démarrage.
    Réimporter le certificat public sur les postes après chaque renouvellement.
 
-La console affiche les dates, les SAN et l'empreinte SHA-256 dans **Journaux**.
+La console affiche les dates, les SAN et l'empreinte SHA-256 dans **HTTPS**
+(**Consulter le certificat**).
 Le renouvellement est manuel. Le PFX
 chiffré reste sur le serveur et seule la partie publique est exportable.
 Sous Linux, les nouveaux fichiers PFX ont les permissions `600`. Sauvegarder
