@@ -20,6 +20,6 @@
     <PackageVersion Include="Nager.PublicSuffix" Version="3.8.0" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
-    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>
 </Project>
