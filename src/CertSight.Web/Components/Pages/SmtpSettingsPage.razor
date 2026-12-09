@@ -52,12 +52,13 @@
                 <div class="mb-3">
                     <label class="form-label" for="Input.Port">Port</label>
                     <InputNumber @bind-Value="Input.Port" id="Input.Port" class="form-control" />
-                    <div class="form-text">Habituellement 587 avec STARTTLS et 465 avec TLS dès la connexion.</div>
+                    <div class="form-text">Habituellement 587 avec STARTTLS, 465 avec TLS dès la connexion, ou 25 sans chiffrement.</div>
                     <ValidationMessage For="() => Input.Port" class="text-danger" />
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="Input.Security">Chiffrement</label>
                     <InputSelect @bind-Value="Input.Security" id="Input.Security" class="form-select">
+                        <option value="@SmtpSecurity.None">Aucun (non chiffré)</option>
                         <option value="@SmtpSecurity.StartTls">STARTTLS</option>
                         <option value="@SmtpSecurity.Tls">TLS dès la connexion</option>
                     </InputSelect>
@@ -301,7 +302,7 @@
         NotificationFailure.HostRejected => "serveur introuvable ou adresse privée refusée",
         NotificationFailure.ConnectionFailed => "connexion au serveur impossible",
         NotificationFailure.TlsFailed => "certificat TLS du serveur refusé ou chiffrement incorrect",
-        NotificationFailure.UnsupportedByServer => "STARTTLS ou authentification non pris en charge par le serveur",
+        NotificationFailure.UnsupportedByServer => "chiffrement ou authentification non pris en charge par le serveur",
         NotificationFailure.AuthenticationFailed => "identifiant ou mot de passe refusé",
         NotificationFailure.PasswordUnreadable => "mot de passe illisible par le Worker : vérifier le dossier de clés partagé",
         NotificationFailure.SenderRejected => "adresse de l'expéditeur refusée",

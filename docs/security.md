@@ -73,7 +73,7 @@ L'autorisation des adresses privées et réservées est désactivée par défaut
 - Contrôles SSL/TLS : le port est celui saisi pour le domaine (1 à 65535) ; aucune liste de ports autorisés n'est appliquée aujourd'hui. Aucune donnée n'est envoyée sur la connexion : seule la poignée de main TLS est réalisée pour lire le certificat.
 - DNS : les requêtes partent vers les résolveurs système ou ceux définis par l'exploitant dans `Monitoring:DnsServers` (adresses IP, port 53 par défaut). Le domaine surveillé ne choisit pas le résolveur ; la collecte des enregistrements n'établit aucune connexion vers les adresses contenues dans les réponses.
 - RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections. Les URL d'amorçage et de repli doivent être HTTPS et sans identifiants.
-- SMTP : connexion à l'adresse résolue et validée par la garde ; STARTTLS obligatoire ou TLS dès la connexion, avec validation du certificat du serveur. Un compte ne peut demander qu'un e-mail de test par minute, et un message en échec est abandonné après 10 tentatives. Seule la cause d'un échec est conservée, jamais la réponse du serveur.
+- SMTP : connexion à l'adresse résolue et validée par la garde ; STARTTLS, TLS dès la connexion ou absence de chiffrement selon le paramètre choisi. En mode chiffré, le certificat du serveur est validé. Un compte ne peut demander qu'un e-mail de test par minute, et un message en échec est abandonné après 10 tentatives. Seule la cause d'un échec est conservée, jamais la réponse du serveur.
 
 ### 3.4. Limites de ressources
 

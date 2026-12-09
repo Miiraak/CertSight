@@ -42,6 +42,9 @@ public sealed class SmtpSettingsTests
             Assert.Equal(SmtpSettingsResult.Saved,
                 await service.SaveAsync("smtp.example.com", 465, SmtpSecurity.Tls, "sender@example.com", null, "login", "", cancellationToken));
             Assert.Equal(encrypted, (await context.SmtpSettings.SingleAsync(cancellationToken)).ProtectedPassword);
+            Assert.Equal(SmtpSettingsResult.Saved,
+                await service.SaveAsync("smtp.example.com", 25, SmtpSecurity.None, "sender@example.com", null, null, null, cancellationToken));
+            Assert.Equal(SmtpSecurity.None, (await context.SmtpSettings.SingleAsync(cancellationToken)).Security);
         }
 
         foreach (var tenant in new[]
