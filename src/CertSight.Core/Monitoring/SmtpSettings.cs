@@ -4,6 +4,7 @@ namespace CertSight.Core.Monitoring;
 
 public enum SmtpSecurity
 {
+    None,
     StartTls,
     Tls,
 }
@@ -52,7 +53,7 @@ public sealed class SmtpSettings : ITenantOwned
 
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
-        if (security is not (SmtpSecurity.StartTls or SmtpSecurity.Tls))
+        if (security is not (SmtpSecurity.None or SmtpSecurity.StartTls or SmtpSecurity.Tls))
         {
             throw new ArgumentOutOfRangeException(nameof(security));
         }

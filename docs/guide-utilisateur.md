@@ -57,7 +57,7 @@ La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier
 
 Si les notifications d'alerte sont désactivées, les nouvelles alertes ne produisent pas d'e-mail et les messages déjà en attente sont suspendus jusqu'à réactivation ; un envoi déjà commencé peut se terminer. Les e-mails de test restent disponibles. La rétention peut être désactivée ou réglée en jours pour le compte ; la dernière mesure de chaque type reste conservée.
 
-Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port (habituellement 587 avec STARTTLS, 465 avec TLS dès la connexion), le mode de chiffrement, l'adresse et, si souhaité, le nom affiché de l'expéditeur (« CertSight » par défaut), puis les identifiants si nécessaire. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Enregistrer relance aussitôt les messages en échec.
+Dans **Notifications → Configurer le serveur SMTP**, renseigner le serveur, son port (habituellement 587 avec STARTTLS, 465 avec TLS dès la connexion, ou 25 sans chiffrement pour des usages contrôlés comme des tests locaux), le mode de chiffrement, l'adresse et, si souhaité, le nom affiché de l'expéditeur (« CertSight » par défaut), puis les identifiants si nécessaire. Un mot de passe vide conserve le secret déjà enregistré ; effacer l'identifiant le supprime. Enregistrer relance aussitôt les messages en échec.
 
 Saisir une adresse de test, cliquer sur **Envoyer un e-mail de test**, puis actualiser la page. Un test au plus par minute est accepté. L'envoi nécessite un Worker actif et non mis en pause.
 

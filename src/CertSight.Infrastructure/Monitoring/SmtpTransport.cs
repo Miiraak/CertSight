@@ -54,6 +54,7 @@ public sealed class SmtpTransport(
         using var client = clientFactory.Create();
         var security = settings.Security switch
         {
+            SmtpSecurity.None => SecureSocketOptions.None,
             SmtpSecurity.StartTls => SecureSocketOptions.StartTls,
             SmtpSecurity.Tls => SecureSocketOptions.SslOnConnect,
             _ => throw new InvalidOperationException("Unsupported SMTP security mode."),
