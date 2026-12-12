@@ -63,9 +63,10 @@ public sealed class SmtpDeliveryTests
     }
 
     [Theory]
+    [InlineData(SmtpSecurity.None)]
     [InlineData(SmtpSecurity.Tls)]
     [InlineData(SmtpSecurity.StartTls)]
-    public async Task OutboxRetriesAndSendsThroughGuardedTlsServerOnlyOnce(SmtpSecurity security)
+    public async Task OutboxRetriesAndSendsThroughGuardedSmtpServerOnlyOnce(SmtpSecurity security)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
@@ -316,66 +317,29 @@ public sealed class SmtpDeliveryTests
                     await plainWriter.WriteLineAsync("220 Begin TLS");
                 }
 
-                await using var tls = new SslStream(network);
-                await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                if (_security == SmtpSecurity.None)
                 {
-                    ServerCertificate = _certificate,
-                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-                }, cancellationToken);
-                using var reader = new StreamReader(tls, Encoding.ASCII, leaveOpen: true);
-                await using var writer = new StreamWriter(tls, Encoding.ASCII, leaveOpen: true) { NewLine = "\r\n", AutoFlush = true };
-                if (_security == SmtpSecurity.Tls)
-                {
+                    using var reader = new StreamReader(network, Encoding.ASCII, leaveOpen: true);
+                    await using var writer = new StreamWriter(network, Encoding.ASCII, leaveOpen: true) { NewLine = "\r\n", AutoFlush = true };
                     await writer.WriteLineAsync("220 localhost ESMTP");
+                    await HandleSessionAsync(reader, writer, cancellationToken);
                 }
-                while (await reader.ReadLineAsync(cancellationToken) is { } line)
+                else
                 {
-                    if (line.StartsWith("EHLO ", StringComparison.OrdinalIgnoreCase))
+                    await using var tls = new SslStream(network);
+                    await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
                     {
-                        await writer.WriteLineAsync("250-localhost\r\n250-AUTH PLAIN\r\n250 SIZE 1048576");
+                        ServerCertificate = _certificate,
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                    }, cancellationToken);
+                    using var reader = new StreamReader(tls, Encoding.ASCII, leaveOpen: true);
+                    await using var writer = new StreamWriter(tls, Encoding.ASCII, leaveOpen: true) { NewLine = "\r\n", AutoFlush = true };
+                    if (_security == SmtpSecurity.Tls)
+                    {
+                        await writer.WriteLineAsync("220 localhost ESMTP");
                     }
-                    else if (line.StartsWith("AUTH PLAIN", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var parts = line.Split(' ', 3);
-                        if (parts.Length < 3)
-                        {
-                            await writer.WriteLineAsync("334 ");
-                            parts = ["AUTH", "PLAIN", await reader.ReadLineAsync(cancellationToken) ?? ""];
-                        }
 
-                        Authentication.TrySetResult(Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])));
-                        await writer.WriteLineAsync("235 Authenticated");
-                    }
-                    else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await writer.WriteLineAsync("250 OK");
-                    }
-                    else if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await writer.WriteLineAsync(_recipientReply);
-                    }
-                    else if (line.Equals("DATA", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await writer.WriteLineAsync("354 End with dot");
-                        var data = new StringBuilder();
-                        while (await reader.ReadLineAsync(cancellationToken) is { } content && content != ".")
-                        {
-                            data.AppendLine(content);
-                        }
-
-                        Interlocked.Increment(ref _messages);
-                        Received.TrySetResult(data.ToString());
-                        await writer.WriteLineAsync("250 Queued");
-                    }
-                    else if (line.Equals("QUIT", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await writer.WriteLineAsync("221 Bye");
-                        break;
-                    }
-                    else
-                    {
-                        await writer.WriteLineAsync("250 OK");
-                    }
+                    await HandleSessionAsync(reader, writer, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -394,6 +358,59 @@ public sealed class SmtpDeliveryTests
             await _serve;
             _certificate.Dispose();
             _stop.Dispose();
+        }
+
+        private async Task HandleSessionAsync(StreamReader reader, StreamWriter writer, CancellationToken cancellationToken)
+        {
+            while (await reader.ReadLineAsync(cancellationToken) is { } line)
+            {
+                if (line.StartsWith("EHLO ", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("250-localhost\r\n250-AUTH PLAIN\r\n250 SIZE 1048576");
+                }
+                else if (line.StartsWith("AUTH PLAIN", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parts = line.Split(' ', 3);
+                    if (parts.Length < 3)
+                    {
+                        await writer.WriteLineAsync("334 ");
+                        parts = ["AUTH", "PLAIN", await reader.ReadLineAsync(cancellationToken) ?? ""];
+                    }
+
+                    Authentication.TrySetResult(Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])));
+                    await writer.WriteLineAsync("235 Authenticated");
+                }
+                else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("250 OK");
+                }
+                else if (line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync(_recipientReply);
+                }
+                else if (line.Equals("DATA", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("354 End with dot");
+                    var data = new StringBuilder();
+                    while (await reader.ReadLineAsync(cancellationToken) is { } content && content != ".")
+                    {
+                        data.AppendLine(content);
+                    }
+
+                    Interlocked.Increment(ref _messages);
+                    Received.TrySetResult(data.ToString());
+                    await writer.WriteLineAsync("250 Queued");
+                }
+                else if (line.Equals("QUIT", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("221 Bye");
+                    break;
+                }
+                else
+                {
+                    await writer.WriteLineAsync("250 OK");
+                }
+            }
         }
     }
 }

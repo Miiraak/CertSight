@@ -22,6 +22,7 @@ Chaque sujet a **un seul document de référence** ; les autres y renvoient. Tou
 | [architecture.md](architecture.md) | Conception technique | Solution, modèle de données, multi-clients, moteur du Worker, décisions techniques |
 | [security.md](security.md) | Sécurité | Isolation des clients, garde anti-SSRF, secrets, revue de sécurité |
 | [development.md](development.md) | Développement | Environnement, tests, migrations, intégration continue |
+| [building.md](building.md) | Build local | Construction locale de l'archive Windows et de l'installeur `-setup.exe` |
 | [ROADMAP.md](ROADMAP.md) | Planification | Jalons POC et MVP, sprints, tâches, Definition of Done |
 | [conception.md](conception.md) | Cahier de conception | Contexte, objectifs, fonctionnalités, architecture générale, modèle commercial |
 

@@ -26,8 +26,8 @@ public sealed class SmtpSettingsPageTests
         using var response = await FormClient.SubmitAsync(admin, "/settings/smtp", "save-smtp",
         [
             new("Input.Host", "smtp.example.com"),
-            new("Input.Port", "587"),
-            new("Input.Security", "StartTls"),
+            new("Input.Port", "25"),
+            new("Input.Security", "None"),
             new("Input.Sender", "sender@example.com"),
             new("Input.Username", "login"),
             new("Input.Password", "secret-for-test"),
@@ -46,6 +46,8 @@ public sealed class SmtpSettingsPageTests
         await using var factory = new CertSightWebApplicationFactory(database.ConnectionString, smtpKeysPath: "/configured/keys");
         using var admin = factory.CreateHttpsClient();
         (await FormClient.RegisterAsync(admin, "MSP", "admin@example.com", TestUsers.Password, cancellationToken)).Dispose();
+        var initialPage = WebUtility.HtmlDecode(await admin.GetStringAsync("/settings/smtp", cancellationToken));
+        Assert.Contains("Aucun (non chiffré)", initialPage, StringComparison.Ordinal);
         using var response = await FormClient.SubmitAsync(admin, "/settings/smtp", "save-smtp",
         [
             new("Input.Host", "smtp.example.com"),
