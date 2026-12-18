@@ -299,6 +299,6 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | Hébergement | Images Web, Worker et migration orchestrées par Docker Compose sur Linux | Configuration unique, volumes persistants, contrôles de santé et mise à jour reproductible |
 | Communication Web ↔ Worker | Uniquement par la base (`WorkerHeartbeats`, `WorkerControls`) | Pas de port ni de canal supplémentaire à sécuriser ; fonctionne sur une ou plusieurs machines |
 | Redémarrage du Worker | Arrêt du processus sur ordre, relance par Compose (`restart: unless-stopped`) | Évite de donner au Web le droit de piloter Docker ou l'hôte |
-| Administration du serveur | Pages Web réservées à l'administrateur du compte propriétaire ; ordres écrits en base | Un seul outil d'administration, sans console locale ni API de contrôle de l'hôte |
+| Administration du serveur | Pages Web réservées à l'administrateur du compte propriétaire ; ordres écrits en base | Un seul outil d'administration, sans programme ni API de contrôle de l'hôte |
 | HTTPS | Délégué à Nginx Proxy Manager, ou certificat PEM fourni et monté en lecture seule | CertSight ne génère ni ne renouvelle de certificats ; le renouvellement reste à l'outil de l'exploitant |
 | Note globale des domaines | Calculée à l'affichage dans `Core` (`DomainGrader`), non stockée | Toujours cohérente avec les derniers résultats et les règles en vigueur, sans migration de données |
