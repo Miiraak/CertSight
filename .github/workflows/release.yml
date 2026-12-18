@@ -116,7 +116,7 @@ jobs:
               flags+=(--notes "Le HTTPS est confié au proxy ou à des fichiers PEM montés. L'ancienne configuration de certificat HTTPS local est ignorée et peut être supprimée.")
               ;;
           esac
-          gh release create "$TAG" compose.yaml compose.secrets.yaml compose.tls.yaml .env.example \
+          gh release create "$TAG" compose.yaml compose.secrets.yaml compose.tls.yaml .env.example scripts/upgrade-from-beta.sql \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "CertSight $TAG" \

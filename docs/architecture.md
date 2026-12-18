@@ -246,6 +246,7 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | Versions des paquets | Gestion centralisée (`Directory.Packages.props`) | Alignement des versions entre projets (conception §5.1) |
 | Base de données | PostgreSQL 18, EF Core + Npgsql | Conception §5.1 |
 | Migrations en production | Bundle de migration EF Core livré avec la release | Exécution explicite et contrôlée, sans SDK sur le serveur |
+| Historique des migrations | Migration unique `InitialSchema` pour la v1 ; script `upgrade-from-beta.sql` pour les bases des bêtas | Historique des bêtas regroupé avant la première version stable ; la reprise vérifie l'empreinte du schéma avant de remplacer l'historique |
 | Runtime Web et Worker | Image ASP.NET Core .NET 10 | `Infrastructure` utilise `Microsoft.AspNetCore.App`, requis également par le Worker |
 | DNS | DnsClient.NET | `System.Net.Dns` ne fournit pas MX, NS ni CNAME |
 | RDAP | `HttpClient` + fichier d'amorçage IANA | Protocole standard, aucune dépendance supplémentaire |

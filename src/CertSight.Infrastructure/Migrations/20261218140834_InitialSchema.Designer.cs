@@ -12,15 +12,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CertSight.Infrastructure.Migrations
 {
     [DbContext(typeof(CertSightDbContext))]
-    [Migration("20261123233524_AddServerSettings")]
-    partial class AddServerSettings
+    [Migration("20261218140834_InitialSchema")]
+    partial class InitialSchema
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -123,6 +123,56 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("DnsRecordSnapshots");
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DomainMonitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("IntervalMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("NextRunAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsEnabled", "NextRunAt");
+
+                    b.HasIndex("MonitoredDomainId", "Kind")
+                        .IsUnique();
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.ToTable("DomainMonitors", t =>
+                        {
+                            t.HasCheckConstraint("CK_DomainMonitors_Interval", "\"IntervalMinutes\" BETWEEN 15 AND 10080");
+
+                            t.HasCheckConstraint("CK_DomainMonitors_Kind", "\"Kind\" IN ('Ssl', 'Dns', 'Registration')");
+
+                            t.HasCheckConstraint("CK_DomainMonitors_Lease", "(\"LeaseId\" IS NULL AND \"LeaseExpiresAt\" IS NULL) OR (\"LeaseId\" IS NOT NULL AND \"LeaseExpiresAt\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.DomainRegistrationSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -218,8 +268,14 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<bool>("DnsEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool?>("NotificationsEnabledOverride")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("RegistrationEnabled")
                         .HasColumnType("boolean");
+
+                    b.Property<TimeSpan?>("RetentionPeriodOverride")
+                        .HasColumnType("interval");
 
                     b.Property<bool>("SslEnabled")
                         .HasColumnType("boolean");
@@ -227,6 +283,112 @@ namespace CertSight.Infrastructure.Migrations
                     b.HasKey("MspAccountId");
 
                     b.ToTable("MonitoringSettings");
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.NotificationMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AbandonedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("LastAttemptFailed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastFailure")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MspAccountId", "OrganizationId");
+
+                    b.HasIndex("SentAt", "NextAttemptAt");
+
+                    b.ToTable("NotificationMessages", t =>
+                        {
+                            t.HasCheckConstraint("CK_NotificationMessages_Lease", "(\"LeaseId\" IS NULL AND \"LeaseExpiresAt\" IS NULL) OR (\"LeaseId\" IS NOT NULL AND \"LeaseExpiresAt\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.SmtpSettings", b =>
+                {
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProtectedPassword")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("Security")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Sender")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("SenderName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Username")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.HasKey("MspAccountId");
+
+                    b.ToTable("SmtpSettings");
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.SslCertificateSnapshot", b =>
@@ -393,6 +555,38 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AddressLine1")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AddressLine2")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("LegalName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid>("MspAccountId")
                         .HasColumnType("uuid");
 
@@ -400,6 +594,26 @@ namespace CertSight.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.PrimitiveCollection<string[]>("NotificationRecipients")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("PostalCode")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RegistrationNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.HasKey("Id");
 
@@ -431,7 +645,13 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("AllowPrivateAddressesOverride")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("PublicRegistrationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("RegistrationEnabledOverride")
                         .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
@@ -694,6 +914,16 @@ namespace CertSight.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.DomainMonitor", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.DomainRegistrationSnapshot", b =>
                 {
                     b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
@@ -715,6 +945,30 @@ namespace CertSight.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoringSettings", b =>
+                {
+                    b.HasOne("CertSight.Core.Tenancy.MspAccount", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.NotificationMessage", b =>
+                {
+                    b.HasOne("CertSight.Core.Tenancy.MspAccount", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CertSight.Core.Tenancy.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "OrganizationId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.SmtpSettings", b =>
                 {
                     b.HasOne("CertSight.Core.Tenancy.MspAccount", null)
                         .WithMany()

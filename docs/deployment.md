@@ -52,7 +52,7 @@ docker compose ps
 
 Compose attend que PostgreSQL soit sain, exécute ensuite le bundle de migrations, puis démarre le Web et le Worker. Les mises à jour d'image relancent le service `migrate` avant les deux applications. L'inscription est ouverte pour créer le premier compte MSP ; après la création du compte propriétaire, son administrateur contrôle l'inscription publique dans **Paramètres**.
 
-Pour importer une base PostgreSQL existante, sauvegarder d'abord l'ancienne base au format custom (`pg_dump -Fc`), configurer `.env`, puis démarrer uniquement le nouveau PostgreSQL. Restaurer le dump dans `certsight-db`, appliquer les migrations et démarrer les applications :
+Pour importer une base d'une bêta (v0.8.0-beta à v0.9.2-beta), la mettre d'abord à jour avec la v0.9.2-beta, puis la sauvegarder au format custom (`pg_dump -Fc`). Configurer `.env` et démarrer uniquement le nouveau PostgreSQL. Restaurer le dump dans `certsight-db`, puis exécuter `upgrade-from-beta.sql`, joint à la release. La v1 regroupe les migrations en une migration unique. Le script remplace l'historique uniquement si la base correspond exactement à la v0.9.2-beta ; sinon, il échoue sans rien modifier. Appliquer ensuite les migrations et démarrer les applications :
 
 ```bash
 mkdir -p /var/backups/certsight && chmod 700 /var/backups/certsight
@@ -60,6 +60,7 @@ pg_dump -Fc -h "$OLD_PGHOST" -U "$OLD_PGUSER" "$OLD_PGDATABASE" > /var/backups/c
 docker compose up -d --wait db
 docker compose exec -T db sh -c 'pg_restore --no-owner --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < /var/backups/certsight/ancienne-base.dump
+docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < upgrade-from-beta.sql
 docker compose run --rm migrate
 docker compose up -d --wait
 ```
@@ -111,8 +112,6 @@ docker compose ps
 ```
 
 Pour épingler une version précise, modifier `CERTSIGHT_VERSION` dans `.env` puis relancer ces commandes. Les migrations sont appliquées avant le Web et le Worker. En cas d'échec après une migration, arrêter l'installation sans supprimer ses volumes, puis restaurer la sauvegarde et le tag précédent dans un nouveau projet Compose (§6). Ne pas démarrer une ancienne image sur un schéma plus récent.
-
-L'historique des migrations EF Core est conservé pour permettre la reprise des bases créées avec les bêtas déjà publiées. Ne pas modifier `__EFMigrationsHistory` lors de la reprise d'une base.
 
 Pour faire tourner le mot de passe PostgreSQL, arrêter les applications, puis ouvrir la console SQL :
 
@@ -221,4 +220,4 @@ Les valeurs `Monitoring__AllowPrivateAddresses` sont identiques dans les deux pr
 
 La CI exécute les tests unitaires et d'intégration, construit les images Web, Worker et migration, analyse les vulnérabilités corrigibles élevées et critiques, valide la configuration Compose, puis démarre l'ensemble de la pile. La recette vérifie `/healthz/ready`, la création du premier MSP, l'enregistrement d'un mot de passe SMTP protégé par Data Protection, le signe de vie du Worker observé par le Web et une poignée de main HTTPS avec des fichiers PEM montés. Une seconde exécution de Compose valide le redémarrage idempotent.
 
-La release publie les trois images multi-architecture `linux/amd64` et `linux/arm64` sur GHCR, avec SBOM et attestation de provenance. `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml` et `.env.example` sont joints à la release. La version `v1.0.0` sera publiée après la refonte complète.
+La release publie les trois images multi-architecture `linux/amd64` et `linux/arm64` sur GHCR, avec SBOM et attestation de provenance. `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml`, `.env.example` et `upgrade-from-beta.sql` sont joints à la release. La version `v1.0.0` sera publiée après la refonte complète.
