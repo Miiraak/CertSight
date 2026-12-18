@@ -76,6 +76,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
+
       - name: Prepare Buildx
         run: docker buildx create --use
 
@@ -84,12 +88,11 @@ jobs:
 
       - name: Build and publish multi-architecture images
         run: |
-          major_minor="${VERSION%.*}"
           for target in web worker migrate; do
             image="ghcr.io/miiraak/certsight-$target"
-            tags=(--tag "$image:$VERSION" --tag "$image:$major_minor")
+            tags=(--tag "$image:$VERSION")
             if [[ "$VERSION" != *-* ]]; then
-              tags+=(--tag "$image:latest")
+              tags+=(--tag "$image:${VERSION%.*}" --tag "$image:latest")
             fi
             docker buildx build \
               --platform linux/amd64,linux/arm64 \
@@ -108,6 +111,11 @@ jobs:
         run: |
           flags=()
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          case "$VERSION" in
+            1.0.0|1.0.0-*)
+              flags+=(--notes "Le HTTPS est confié au proxy ou à des fichiers PEM montés. L'ancienne configuration de certificat HTTPS local est ignorée et peut être supprimée.")
+              ;;
+          esac
           gh release create "$TAG" compose.yaml compose.secrets.yaml compose.tls.yaml .env.example \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

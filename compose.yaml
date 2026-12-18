@@ -10,9 +10,11 @@ services:
     volumes:
       - certsight-db:/var/lib/postgresql
     networks:
-      - backend
+      backend:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME}-db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -29,7 +31,7 @@ services:
   migrate:
     image: ghcr.io/miiraak/certsight-migrate:${CERTSIGHT_VERSION:-latest}
     environment: &database-environment
-      POSTGRES_HOST: db
+      POSTGRES_HOST: ${COMPOSE_PROJECT_NAME}-db
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-certsight}
       POSTGRES_USER: ${POSTGRES_USER:-certsight}
@@ -130,6 +132,7 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
+    stop_grace_period: 40s
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m

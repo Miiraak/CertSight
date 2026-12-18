@@ -37,7 +37,7 @@ internal static class KestrelCertificateValidator
             exception is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
         {
             throw new InvalidOperationException(
-                "Impossible de charger le certificat HTTPS monté. Vérifiez que les fichiers PEM non chiffrés sont présents, lisibles par APP_UID et que la clé privée correspond.",
+                "Impossible de charger le certificat HTTPS monté. Vérifiez que les fichiers PEM sont présents, lisibles par APP_UID, et que la clé privée correspond. Si la clé est chiffrée, vérifiez son mot de passe.",
                 exception);
         }
     }

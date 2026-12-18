@@ -1,13 +1,9 @@
 services:
   web:
-    image: certsight-web:ci
-    environment:
-      ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
-    ports:
-      - "${CERTSIGHT_BIND_ADDRESS:-127.0.0.1}:${CERTSIGHT_HTTP_PORT:-8080}:8080"
+    image: certsight-web:${CERTSIGHT_CI_TAG:-ci}
 
   worker:
-    image: certsight-worker:ci
+    image: certsight-worker:${CERTSIGHT_CI_TAG:-ci}
 
   migrate:
-    image: certsight-migrate:ci
+    image: certsight-migrate:${CERTSIGHT_CI_TAG:-ci}

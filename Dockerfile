@@ -10,18 +10,15 @@ COPY src/CertSight.Core/CertSight.Core.csproj src/CertSight.Core/
 COPY src/CertSight.Infrastructure/CertSight.Infrastructure.csproj src/CertSight.Infrastructure/
 COPY src/CertSight.Web/CertSight.Web.csproj src/CertSight.Web/
 COPY src/CertSight.Worker/CertSight.Worker.csproj src/CertSight.Worker/
-RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet restore src/CertSight.Web/CertSight.Web.csproj \
+RUN dotnet restore src/CertSight.Web/CertSight.Web.csproj \
     && dotnet restore src/CertSight.Worker/CertSight.Worker.csproj
 COPY . .
-RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet publish src/CertSight.Web/CertSight.Web.csproj --configuration Release --no-restore --output /out/web \
+RUN dotnet publish src/CertSight.Web/CertSight.Web.csproj --configuration Release --no-restore --output /out/web \
     && dotnet publish src/CertSight.Worker/CertSight.Worker.csproj --configuration Release --no-restore --output /out/worker
 
 FROM build AS migration-build
 ARG TARGETARCH
-RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet tool restore \
+RUN dotnet tool restore \
     && case "$TARGETARCH" in \
         amd64) rid=linux-x64 ;; \
         arm64) rid=linux-arm64 ;; \

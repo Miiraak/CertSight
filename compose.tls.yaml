@@ -15,6 +15,6 @@ services:
 
 secrets:
   tls_certificate:
-    file: ${CERTSIGHT_TLS_CERT_FILE:?Define CERTSIGHT_TLS_CERT_FILE dans .env}
+    file: ${CERTSIGHT_TLS_CERT_FILE:?Définissez CERTSIGHT_TLS_CERT_FILE dans .env}
   tls_private_key:
-    file: ${CERTSIGHT_TLS_KEY_FILE:?Define CERTSIGHT_TLS_KEY_FILE dans .env}
+    file: ${CERTSIGHT_TLS_KEY_FILE:?Définissez CERTSIGHT_TLS_KEY_FILE dans .env}

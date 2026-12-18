@@ -88,15 +88,23 @@ Les tests d'intégration créent des bases PostgreSQL temporaires, puis les supp
 
 ## 4. CI et recette Compose
 
-La CI s'exécute sous Linux, restaure, analyse les dépendances, vérifie le format, compile, teste, construit les images et les analyse pour détecter les vulnérabilités corrigibles de niveau élevé ou critique. Elle démarre ensuite toute la pile Compose et vérifie l'état de préparation, la création du premier MSP, le chiffrement du mot de passe SMTP et le signe de vie du Worker observé par le Web.
+La CI s'exécute sous Linux, restaure, analyse les dépendances, vérifie le format, compile, teste, construit les images et les analyse pour détecter les vulnérabilités corrigibles de niveau élevé ou critique. La recette Compose teste le proxy HTTPS et les WebSockets, la création du premier MSP, la protection du mot de passe SMTP, le signe de vie du Worker, la restauration, la rotation du mot de passe PostgreSQL et le HTTPS direct avec une chaîne PEM.
 
-Pour exécuter manuellement la recette locale après avoir construit les images :
+La CI conserve trois jours uniquement les rapports TRX compressés et, si la recette Compose échoue, les derniers journaux des conteneurs. La couverture est affichée dans le résumé du job ; les dépendances NuGet et les couches Docker sont mises en cache, pas publiées comme artefacts.
+
+Pour exécuter la recette localement, avec Docker et OpenSSL, créer un projet de test séparé :
 
 ```bash
-POSTGRES_PASSWORD=certsight-ci-password docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml up -d --wait
-CERTSIGHT_SMOKE_URL=http://127.0.0.1:8080 python3 .github/scripts/compose-smoke-test.py
-POSTGRES_PASSWORD=certsight-ci-password docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml down --volumes
+for target in web worker migrate; do docker build --target "$target" -t "certsight-$target:ci" .; done
+export COMPOSE_PROJECT_NAME="certsight-ci-$(date +%s)"
+export CERTSIGHT_PROXY_NETWORK="$COMPOSE_PROJECT_NAME-proxy"
+export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+bash .github/scripts/compose-smoke.sh
+docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml down --volumes
+docker network rm "$CERTSIGHT_PROXY_NETWORK"
 ```
+
+Pour vérifier une mise à jour et le retour arrière en plus de la recette standard, construire les trois images candidates sous un tag local distinct, puis définir `CERTSIGHT_SMOKE_UPGRADE_TAG` à ce tag. La recette démarre avec `:ci`, monte de version, puis restaure la sauvegarde dans un autre projet resté sur `:ci`.
 
 ## 5. Conventions
 

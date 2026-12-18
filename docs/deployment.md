@@ -30,15 +30,16 @@ Pour conserver le mot de passe PostgreSQL dans un fichier de secret plutôt que 
 
 ```bash
 mkdir -p secrets && chmod 700 secrets
-openssl rand -hex 32 > secrets/postgres_password
-chmod 600 secrets/postgres_password
+(umask 077; openssl rand -hex 32 > secrets/postgres_password)
+sudo chown root:1654 secrets/postgres_password
+sudo chmod 640 secrets/postgres_password
 export POSTGRES_PASSWORD=unused
 docker compose -f compose.yaml -f compose.secrets.yaml config --quiet
 ```
 
 Utiliser systématiquement les deux fichiers et garder cette variable d'environnement définie avec le mode secrets :
 `docker compose -f compose.yaml -f compose.secrets.yaml ...`.
-La valeur `unused` satisfait la validation Compose et est remplacée par une chaîne vide dans les quatre conteneurs ; elle n'est pas le mot de passe utilisé par PostgreSQL.
+La valeur `unused` satisfait la validation Compose et est remplacée par une chaîne vide dans les quatre conteneurs ; elle n'est pas le mot de passe utilisé par PostgreSQL. Le groupe `1654` permet aux applications non root de lire le fichier monté par Compose.
 
 ## 3. Démarrer l'installation
 
@@ -97,7 +98,7 @@ docker compose -f compose.yaml -f compose.tls.yaml config --quiet
 docker compose -f compose.yaml -f compose.tls.yaml up -d --wait
 ```
 
-Le certificat et la clé sont montés en lecture seule comme secrets Compose ; Kestrel les charge au démarrage. Pour une clé chiffrée, définir `CERTSIGHT_TLS_PASSWORD` dans `.env` et protéger ce fichier comme un secret. Après chaque renouvellement, redémarrer le Web avec les mêmes fichiers Compose. Ne pas activer simultanément le mode TLS direct et la terminaison TLS dans NPM.
+Le certificat et la clé sont montés en lecture seule comme secrets Compose ; Kestrel les charge au démarrage. Inclure d'abord le certificat du serveur, puis les intermédiaires dans `fullchain.pem`. Pour une clé chiffrée, définir `CERTSIGHT_TLS_PASSWORD` dans `.env` et protéger ce fichier comme un secret. Après renouvellement, redémarrer le Web avec les mêmes fichiers Compose. Si le renouvellement a remplacé les fichiers par renommage ou a modifié un lien symbolique, recréer le conteneur avec `up -d --force-recreate web` pour rafraîchir les montages. Ne pas activer simultanément le mode TLS direct et la terminaison TLS dans NPM.
 
 ## 5. Mise à jour et retour arrière
 
@@ -109,11 +110,14 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-Pour épingler une version précise, modifier `CERTSIGHT_VERSION` dans `.env` puis relancer ces commandes. Les migrations sont appliquées avant le Web et le Worker. En cas d'échec après une migration, restaurer ensemble la sauvegarde de la base et la version de l'image précédente ; ne pas démarrer une ancienne image sur un schéma plus récent sans vérifier la compatibilité.
+Pour épingler une version précise, modifier `CERTSIGHT_VERSION` dans `.env` puis relancer ces commandes. Les migrations sont appliquées avant le Web et le Worker. En cas d'échec après une migration, arrêter l'installation sans supprimer ses volumes, puis restaurer la sauvegarde et le tag précédent dans un nouveau projet Compose (§6). Ne pas démarrer une ancienne image sur un schéma plus récent.
 
-Pour faire tourner le mot de passe PostgreSQL, ouvrir la console SQL :
+L'historique des migrations EF Core est conservé pour permettre la reprise des bases créées avec les bêtas déjà publiées. Ne pas modifier `__EFMigrationsHistory` lors de la reprise d'une base.
+
+Pour faire tourner le mot de passe PostgreSQL, arrêter les applications, puis ouvrir la console SQL :
 
 ```bash
+docker compose stop web worker
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
@@ -135,24 +139,24 @@ mkdir -p /var/backups/certsight
 chmod 700 /var/backups/certsight
 umask 077
 docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "/var/backups/certsight/certsight-$(date +%F).dump"
-docker run --rm --volumes-from "$(docker compose ps -q web):ro" -v /var/backups/certsight:/backup alpine:3.22 \
-  tar czf "/backup/certsight-keys-$(date +%F).tar.gz" -C /var/lib/certsight/keys .
+docker compose run --no-deps --rm -T --entrypoint tar web -czf - -C /var/lib/certsight/keys . \
+  > "/var/backups/certsight/certsight-keys-$(date +%F).tar.gz"
 cp .env "/var/backups/certsight/certsight-$(date +%F).env"
 ```
 
-Pour restaurer, arrêter Web et Worker, puis restaurer le dump et l'archive des clés :
+Si l'overlay secrets est utilisé, conserver une copie protégée du fichier PostgreSQL avec cette sauvegarde. Pour restaurer, arrêter l'ancien projet avec `docker compose stop` (sans effacer ses volumes). Dans un nouveau projet aux volumes vides, restaurer le fichier `.env` de la sauvegarde, son secret éventuel et le tag d'image correspondant. Restaurer ensuite la base et les clés :
 
 ```bash
-docker compose stop web worker
-docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+export COMPOSE_PROJECT_NAME=certsight-restore
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'pg_restore --exit-on-error --single-transaction --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
   < /var/backups/certsight/certsight-AAAA-MM-JJ.dump
-docker run --rm --volumes-from "$(docker compose ps -q web):rw" -v /var/backups/certsight:/backup:ro alpine:3.22 \
-  tar xzf /backup/certsight-keys-AAAA-MM-JJ.tar.gz -C /var/lib/certsight/keys
-docker compose run --rm migrate
+docker compose run --no-deps --rm -T --entrypoint tar web -xzf - -C /var/lib/certsight/keys \
+  < /var/backups/certsight/certsight-keys-AAAA-MM-JJ.tar.gz
 docker compose up -d --wait
 ```
 
-Remplacer `AAAA-MM-JJ` par la date des fichiers sauvegardés et restaurer également le fichier `.env` correspondant avant de redémarrer. Garder les copies hors du répertoire servi par le proxy et vérifier régulièrement une restauration.
+Remplacer `AAAA-MM-JJ` par la date de la sauvegarde. Garder le nouveau nom de projet pour les commandes suivantes ; l'ancien projet doit rester arrêté pour éviter que deux conteneurs Web répondent au même alias du proxy. Vérifier la connexion et les données restaurées avant de retirer l'ancienne installation. Garder les copies hors du répertoire servi par le proxy.
 
 ## 7. Diagnostic
 
@@ -171,7 +175,7 @@ docker compose exec db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 ## 8. Référence de configuration
 
-Les paramètres sont définis dans `.env` et transmis aux conteneurs par Compose. `POSTGRES_HOST=db` et le port interne `5432` sont fixés par le réseau de la pile. La chaîne de connexion est construite à partir de ces variables pour le Web, le Worker et le bundle de migration. La valeur de configuration enregistrée en base prévaut pour l'inscription et la politique réseau.
+Les paramètres sont définis dans `.env` et transmis aux conteneurs par Compose. L'alias PostgreSQL est propre au projet (`<projet>-db`) et écoute sur le port interne `5432`. La chaîne de connexion est construite à partir de ces variables pour le Web, le Worker et le bundle de migration. La valeur de configuration enregistrée en base prévaut pour l'inscription et la politique réseau.
 
 | Variable | Défaut | Rôle |
 |---|---|---|
