@@ -60,6 +60,32 @@ public sealed class SslAnalysisCheckerTests
     }
 
     [Fact]
+    public async Task SilentLegacyProbeKeepsTheCertificateAndLeavesProtocolsUntested()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var chain = TestChain.Create("localhost", withScts: false);
+        using var listener = Listen(IPAddress.Loopback);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var server = Task.Run(async () =>
+        {
+            await ServeTlsAsync(listener, chain, 1, startTls: false, stop.Token);
+
+            // The probe connection is accepted but never answered.
+            using var silent = await listener.AcceptTcpClientAsync(stop.Token);
+            await Task.Delay(Timeout.Infinite, stop.Token);
+        }, cancellationToken);
+        var checker = new SslCertificateChecker(
+            Options.Create(new MonitoringOptions { CheckTimeout = TimeSpan.FromSeconds(2) }), new ServerNetworkPolicy(_ => Task.FromResult(true)));
+
+        var result = await checker.CheckAsync("localhost", Port(listener), new(TlsMode.Direct, AnalysisOptions.SslLegacyProtocols), cancellationToken);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Null(result.LegacyProtocols);
+    }
+
+    [Fact]
     public async Task SmtpServerWithoutStartTlsIsReported()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

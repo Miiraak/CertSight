@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CertSight.Infrastructure.Migrations
 {
     [DbContext(typeof(CertSightDbContext))]
-    [Migration("20261218141805_AddTlsAnalysis")]
+    [Migration("20261218143201_AddTlsAnalysis")]
     partial class AddTlsAnalysis
     {
         /// <inheritdoc />
@@ -460,7 +460,7 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotBefore")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("SctCount")
+                    b.Property<int?>("SctCount")
                         .HasColumnType("integer");
 
                     b.Property<bool>("SelfSigned")

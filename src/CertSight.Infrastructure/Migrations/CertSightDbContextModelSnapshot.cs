@@ -457,7 +457,7 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("NotBefore")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("SctCount")
+                    b.Property<int?>("SctCount")
                         .HasColumnType("integer");
 
                     b.Property<bool>("SelfSigned")

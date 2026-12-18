@@ -59,8 +59,7 @@ namespace CertSight.Infrastructure.Migrations
                 name: "SctCount",
                 table: "SslCertificateSnapshots",
                 type: "integer",
-                nullable: false,
-                defaultValue: 0);
+                nullable: true);
 
             migrationBuilder.AddColumn<bool>(
                 name: "SelfSigned",

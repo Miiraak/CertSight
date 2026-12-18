@@ -29,8 +29,8 @@ public sealed record SslCheckResult(
 
     public bool SelfSigned { get; init; }
 
-    /// <summary>Signed Certificate Timestamps embedded in the certificate (Certificate Transparency).</summary>
-    public int SctCount { get; init; }
+    /// <summary>Signed Certificate Timestamps embedded in the certificate (Certificate Transparency); <see langword="null"/> when not measured.</summary>
+    public int? SctCount { get; init; }
 
     /// <summary>Certificates above the leaf, as built by the checker (intermediates, then the root when it is known).</summary>
     public IReadOnlyList<CertificateChainElement> Chain { get; init; } = [];

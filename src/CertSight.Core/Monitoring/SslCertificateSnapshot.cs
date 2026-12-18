@@ -101,7 +101,8 @@ public sealed class SslCertificateSnapshot : ITenantOwned
 
     public bool SelfSigned { get; private set; }
 
-    public int SctCount { get; private set; }
+    /// <summary><see langword="null"/> for snapshots taken before the TLS analysis existed.</summary>
+    public int? SctCount { get; private set; }
 
     public List<CertificateChainElement> Chain { get; private set; }
 

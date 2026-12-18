@@ -44,6 +44,17 @@ public sealed class SslAnalysisTests
         Assert.Equal((AlertType.SslWeakConfiguration, AlertSeverity.Warning), (condition.Type, condition.Severity));
     }
 
+    [Fact]
+    public void SnapshotTakenBeforeTheAnalysisRaisesNoWeakness()
+    {
+        var snapshot = Snapshot(new SslCheckResult(
+            true, null, "CN=www.client.ch", "CN=CA", _now.AddDays(-10), _now.AddDays(80), "AAA", ["www.client.ch"], true, null, true));
+
+        Assert.Null(snapshot.SctCount);
+        Assert.Empty(SslAnalysis.Weaknesses(snapshot));
+        Assert.Empty(AlertEvaluator.Evaluate(new(snapshot, null, null, 0, 0), _now));
+    }
+
     [Theory]
     [InlineData("ECDSA", 256, false)]
     [InlineData("ECDSA", 224, true)]

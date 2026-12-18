@@ -31,7 +31,16 @@ public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, S
             var addresses = await NetworkGuard.ResolveAllAsync(hostname, allowPrivate, timeout.Token);
             var allAddresses = checkOptions.Analyses.HasFlag(AnalysisOptions.SslAllAddresses);
             var targets = allAddresses ? addresses.Take(SslCertificateSnapshot.MaxEndpoints).ToList() : [addresses[0]];
-            var results = await Task.WhenAll(targets.Select(address => HandshakeAsync(hostname, address, port, checkOptions.Mode, timeout.Token)));
+            var attempts = await Task.WhenAll(targets.Select(address => HandshakeAsync(hostname, address, port, checkOptions.Mode, timeout.Token)));
+
+            // Addresses of a family this server cannot reach (IPv6 without a route) are not tested rather than failed.
+            if (allAddresses && attempts.Any(a => !a.LocallyUnreachable))
+            {
+                targets = [.. targets.Where((_, i) => !attempts[i].LocallyUnreachable)];
+                attempts = [.. attempts.Where(a => !a.LocallyUnreachable)];
+            }
+
+            var results = attempts.Select(a => a.Result).ToArray();
 
             // The certificate that expires first is the one that matters for alerts.
             var primaryIndex = Array.FindIndex(results, r => r.Succeeded);
@@ -61,11 +70,18 @@ public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, S
 
             if (checkOptions.Analyses.HasFlag(AnalysisOptions.SslLegacyProtocols))
             {
-                primary = primary with
+                try
                 {
-                    LegacyProtocols = await LegacyTlsProbe.AcceptedProtocolsAsync(
-                        hostname, targets[primaryIndex], port, checkOptions.Mode, timeout.Token),
-                };
+                    primary = primary with
+                    {
+                        LegacyProtocols = await LegacyTlsProbe.AcceptedProtocolsAsync(
+                            hostname, targets[primaryIndex], port, checkOptions.Mode, timeout.Token),
+                    };
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Best effort: a probe that runs out of time leaves the protocols "not tested" and keeps the certificate.
+                }
             }
 
             return primary;
@@ -76,7 +92,7 @@ public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, S
         }
     }
 
-    private static async Task<SslCheckResult> HandshakeAsync(
+    private static async Task<(SslCheckResult Result, bool LocallyUnreachable)> HandshakeAsync(
         string hostname, IPAddress address, int port, TlsMode mode, CancellationToken cancellationToken)
     {
         SslCheckResult? captured = null;
@@ -115,14 +131,16 @@ public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, S
                     },
                 },
                 cancellationToken);
-            return captured is null
+            return (captured is null
                 ? SslCheckResult.Failure("Aucun certificat présenté.")
-                : captured with { TlsProtocol = ProtocolName(stream.SslProtocol), CipherSuite = stream.NegotiatedCipherSuite.ToString() };
+                : captured with { TlsProtocol = ProtocolName(stream.SslProtocol), CipherSuite = stream.NegotiatedCipherSuite.ToString() }, false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A certificate captured before a later handshake failure is still worth keeping.
-            return captured ?? SslCheckResult.Failure(ex is OperationCanceledException ? "Délai dépassé." : ex.Message);
+            var locallyUnreachable = captured is null
+                && ex is SocketException { SocketErrorCode: SocketError.NetworkUnreachable or SocketError.AddressFamilyNotSupported };
+            return (captured ?? SslCheckResult.Failure(ex is OperationCanceledException ? "Délai dépassé." : ex.Message), locallyUnreachable);
         }
     }
 
