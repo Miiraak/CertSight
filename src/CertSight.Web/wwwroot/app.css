@@ -28,7 +28,8 @@
  *                         .stat-muted/.stat-info (ou la variable --cs-accent). <span class="status-dot stat-success"></span>
  *
  * Aides complémentaires : .empty-state (état vide centré, .empty-state-title), .table-compact (tableau dense),
- * .status-bar (barre empilée SVG, voir Home.razor), .legend-list (légende à puces), .text-nowrap-cell.
+ * .status-bar (barre empilée SVG, voir Home.razor), .legend-list (légende à puces), .text-nowrap-cell,
+ * .grade-badge + .grade-a à .grade-f (note globale A à F), .history-chart (graphique SVG, voir HistoryChart.razor).
  * Badges : les .badge.text-bg-* standard deviennent des pastilles douces ; .text-bg-orange est ajouté.
  */
 
@@ -866,3 +867,40 @@ a.stat-card:hover {
     .blazor-error-boundary::after {
         content: "Une erreur s'est produite."
     }
+
+/* Note globale des domaines (A à F) et graphiques d'historique SVG (DomainDetail). */
+.grade-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.6rem;
+    height: 1.6rem;
+    border-radius: .4rem;
+    font-weight: 700;
+    color: #fff;
+}
+
+.grade-a { background: #15803d; }
+.grade-b { background: #4d7c0f; }
+.grade-c { background: #ca8a04; }
+.grade-d { background: #d97706; }
+.grade-e { background: #ea580c; }
+.grade-f { background: #b91c1c; }
+
+.status-bar rect.seg-grade-a { fill: #15803d; }
+.status-bar rect.seg-grade-b { fill: #4d7c0f; }
+.status-bar rect.seg-grade-c { fill: #ca8a04; }
+.status-bar rect.seg-grade-d { fill: #d97706; }
+.status-bar rect.seg-grade-e { fill: #ea580c; }
+.status-bar rect.seg-grade-f { fill: #b91c1c; }
+
+.history-chart svg {
+    display: block;
+    width: 100%;
+    height: 5rem;
+}
+
+.history-chart .chart-axis { stroke: #cbd5e1; stroke-width: 1; }
+.history-chart .chart-line { fill: none; stroke: var(--cs-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.history-chart .chart-point { fill: var(--cs-accent); }
+.history-chart .chart-bar { fill: #d97706; }

@@ -56,6 +56,8 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés | activé / désactivé | désactivé |
 | Interroger directement les serveurs DNS faisant autorité | activé / désactivé | désactivé |
 | Interroger WHOIS (port 43) pour les extensions sans service RDAP | activé / désactivé | désactivé |
+| Seuils d'alerte d'expiration : information / avertissement / critique | 1 à 365 jours, critique < avertissement < information | 30 / 14 / 7 jours |
+| Échecs consécutifs avant une alerte | 1 à 20 | 3 |
 | Notifications d'alerte par e-mail | activées / désactivées | activées |
 | Purge automatique de l'historique | configuration du serveur / durée personnalisée / désactivée | configuration du serveur |
 
@@ -65,6 +67,7 @@ Les analyses optionnelles ouvrent des connexions supplémentaires vers les serve
 - choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587 ;
 - indiquer jusqu'à 10 sélecteurs DKIM à vérifier (par exemple `selector1, google`) ;
 - ignorer les changements d'adresses A et AAAA, utile derrière un CDN ou un répartiteur de charge ;
+- fixer son propre nombre d'échecs consécutifs avant une alerte (1 à 20 ; vide : seuil du compte), par exemple pour un serveur instable ;
 - pour le site web : choisir le chemin contrôlé (`/` par défaut, par ex. `/sante`), un contenu attendu dans la page, ou exclure le domaine. Le site web n'est contrôlé que pour un domaine en TLS direct sur le port 443 ou 8443 : un serveur de messagerie ou un autre service (IMAPS, LDAPS…) n'en a pas. Les alertes du site se ferment dès que le contrôle ne s'applique plus.
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
@@ -123,6 +126,23 @@ Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y
 | **Injoignable** | Aucun certificat obtenu : nom introuvable, connexion refusée, délai dépassé, adresse refusée par la garde anti-SSRF |
 | **Non vérifié** | Aucun contrôle effectué pour l'instant |
 
+Les badges de statut et le tableau de bord gardent les paliers fixes de 30, 14 et 7 jours ; les seuils du compte ne changent que les alertes.
+
+### 2.5. Note globale et évolution
+
+Chaque domaine reçoit une **note de A à F**, affichée dans la liste des domaines, sur sa page et en répartition sur l'accueil. Elle part de 100 points, retire des points pour chaque problème relevé dans les derniers résultats, puis donne A à partir de 90, B à partir de 80, C à partir de 70, D à partir de 60, E à partir de 50 et F en dessous :
+
+| Domaine | Points retirés |
+|---|---|
+| Certificat | Injoignable 40, invalide 50, expiré 60, expiration sous 7 / 14 / 30 jours 30 / 15 / 5, configuration TLS faible 10 par point (30 au plus), intermédiaire expirant avant le certificat 10, adresses incohérentes 10 |
+| DNS | Illisible 20, CNAME pendant 40, DNSSEC rompu 30, messagerie 5 par point (15 au plus), CAA incompatible 10, délégation incohérente 10 |
+| Nom de domaine | Statut critique 50, expiré 60, expiration sous 7 / 14 / 30 jours 30 / 15 / 5, verrou de transfert absent 5 |
+| Site web | Indisponible 30, en-tête ou redirection à améliorer 3 par point (15 au plus), contenu attendu absent 10 |
+
+Un certificat ou un nom de domaine expiré, un statut critique du nom ou un CNAME pendant donne **F** quel que soit le score. Un résultat du site web de plus de 7 jours est ignoré. La page du domaine détaille les points retirés.
+
+La section **Évolution** de la page d'un domaine trace, sur les 20 derniers contrôles, les jours restants avant l'expiration du certificat, le temps de réponse du site web et le nombre de changements DNS détectés.
+
 La section **Analyse DNS** du détail d'un domaine affiche les types non lus lors du dernier contrôle, la série SOA, l'état DNSSEC, la politique CAA et sa compatibilité avec l'autorité du certificat. Elle affiche aussi les enregistrements SPF, DMARC, DKIM, MTA-STS et TLS-RPT du domaine enregistré, et, si l'analyse est active, la série SOA de chaque serveur faisant autorité.
 
 La section **Enregistrement du nom de domaine** indique la source (RDAP ou WHOIS), le bureau d'enregistrement, les dates, les statuts, le verrou de transfert et les serveurs de noms déclarés. Un badge « Modifié » signale un changement depuis le contrôle précédent ; un statut critique est affiché en rouge.
@@ -144,14 +164,14 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 
 | Type | Déclencheur | Gravité |
 |---|---|---|
-| Expiration du certificat | Dans 30 / 14 / 7 jours, ou expiré | Information / Avertissement / Critique |
+| Expiration du certificat | Dans 30 / 14 / 7 jours (seuils du compte), ou expiré | Information / Avertissement / Critique |
 | Certificat invalide | Chaîne non fiable ou nom d'hôte non couvert | Critique |
 | Certificat modifié | L'empreinte diffère du contrôle précédent | Information |
 | Modification DNS | Les enregistrements diffèrent du contrôle précédent | Information |
-| Expiration du nom de domaine | Dans 30 / 14 / 7 jours, ou expiré | Information / Avertissement / Critique |
-| Échecs répétés | 3 contrôles SSL ou 3 contrôles DNS consécutifs en échec | Avertissement |
+| Expiration du nom de domaine | Dans 30 / 14 / 7 jours (seuils du compte), ou expiré | Information / Avertissement / Critique |
+| Échecs répétés | 3 contrôles SSL ou 3 contrôles DNS consécutifs en échec (seuil du compte ou du domaine) | Avertissement |
 | Configuration TLS faible | Protocole TLS 1.0/1.1 négocié ou encore accepté, clé RSA de moins de 2048 bits ou ECDSA de moins de 256 bits, signature SHA-1 ou MD5 (certificat ou intermédiaire), certificat de confiance sans SCT | Avertissement |
-| Intermédiaire expirant avant le certificat | Un certificat intermédiaire expire avant le certificat du serveur | Avertissement, Critique à 7 jours |
+| Intermédiaire expirant avant le certificat | Un certificat intermédiaire expire avant le certificat du serveur | Avertissement, Critique sous le seuil critique |
 | Autorité émettrice changée | Le certificat renouvelé provient d'une autre autorité (organisation de l'émetteur différente) | Avertissement |
 | Adresses incohérentes | Avec le contrôle de toutes les adresses, une adresse échoue ou présente un autre certificat | Avertissement |
 | Sécurité de la messagerie | Domaine qui reçoit du courrier sans SPF ou DMARC, SPF invalide, « +all » ou plus de 10 requêtes, DMARC `p=none`, sélecteur DKIM introuvable, révoqué ou de moins de 1024 bits, MTA-STS ou TLS-RPT invalide | Avertissement |
@@ -162,7 +182,7 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Statut critique du nom de domaine | Statut `clientHold` ou `serverHold` (domaine retiré du DNS), `redemptionPeriod`, `pendingDelete` ou `pendingRestore` | Critique |
 | Bureau d'enregistrement changé | Le bureau d'enregistrement diffère du contrôle précédent (transfert) | Avertissement |
 | Serveurs de noms changés | Les serveurs de noms déclarés au registre diffèrent du contrôle précédent | Avertissement |
-| Site indisponible | 3 contrôles du site consécutifs sans réponse ou avec un code 400 ou plus | Critique |
+| Site indisponible | 3 contrôles du site consécutifs (seuil d'échecs) sans réponse ou avec un code 400 ou plus | Critique |
 | Temps de réponse dégradé | Plus de trois fois la médiane des 10 derniers contrôles réussis, et au moins une seconde de plus | Avertissement |
 | En-tête de sécurité retiré | Un en-tête (HSTS, CSP, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`) présent au contrôle précédent a disparu | Avertissement |
 | Contenu attendu absent | Le texte configuré pour le domaine ne figure pas dans la page | Avertissement |

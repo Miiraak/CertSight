@@ -1,0 +1,36 @@
+@using CertSight.Core.Monitoring
+
+<section class="panel mb-3" aria-labelledby="grade-title">
+    <div class="panel-title"><h2 id="grade-title">Note globale</h2></div>
+    <div class="panel-body">
+        @if (Grade is null)
+        {
+            <p class="mb-0">Aucun résultat pour le moment.</p>
+        }
+        else
+        {
+            <p>
+                <GradeBadge Grade="Grade" /> <strong>@Grade.Score/100</strong>
+                <span class="text-body-secondary small">— calculée sur les derniers résultats SSL/TLS, DNS, nom de domaine et site web.</span>
+            </p>
+            @if (Grade.Deductions.Count == 0)
+            {
+                <p class="mb-0">Aucun point de vigilance.</p>
+            }
+            else
+            {
+                <ul class="mb-0">
+                    @foreach (var deduction in Grade.Deductions)
+                    {
+                        <li>@deduction.Reason <span class="text-body-secondary">(−@deduction.Points)</span></li>
+                    }
+                </ul>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public DomainGrade? Grade { get; set; }
+}

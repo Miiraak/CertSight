@@ -96,6 +96,11 @@
                             <InputCheckbox @bind-Value="Analyses.HttpExcluded" id="Analyses.HttpExcluded" class="form-check-input" />
                             <label class="form-check-label" for="Analyses.HttpExcluded">Ne pas surveiller le site web de ce domaine</label>
                         </div>
+                        <div class="form-floating mb-3">
+                            <InputNumber @bind-Value="Analyses.FailureThreshold" id="Analyses.FailureThreshold" class="form-control" placeholder=" " />
+                            <label for="Analyses.FailureThreshold">Échecs consécutifs avant une alerte (vide : seuil du compte)</label>
+                            <ValidationMessage For="() => Analyses.FailureThreshold" class="text-danger" />
+                        </div>
                         <button type="submit" class="btn btn-primary">Enregistrer les analyses</button>
                     </EditForm>
                 </div>
@@ -150,6 +155,7 @@
                 HttpPath = analyses.HttpPath,
                 ExpectedKeyword = analyses.ExpectedKeyword,
                 HttpExcluded = analyses.HttpExcluded,
+                FailureThreshold = analyses.FailureThreshold,
             };
         }
 
@@ -182,7 +188,7 @@
             | (Analyses.ExcludeWhois ? AnalysisOptions.RegistrationWhois : 0);
         var values = new DomainAnalysisValues(
             Analyses.TlsMode, excluded, Analyses.Selectors, Analyses.IgnoreAddressChanges, Analyses.NormalizedPath, Analyses.ExpectedKeyword,
-            Analyses.HttpExcluded);
+            Analyses.HttpExcluded, Analyses.FailureThreshold);
         if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, values, HttpContext.RequestAborted))
         {
             NavigationManager.NotFound();
@@ -216,6 +222,9 @@
         public string? ExpectedKeyword { get; set; }
 
         public bool HttpExcluded { get; set; }
+
+        [Range(1, AlertThresholds.MaxFailureThreshold, ErrorMessage = "Le nombre d'échecs doit être compris entre {1} et {2}.")]
+        public int? FailureThreshold { get; set; }
 
         public string NormalizedPath => string.IsNullOrWhiteSpace(HttpPath) ? "/" : HttpPath.Trim();
 

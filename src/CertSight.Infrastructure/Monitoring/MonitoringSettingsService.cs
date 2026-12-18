@@ -8,7 +8,7 @@ namespace CertSight.Infrastructure.Monitoring;
 
 public sealed record MonitoringSettingsValues(
     int CheckIntervalMinutes, bool SslEnabled, bool DnsEnabled, bool RegistrationEnabled, AnalysisOptions Analyses = AnalysisOptions.None,
-    bool HttpEnabled = false)
+    bool HttpEnabled = false, AlertThresholds? Thresholds = null)
 {
     public CheckKinds EnabledKinds =>
         (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0)
@@ -28,7 +28,7 @@ public sealed partial class MonitoringSettingsService(
             ?? new MonitoringSettings(RequireAccount());
         return new(
             settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses,
-            settings.HttpEnabled);
+            settings.HttpEnabled, settings.Thresholds);
     }
 
     public async Task<MonitoringFeatureValues> GetFeaturesAsync(CancellationToken cancellationToken)
@@ -69,6 +69,11 @@ public sealed partial class MonitoringSettingsService(
 
         settings.Change(
             values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled, values.Analyses, values.HttpEnabled);
+        if (values.Thresholds is { } thresholds)
+        {
+            settings.ChangeThresholds(thresholds);
+        }
+
         var monitors = await dbContext.DomainMonitors.FromSqlInterpolated($"""
             SELECT * FROM "DomainMonitors"
             WHERE "MspAccountId" = {accountId}

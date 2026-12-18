@@ -1,0 +1,15 @@
+@using CertSight.Core.Monitoring
+
+@if (Grade is null)
+{
+    <span class="text-body-secondary" title="Aucun résultat">—</span>
+}
+else
+{
+    <span class="grade-badge grade-@char.ToLowerInvariant(Grade.Letter)" title="@($"Note {Grade.Letter} ({Grade.Score}/100)")">@Grade.Letter</span>
+}
+
+@code {
+    [Parameter]
+    public DomainGrade? Grade { get; set; }
+}

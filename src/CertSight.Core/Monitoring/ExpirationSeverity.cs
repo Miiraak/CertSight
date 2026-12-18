@@ -22,15 +22,7 @@ public static class ExpirationEvaluator
     public const int WarningDays = 14;
     public const int NoticeDays = 30;
 
-    public static ExpirationSeverity Evaluate(DateTimeOffset notAfter, DateTimeOffset now)
-    {
-        var remaining = notAfter - now;
-        return remaining <= TimeSpan.Zero ? ExpirationSeverity.Expired
-            : remaining <= TimeSpan.FromDays(CriticalDays) ? ExpirationSeverity.Critical
-            : remaining <= TimeSpan.FromDays(WarningDays) ? ExpirationSeverity.Warning
-            : remaining <= TimeSpan.FromDays(NoticeDays) ? ExpirationSeverity.Notice
-            : ExpirationSeverity.Valid;
-    }
+    public static ExpirationSeverity Evaluate(DateTimeOffset notAfter, DateTimeOffset now) => AlertThresholds.Default.Evaluate(notAfter, now);
 
     /// <summary>Whole days left, rounded down; negative once expired.</summary>
     public static int DaysRemaining(DateTimeOffset notAfter, DateTimeOffset now) =>

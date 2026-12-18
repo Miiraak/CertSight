@@ -82,6 +82,8 @@
         <p class="text-body-secondary">Une vérification est en attente : le Worker l'exécutera au prochain cycle.</p>
     }
 
+    <DomainGradePanel Grade="@DomainGrader.Grade(detail.LatestSsl, detail.DnsHistory.FirstOrDefault(), detail.RegistrationHistory.FirstOrDefault(), detail.HttpHistory.FirstOrDefault(), now)" />
+
     <section class="panel mb-3">
         <div class="panel-title"><h2>Certificat SSL/TLS</h2></div>
         <div class="panel-body">
@@ -153,6 +155,18 @@
     {
         <HttpCheckDetails History="detail.HttpHistory" />
     }
+
+    <section class="panel mb-3" aria-labelledby="charts-title">
+        <div class="panel-title"><h2 id="charts-title">Évolution</h2></div>
+        <div class="panel-body">
+            <HistoryChart Title="Jours restants avant l'expiration du certificat" Unit="j"
+                          Points="@(detail.SslHistory.Where(s => s.Succeeded && s.NotAfter is not null).Select(s => (s.CheckedAt, (double)ExpirationEvaluator.DaysRemaining(s.NotAfter!.Value, s.CheckedAt))))" />
+            <HistoryChart Title="Temps de réponse du site web" Unit="ms"
+                          Points="@(detail.HttpHistory.Where(s => s.Succeeded && s.ResponseTimeMs is not null).Select(s => (s.CheckedAt, (double)s.ResponseTimeMs!.Value)))" />
+            <HistoryChart Title="Changements DNS détectés" Bars="true"
+                          Points="@(detail.DnsHistory.Where(s => s.Succeeded).Select(s => (s.CheckedAt, (double)s.Changes.Length)))" />
+        </div>
+    </section>
 }
 
 @code {

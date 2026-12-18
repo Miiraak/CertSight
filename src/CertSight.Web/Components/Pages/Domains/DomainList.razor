@@ -136,6 +136,7 @@ else
                     <th scope="col">Nom d'hôte</th>
                     <th scope="col">Port</th>
                     <th scope="col">Domaine enregistré</th>
+                    <th scope="col">Note</th>
                     <th scope="col">Certificat</th>
                     <th scope="col">Jours restants</th>
                     <th scope="col">Expiration du nom</th>
@@ -158,6 +159,7 @@ else
                         <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
                         <td>@domain.Port</td>
                         <td>@domain.RegistrableDomain</td>
+                        <td><GradeBadge Grade="@monitoringResults?.Grade(domain.Id, now)" /></td>
                         <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
                         <td>@DaysOf(domain)</td>
                         <td>@RegistrationOf(domain)</td>
@@ -196,6 +198,7 @@ else
     private HttpContext HttpContext { get; set; } = default!;
 
     private Dictionary<Guid, SslCertificateSnapshot> latest = [];
+    private DomainListMonitoringResults? monitoringResults;
     private Dictionary<Guid, DomainRegistrationSnapshot> registrations = [];
     private DateTimeOffset now;
     private bool canOperate;
@@ -356,13 +359,14 @@ else
         var loaded = await Domains.ListPageAsync(filter,
             int.TryParse(Page, System.Globalization.CultureInfo.InvariantCulture, out var page) ? page : 1,
             PageSize, HttpContext.RequestAborted);
-        var monitoringResults = await Monitoring.LatestForDomainsAsync(
+        var results = await Monitoring.LatestForDomainsAsync(
             loaded.Items.Select(domain => domain.Id).ToArray(), HttpContext.RequestAborted);
         now = TimeProvider.GetUtcNow();
         organizations = visible;
         pageResult = loaded;
-        latest = monitoringResults.LatestSsl;
-        registrations = monitoringResults.LatestRegistration;
+        monitoringResults = results;
+        latest = results.LatestSsl;
+        registrations = results.LatestRegistration;
     }
 
     private sealed class SelectionModel

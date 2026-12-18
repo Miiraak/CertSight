@@ -21,6 +21,10 @@ public sealed class MonitoringSettings : ITenantOwned
         SslEnabled = true;
         DnsEnabled = true;
         RegistrationEnabled = true;
+        ExpirationNoticeDays = AlertThresholds.Default.NoticeDays;
+        ExpirationWarningDays = AlertThresholds.Default.WarningDays;
+        ExpirationCriticalDays = AlertThresholds.Default.CriticalDays;
+        FailureThreshold = AlertThresholds.Default.FailureThreshold;
     }
 
     public Guid MspAccountId { get; private set; }
@@ -44,6 +48,17 @@ public sealed class MonitoringSettings : ITenantOwned
 
     public TimeSpan? RetentionPeriodOverride { get; private set; }
 
+    public int ExpirationNoticeDays { get; private set; }
+
+    public int ExpirationWarningDays { get; private set; }
+
+    public int ExpirationCriticalDays { get; private set; }
+
+    /// <summary>Consecutive failed checks before an alert.</summary>
+    public int FailureThreshold { get; private set; }
+
+    public AlertThresholds Thresholds => new(ExpirationNoticeDays, ExpirationWarningDays, ExpirationCriticalDays, FailureThreshold);
+
     public TimeSpan CheckInterval => TimeSpan.FromMinutes(CheckIntervalMinutes);
 
     public CheckKinds EnabledKinds =>
@@ -62,6 +77,20 @@ public sealed class MonitoringSettings : ITenantOwned
         RegistrationEnabled = registrationEnabled;
         HttpEnabled = httpEnabled;
         Analyses = analyses & AnalysisOptions.All;
+    }
+
+    public void ChangeThresholds(AlertThresholds thresholds)
+    {
+        ArgumentNullException.ThrowIfNull(thresholds);
+        if (!thresholds.IsValid)
+        {
+            throw new ArgumentOutOfRangeException(nameof(thresholds));
+        }
+
+        ExpirationNoticeDays = thresholds.NoticeDays;
+        ExpirationWarningDays = thresholds.WarningDays;
+        ExpirationCriticalDays = thresholds.CriticalDays;
+        FailureThreshold = thresholds.FailureThreshold;
     }
 
     public void ChangeFeatures(bool notificationsEnabled, TimeSpan? retentionPeriod)
