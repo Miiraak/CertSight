@@ -81,43 +81,34 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
         IReadOnlyCollection<Guid> domainIds, CancellationToken cancellationToken) =>
         domainIds.Count == 0
             ? Task.FromResult(new DomainListMonitoringResults([], [], [], []))
-            : LatestAsync(domainIds, cancellationToken);
+            : LatestAsync(dbContext.MonitoredDomains.Where(d => domainIds.Contains(d.Id)).Select(d => d.Id), cancellationToken);
 
-    /// <summary>Latest result of each kind for the given domains (one query per kind).</summary>
-    private async Task<DomainListMonitoringResults> LatestAsync(IReadOnlyCollection<Guid> domainIds, CancellationToken cancellationToken)
+    /// <summary>
+    /// Latest result of each kind for the given domains: one query per kind, one indexed lookup per domain
+    /// (the cost does not grow with the history).
+    /// </summary>
+    private async Task<DomainListMonitoringResults> LatestAsync(IQueryable<Guid> domainIds, CancellationToken cancellationToken)
     {
-        var latestSsl = await dbContext.SslCertificateSnapshots
-            .AsNoTracking()
-            .Where(s => domainIds.Contains(s.MonitoredDomainId))
-            .Where(s => s.Id == dbContext.SslCertificateSnapshots
-                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
-                .Select(x => x.Id).First())
-            .ToListAsync(cancellationToken);
-        var latestRegistration = await dbContext.DomainRegistrationSnapshots
-            .AsNoTracking()
-            .Where(s => domainIds.Contains(s.MonitoredDomainId))
-            .Where(s => s.Id == dbContext.DomainRegistrationSnapshots
-                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
-                .Select(x => x.Id).First())
-            .ToListAsync(cancellationToken);
-        var latestDns = await dbContext.DnsRecordSnapshots
-            .AsNoTracking()
-            .Where(s => domainIds.Contains(s.MonitoredDomainId))
-            .Where(s => s.Id == dbContext.DnsRecordSnapshots
-                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
-                .Select(x => x.Id).First())
-            .ToListAsync(cancellationToken);
-        var latestHttp = await dbContext.HttpCheckSnapshots
-            .AsNoTracking()
-            .Where(s => domainIds.Contains(s.MonitoredDomainId))
-            .Where(s => s.Id == dbContext.HttpCheckSnapshots
-                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
-                .Select(x => x.Id).First())
-            .ToListAsync(cancellationToken);
+        var latestSsl = await (from id in domainIds
+                               from s in dbContext.SslCertificateSnapshots.AsNoTracking()
+                                   .Where(s => s.MonitoredDomainId == id)
+                                   .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1)
+                               select s).ToListAsync(cancellationToken);
+        var latestRegistration = await (from id in domainIds
+                                        from s in dbContext.DomainRegistrationSnapshots.AsNoTracking()
+                                            .Where(s => s.MonitoredDomainId == id)
+                                            .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1)
+                                        select s).ToListAsync(cancellationToken);
+        var latestDns = await (from id in domainIds
+                               from s in dbContext.DnsRecordSnapshots.AsNoTracking()
+                                   .Where(s => s.MonitoredDomainId == id)
+                                   .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1)
+                               select s).ToListAsync(cancellationToken);
+        var latestHttp = await (from id in domainIds
+                                from s in dbContext.HttpCheckSnapshots.AsNoTracking()
+                                    .Where(s => s.MonitoredDomainId == id)
+                                    .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1)
+                                select s).ToListAsync(cancellationToken);
 
         return new DomainListMonitoringResults(
             latestSsl.ToDictionary(s => s.MonitoredDomainId),
@@ -245,9 +236,9 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
         var openAlerts = await alerts.CountOpenAsync(cancellationToken, organizationId);
         var latestAlerts = await alerts.ListLatestAsync(DashboardListSize, organizationId, cancellationToken);
 
-        var activeIds = await visible.Where(d => d.IsEnabled).Select(d => d.Id).ToListAsync(cancellationToken);
-        var latest = await LatestForDomainsAsync(activeIds, cancellationToken);
-        var grades = activeIds
+        var activeIds = visible.Where(d => d.IsEnabled).Select(d => d.Id);
+        var latest = await LatestAsync(activeIds, cancellationToken);
+        var grades = (await activeIds.ToListAsync(cancellationToken))
             .Select(id => latest.Grade(id, now)?.Letter)
             .OfType<char>()
             .CountBy(letter => letter)
