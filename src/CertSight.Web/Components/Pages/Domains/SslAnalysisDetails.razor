@@ -1,0 +1,100 @@
+@using CertSight.Core.Monitoring
+
+@* TLS analysis of a successful certificate check (docs/guide-utilisateur.md). *@
+<h3>Analyse TLS</h3>
+<dl class="row">
+    <dt class="col-sm-3">Protocole</dt>
+    <dd class="col-sm-9">@(Snapshot.TlsProtocol ?? "Non disponible")@(Snapshot.CipherSuite is { } suite ? $" — {suite}" : "")</dd>
+    <dt class="col-sm-3">Protocoles obsolètes</dt>
+    <dd class="col-sm-9">
+        @if (Snapshot.LegacyProtocols is null)
+        {
+            <span>Non testés</span>
+        }
+        else if (Snapshot.LegacyProtocols.Length == 0)
+        {
+            <span>TLS 1.0 et TLS 1.1 refusés</span>
+        }
+        else
+        {
+            <span class="text-danger">Acceptés : @string.Join(", ", Snapshot.LegacyProtocols)</span>
+        }
+    </dd>
+    <dt class="col-sm-3">Clé</dt>
+    <dd class="col-sm-9">@(Snapshot.KeyAlgorithm ?? "Non disponible")@(Snapshot.KeySize is { } size ? $" {size} bits" : "")</dd>
+    <dt class="col-sm-3">Signature</dt>
+    <dd class="col-sm-9">@(Snapshot.SignatureAlgorithm ?? "Non disponible")</dd>
+    <dt class="col-sm-3">Certificate Transparency</dt>
+    <dd class="col-sm-9">@(Snapshot.SctCount switch { null => "Non mesuré", 0 => "Aucun SCT dans le certificat", var count => $"{count} SCT" })</dd>
+    <dt class="col-sm-3">Auto-signé</dt>
+    <dd class="col-sm-9">@(Snapshot.SelfSigned ? "Oui" : "Non")</dd>
+</dl>
+
+@if (weaknesses.Count > 0)
+{
+    <div class="alert alert-warning" role="alert">
+        Configuration faible :
+        <ul class="mb-0">
+            @foreach (var weakness in weaknesses)
+            {
+                <li>@weakness</li>
+            }
+        </ul>
+    </div>
+}
+
+@if (Snapshot.Chain.Count > 0)
+{
+    <h4 class="h6">Chaîne de certification</h4>
+    <table class="table table-sm">
+        <thead><tr><th>Sujet</th><th>Émetteur</th><th>Expiration</th><th>Signature</th></tr></thead>
+        <tbody>
+            @foreach (var element in Snapshot.Chain)
+            {
+                <tr class="@(element == firstExpiring ? "table-warning" : null)">
+                    <td>@element.Subject</td>
+                    <td>@(element.IsSelfSigned ? "Racine" : element.Issuer)</td>
+                    <td data-sort-value="@element.NotAfter.ToString("O")">@element.NotAfter.ToString("d") (@ExpirationEvaluator.DaysRemaining(element.NotAfter, Now) j)</td>
+                    <td>@element.SignatureAlgorithm</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@if (Snapshot.Endpoints.Count > 0)
+{
+    <h4 class="h6">Adresses contrôlées</h4>
+    <table class="table table-sm">
+        <thead><tr><th>Adresse</th><th>Résultat</th><th>Expiration</th></tr></thead>
+        <tbody>
+            @foreach (var endpoint in Snapshot.Endpoints)
+            {
+                <tr class="@(inconsistent.Contains(endpoint) ? "table-warning" : null)">
+                    <td><code>@endpoint.Address</code></td>
+                    <td>@(endpoint.Error ?? (endpoint.Thumbprint == Snapshot.Thumbprint ? "Même certificat" : "Autre certificat"))</td>
+                    <td>@(endpoint.NotAfter?.ToString("d") ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<string> weaknesses = [];
+    private CertificateChainElement? firstExpiring;
+    private IReadOnlyList<TlsEndpointResult> inconsistent = [];
+
+    [Parameter, EditorRequired]
+    public SslCertificateSnapshot Snapshot { get; set; } = default!;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        weaknesses = SslAnalysis.Weaknesses(Snapshot);
+        firstExpiring = SslAnalysis.IntermediateExpiringFirst(Snapshot);
+        inconsistent = SslAnalysis.InconsistentEndpoints(Snapshot);
+    }
+}

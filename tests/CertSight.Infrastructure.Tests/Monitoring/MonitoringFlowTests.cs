@@ -59,6 +59,51 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AccountAnalysesMinusDomainExclusionsReachTheCheckerAndIssuerChangesAreRecorded()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using (var context = _database.CreateContext(Tenant(_accountA)))
+        {
+            var settings = new MonitoringSettings(_accountA.Id);
+            settings.Change(MonitoringSettings.DefaultIntervalMinutes, true, true, true, AnalysisOptions.All);
+            context.MonitoringSettings.Add(settings);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var tenantA = Tenant(_accountA);
+        await using (var context = _database.CreateContext(tenantA))
+        {
+            var domains = new DomainService(context, tenantA, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
+            Assert.True(await domains.UpdateAnalysesAsync(_domainA1.Id, new(TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols), cancellationToken));
+        }
+
+        var tenantB = Tenant(_accountB);
+        await using (var context = _database.CreateContext(tenantB))
+        {
+            var domains = new DomainService(context, tenantB, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
+            Assert.False(await domains.UpdateAnalysesAsync(_domainA2.Id, new(TlsMode.SmtpStartTls, AnalysisOptions.All), cancellationToken));
+            Assert.Null(await domains.GetAnalysesAsync(_domainA2.Id, cancellationToken));
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        await RunAsync(_domainA1, now, CheckKinds.Ssl);
+        Assert.Equal(new SslCheckOptions(TlsMode.SmtpStartTls, AnalysisOptions.SslAllAddresses), _ssl.LastOptions);
+        await RunAsync(_domainA2, now, CheckKinds.Ssl);
+        Assert.Equal(new SslCheckOptions(TlsMode.Direct, AnalysisOptions.All), _ssl.LastOptions);
+
+        _ssl.Result = Certificate("RENEWED", now.AddDays(80)) with { Issuer = "CN=Sectigo RSA DV, O=Sectigo Limited, C=GB" };
+        await RunAsync(_domainA1, now.AddHours(1), CheckKinds.Ssl);
+
+        await using var read = _database.CreateContext(tenantA);
+        var latest = await read.SslCertificateSnapshots.Where(s => s.MonitoredDomainId == _domainA1.Id)
+            .OrderByDescending(s => s.CheckedAt).FirstAsync(cancellationToken);
+        Assert.True(latest.CertificateChanged);
+        Assert.True(latest.IssuerChanged);
+        Assert.Contains(await read.Alerts.Where(a => a.MonitoredDomainId == _domainA1.Id).Select(a => a.Type).ToListAsync(cancellationToken),
+            type => type == AlertType.SslIssuerChanged);
+    }
+
+    [Fact]
     public async Task DashboardShowsOnlyAccessibleDomains()
     {
         var now = DateTimeOffset.UtcNow;
@@ -258,7 +303,13 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     {
         public SslCheckResult Result { get; set; } = Certificate("OLD", DateTimeOffset.UtcNow.AddDays(60));
 
-        public Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken) => Task.FromResult(Result);
+        public SslCheckOptions? LastOptions { get; private set; }
+
+        public Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken)
+        {
+            LastOptions = checkOptions;
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FakeDns : IDnsChecker

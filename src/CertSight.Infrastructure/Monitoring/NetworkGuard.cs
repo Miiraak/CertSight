@@ -7,7 +7,11 @@ namespace CertSight.Infrastructure.Monitoring;
 public static class NetworkGuard
 {
     /// <returns>The validated address to connect to, so the connection cannot be redirected by a second DNS answer.</returns>
-    public static async Task<IPAddress> ResolveAsync(string hostname, bool allowPrivateAddresses, CancellationToken cancellationToken)
+    public static async Task<IPAddress> ResolveAsync(string hostname, bool allowPrivateAddresses, CancellationToken cancellationToken) =>
+        (await ResolveAllAsync(hostname, allowPrivateAddresses, cancellationToken))[0];
+
+    /// <returns>Every allowed address, IPv4 first, without duplicates. Private and reserved addresses are dropped.</returns>
+    public static async Task<IReadOnlyList<IPAddress>> ResolveAllAsync(string hostname, bool allowPrivateAddresses, CancellationToken cancellationToken)
     {
         var addresses = await Dns.GetHostAddressesAsync(hostname, cancellationToken);
         if (addresses.Length == 0)
@@ -21,7 +25,7 @@ public static class NetworkGuard
             throw new InvalidOperationException("Le nom d'hôte se résout vers une adresse privée ou réservée : contrôle refusé.");
         }
 
-        return allowed.OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).First();
+        return [.. allowed.Distinct().OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)];
     }
 
     public static bool IsPublic(IPAddress address)

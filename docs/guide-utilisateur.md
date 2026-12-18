@@ -50,8 +50,12 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Surveiller les certificats SSL/TLS | activé / désactivé | activé |
 | Surveiller le DNS | activé / désactivé | activé |
 | Surveiller l'enregistrement du nom de domaine (RDAP) | activé / désactivé | activé |
+| Contrôler le certificat sur toutes les adresses IPv4 et IPv6 du nom | activé / désactivé | désactivé |
+| Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés | activé / désactivé | désactivé |
 | Notifications d'alerte par e-mail | activées / désactivées | activées |
 | Purge automatique de l'historique | configuration du serveur / durée personnalisée / désactivée | configuration du serveur |
+
+Les deux analyses optionnelles ouvrent des connexions supplémentaires vers les serveurs contrôlés ; elles sont donc désactivées par défaut. Dans **Domaines → Modifier → Analyses**, un domaine peut les exclure et choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587.
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 
@@ -109,6 +113,8 @@ Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y
 | **Injoignable** | Aucun certificat obtenu : nom introuvable, connexion refusée, délai dépassé, adresse refusée par la garde anti-SSRF |
 | **Non vérifié** | Aucun contrôle effectué pour l'instant |
 
+La section **Analyse TLS** du détail d'un domaine indique le protocole et la suite négociés, les protocoles obsolètes encore acceptés (si l'analyse est active), la clé, la signature, la présence de preuves Certificate Transparency (SCT) et la chaîne de certification. L'intermédiaire qui expire avant le certificat est surligné. Si toutes les adresses sont contrôlées, le tableau **Adresses contrôlées** signale celles qui échouent ou présentent un autre certificat.
+
 ---
 
 ## 3. Alertes
@@ -128,6 +134,10 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Modification DNS | Les enregistrements diffèrent du contrôle précédent | Information |
 | Expiration du nom de domaine | Dans 30 / 14 / 7 jours, ou expiré | Information / Avertissement / Critique |
 | Échecs répétés | 3 contrôles SSL ou 3 contrôles DNS consécutifs en échec | Avertissement |
+| Configuration TLS faible | Protocole TLS 1.0/1.1 négocié ou encore accepté, clé RSA de moins de 2048 bits ou ECDSA de moins de 256 bits, signature SHA-1 ou MD5 (certificat ou intermédiaire), certificat de confiance sans SCT | Avertissement |
+| Intermédiaire expirant avant le certificat | Un certificat intermédiaire expire avant le certificat du serveur | Avertissement, Critique à 7 jours |
+| Autorité émettrice changée | Le certificat renouvelé provient d'une autre autorité (organisation de l'émetteur différente) | Avertissement |
+| Adresses incohérentes | Avec le contrôle de toutes les adresses, une adresse échoue ou présente un autre certificat | Avertissement |
 
 **Rétention.** Chaque heure, le Worker applique la durée choisie dans **Paramètres** ou, à défaut, `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
 
@@ -202,6 +212,7 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 ## 7. Limites connues
 
 - Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi, leur abandon (purgé ensuite par la rétention) ou la suppression de leur organisation.
-- La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté.
+- La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté. Ces vérifications et le téléchargement des intermédiaires manquants (AIA) ouvriraient des connexions hors de la garde anti-SSRF ; ils sont désactivés.
+- Seuls les SCT intégrés au certificat sont comptés ; ceux transmis par l'extension TLS ou l'agrafage OCSP ne sont pas lus.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

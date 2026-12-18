@@ -30,7 +30,11 @@ public static class AlertEvaluator
             if (!ssl.ChainValid || !ssl.HostnameMatches)
             {
                 var reasons = new List<string>();
-                if (!ssl.ChainValid)
+                if (ssl.SelfSigned)
+                {
+                    reasons.Add("certificat auto-signé");
+                }
+                else if (!ssl.ChainValid)
                 {
                     reasons.Add("chaîne de certification non fiable" + (ssl.ChainStatus is { Length: > 0 } status ? $" ({status})" : ""));
                 }
@@ -46,6 +50,36 @@ public static class AlertEvaluator
             if (ssl.CertificateChanged)
             {
                 conditions.Add(new(AlertType.SslChanged, AlertSeverity.Info, "Le certificat présenté a changé depuis le contrôle précédent."));
+            }
+
+            if (ssl.IssuerChanged)
+            {
+                conditions.Add(new(
+                    AlertType.SslIssuerChanged, AlertSeverity.Warning, $"L'autorité émettrice du certificat a changé : {ssl.Issuer}."));
+            }
+
+            if (SslAnalysis.Weaknesses(ssl) is { Count: > 0 } weaknesses)
+            {
+                conditions.Add(new(
+                    AlertType.SslWeakConfiguration, AlertSeverity.Warning, "Configuration TLS faible : " + string.Join(" ; ", weaknesses) + "."));
+            }
+
+            if (SslAnalysis.IntermediateExpiringFirst(ssl) is { } intermediate)
+            {
+                var intermediateSeverity = ExpirationEvaluator.Evaluate(intermediate.NotAfter, now) >= ExpirationSeverity.Critical
+                    ? AlertSeverity.Critical
+                    : AlertSeverity.Warning;
+                conditions.Add(new(
+                    AlertType.SslIntermediateExpiration, intermediateSeverity,
+                    $"{ExpirationText("Le certificat intermédiaire " + intermediate.Subject, intermediate.NotAfter, now)} Il expire avant le certificat du serveur."));
+            }
+
+            if (SslAnalysis.InconsistentEndpoints(ssl) is { Count: > 0 } endpoints)
+            {
+                conditions.Add(new(
+                    AlertType.SslEndpointMismatch, AlertSeverity.Warning,
+                    "Les adresses du nom ne présentent pas le même certificat : "
+                    + string.Join(" ; ", endpoints.Select(e => e.Address + " " + (e.Error ?? "autre certificat"))) + "."));
             }
         }
 

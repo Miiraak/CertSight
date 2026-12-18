@@ -1,5 +1,6 @@
 @page "/domains/{Id:guid}/edit"
 @attribute [Authorize(Policy = AuthorizationPolicies.RequireMspOperator)]
+@using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
 @inject DomainService Domains
 @inject NavigationManager NavigationManager
@@ -35,6 +36,36 @@
                 </div>
             </div>
         </div>
+        <div class="col-lg-6">
+            @if (AnalysesSaved)
+            {
+                <div class="alert alert-success" role="alert">Analyses enregistrées.</div>
+            }
+            <div class="panel">
+                <div class="panel-title"><h2>Analyses</h2></div>
+                <div class="panel-body">
+                    <EditForm Model="Analyses" method="post" OnValidSubmit="SaveAnalysesAsync" FormName="edit-analyses">
+                        <div class="form-floating mb-3">
+                            <InputSelect @bind-Value="Analyses.TlsMode" id="Analyses.TlsMode" class="form-select">
+                                <option value="@TlsMode.Direct">TLS direct (HTTPS, SMTPS, IMAPS…)</option>
+                                <option value="@TlsMode.SmtpStartTls">SMTP avec STARTTLS (ports 25 et 587)</option>
+                            </InputSelect>
+                            <label for="Analyses.TlsMode">Ouverture de la session TLS</label>
+                        </div>
+                        <p class="text-body-secondary small">Les analyses optionnelles sont activées dans les paramètres du compte. Elles peuvent être exclues pour ce domaine.</p>
+                        <div class="form-check mb-2">
+                            <InputCheckbox @bind-Value="Analyses.ExcludeAllAddresses" id="Analyses.ExcludeAllAddresses" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.ExcludeAllAddresses">Ne contrôler que la première adresse du nom</label>
+                        </div>
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Analyses.ExcludeLegacyProtocols" id="Analyses.ExcludeLegacyProtocols" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.ExcludeLegacyProtocols">Ne pas tester TLS 1.0 et TLS 1.1</label>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Enregistrer les analyses</button>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
     </div>
 }
 
@@ -48,17 +79,36 @@
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm]
+    [SupplyParameterFromForm(FormName = "edit-domain")]
     private InputModel Input { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "edit-analyses")]
+    private AnalysesModel Analyses { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private bool AnalysesSaved { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        var analysesPosted = Analyses is not null;
+        Analyses ??= new();
         // Domains of other MSP accounts are hidden by the tenant query filters.
         var found = await Domains.FindAsync(Id, HttpContext.RequestAborted);
         if (found is null)
         {
             NavigationManager.NotFound();
             return;
+        }
+
+        var analyses = await Domains.GetAnalysesAsync(Id, HttpContext.RequestAborted);
+        if (!analysesPosted && analyses is not null)
+        {
+            Analyses = new()
+            {
+                TlsMode = analyses.TlsMode,
+                ExcludeAllAddresses = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslAllAddresses),
+                ExcludeLegacyProtocols = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
+            };
         }
 
         Input ??= new() { Hostname = found.Hostname, Port = found.Port, IsEnabled = found.IsEnabled };
@@ -80,6 +130,28 @@
                 error = DomainMessages.For(result);
                 break;
         }
+    }
+
+    private async Task SaveAnalysesAsync()
+    {
+        var excluded = (Analyses.ExcludeAllAddresses ? AnalysisOptions.SslAllAddresses : 0)
+            | (Analyses.ExcludeLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0);
+        if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, new(Analyses.TlsMode, excluded), HttpContext.RequestAborted))
+        {
+            NavigationManager.NotFound();
+            return;
+        }
+
+        NavigationManager.NavigateTo($"domains/{Id}/edit?analysesSaved=true");
+    }
+
+    private sealed class AnalysesModel
+    {
+        public TlsMode TlsMode { get; set; }
+
+        public bool ExcludeAllAddresses { get; set; }
+
+        public bool ExcludeLegacyProtocols { get; set; }
     }
 
     private sealed class InputModel : DomainInput

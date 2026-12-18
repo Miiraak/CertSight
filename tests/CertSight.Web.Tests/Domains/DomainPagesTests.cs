@@ -54,6 +54,69 @@ public sealed class DomainPagesTests
     }
 
     [Fact]
+    public async Task OperatorChangesTlsModeAndExclusionsButNotForAnotherAccount()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var domainId = await scenario.AddDomainAsync(organizationId, "mail.client-a1.ch", cancellationToken);
+        var operatorClient = await scenario.SignInAsync("operator@contoso.ch", Roles.MspOperator, cancellationToken);
+        using var adminOfB = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(adminOfB, "Fabrikam", "admin@fabrikam.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        using var saved = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
+            [new("Analyses.TlsMode", "SmtpStartTls"), new("Analyses.ExcludeLegacyProtocols", "true")], cancellationToken);
+        var editPage = await GetPageAsync(operatorClient, $"/domains/{domainId}/edit?analysesSaved=true", cancellationToken);
+        using var hijack = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainId}/edit", "edit-analyses",
+            [new("Analyses.TlsMode", "Direct")], cancellationToken, tokenPath: "/domains/new");
+
+        Assert.Equal($"/domains/{domainId}/edit", FormClient.RedirectPath(saved));
+        Assert.Contains("Analyses enregistrées.", editPage, StringComparison.Ordinal);
+        Assert.Matches("<option value=\"SmtpStartTls\" selected", editPage);
+        Assert.InRange((int)hijack.StatusCode, 400, 499);
+        await using var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
+        var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
+        Assert.Equal((TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols), (domain.TlsMode, domain.ExcludedAnalyses));
+    }
+
+    [Fact]
+    public async Task DetailShowsChainEndpointsAndWeaknesses()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organizationId = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var domainId = await scenario.AddDomainAsync(organizationId, "www.client-a1.ch", cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
+            context.SslCertificateSnapshots.Add(new SslCertificateSnapshot(domain, now, new SslCheckResult(
+                true, null, "CN=www.client-a1.ch", "CN=Old CA", now.AddDays(-1), now.AddDays(60), "AAA", ["www.client-a1.ch"], true, null, true)
+            {
+                TlsProtocol = "TLS 1.2",
+                CipherSuite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                KeyAlgorithm = "RSA",
+                KeySize = 1024,
+                SignatureAlgorithm = "sha256RSA",
+                SctCount = 2,
+                LegacyProtocols = ["TLS 1.0"],
+                Chain = [new("CN=Old CA Intermediate", "CN=Old CA", now.AddDays(20), "sha256RSA")],
+                Endpoints = [new("192.0.2.1", "AAA", now.AddDays(60), null), new("192.0.2.2", null, null, "Connexion refusée.")],
+            }, certificateChanged: false));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var detail = await GetPageAsync(scenario.Admin, $"/domains/{domainId}", cancellationToken);
+
+        Assert.Contains("TLS 1.2 — TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", detail, StringComparison.Ordinal);
+        Assert.Contains("Acceptés : TLS 1.0", detail, StringComparison.Ordinal);
+        Assert.Contains("clé RSA de 1024 bits", detail, StringComparison.Ordinal);
+        Assert.Contains("CN=Old CA Intermediate", detail, StringComparison.Ordinal);
+        Assert.Contains("192.0.2.2", detail, StringComparison.Ordinal);
+        Assert.Contains("Connexion refusée.", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DomainListSearchPaginatesAndRespectsTenantFilters()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -615,7 +678,8 @@ public sealed class DomainPagesTests
         using var invalid = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
             [new("Input.CheckIntervalMinutes", "5"), new("Input.SslEnabled", "true")], cancellationToken);
         using var saved = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
-            [new("Input.CheckIntervalMinutes", "60"), new("Input.SslEnabled", "true"), new("Input.RegistrationEnabled", "true")], cancellationToken);
+            [new("Input.CheckIntervalMinutes", "60"), new("Input.SslEnabled", "true"), new("Input.RegistrationEnabled", "true"),
+                new("Input.SslLegacyProtocols", "true")], cancellationToken);
         await using var context = scenario.Database.CreateContext();
         var settings = await context.MonitoringSettings.IgnoreQueryFilters().SingleAsync(cancellationToken);
         using var forbidden = await operatorClient.GetAsync("/settings", cancellationToken);
@@ -624,7 +688,9 @@ public sealed class DomainPagesTests
         Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
         Assert.Contains("L'intervalle doit être compris entre", await ReadAsync(invalid, cancellationToken), StringComparison.Ordinal);
         Assert.Equal("/settings", FormClient.RedirectPath(saved));
-        Assert.Equal((60, true, false, true), (settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled));
+        Assert.Equal(
+            (60, true, false, true, AnalysisOptions.SslLegacyProtocols),
+            (settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses));
         Assert.NotEqual(HttpStatusCode.OK, forbidden.StatusCode);
     }
 
@@ -697,7 +763,7 @@ public sealed class DomainPagesTests
 
     private sealed class FakeSslChecker : ISslCertificateChecker
     {
-        public Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken)
+        public Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken)
         {
             var notAfter = DateTimeOffset.UtcNow.AddDays(90);
             return Task.FromResult(new SslCheckResult(true, null, "CN=fake", "CN=issuer", notAfter.AddDays(-30), notAfter, "AB", [hostname], true, null, true));

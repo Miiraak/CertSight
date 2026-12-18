@@ -34,6 +34,9 @@ public sealed class MonitoringSettings : ITenantOwned
 
     public bool RegistrationEnabled { get; private set; }
 
+    /// <summary>Optional analyses enabled for the account; none by default because they open extra outbound connections.</summary>
+    public AnalysisOptions Analyses { get; private set; }
+
     public bool? NotificationsEnabledOverride { get; private set; }
 
     public TimeSpan? RetentionPeriodOverride { get; private set; }
@@ -43,7 +46,8 @@ public sealed class MonitoringSettings : ITenantOwned
     public CheckKinds EnabledKinds =>
         (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0);
 
-    public void Change(int checkIntervalMinutes, bool sslEnabled, bool dnsEnabled, bool registrationEnabled)
+    public void Change(
+        int checkIntervalMinutes, bool sslEnabled, bool dnsEnabled, bool registrationEnabled, AnalysisOptions analyses = AnalysisOptions.None)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(checkIntervalMinutes, MinIntervalMinutes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(checkIntervalMinutes, MaxIntervalMinutes);
@@ -51,6 +55,7 @@ public sealed class MonitoringSettings : ITenantOwned
         SslEnabled = sslEnabled;
         DnsEnabled = dnsEnabled;
         RegistrationEnabled = registrationEnabled;
+        Analyses = analyses & AnalysisOptions.All;
     }
 
     public void ChangeFeatures(bool notificationsEnabled, TimeSpan? retentionPeriod)

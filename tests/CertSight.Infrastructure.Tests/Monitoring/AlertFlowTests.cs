@@ -292,13 +292,13 @@ public sealed class AlertFlowTests : IAsyncLifetime
     }
 
     private static SslCheckResult Certificate(DateTimeOffset notAfter) =>
-        new(true, null, "CN=www", "CN=Issuer", notAfter.AddDays(-80), notAfter, "THUMB", ["www.a.example"], true, null, true);
+        new(true, null, "CN=www", "CN=Issuer", notAfter.AddDays(-80), notAfter, "THUMB", ["www.a.example"], true, null, true) { SctCount = 2 };
 
     private sealed class FakeChecks : ISslCertificateChecker, IDnsChecker, IDomainRegistrationChecker
     {
         public SslCheckResult Ssl { get; set; } = Certificate(_start.AddDays(90));
 
-        public Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken) => Task.FromResult(Ssl);
+        public Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken) => Task.FromResult(Ssl);
 
         Task<DnsCheckResult> IDnsChecker.CheckAsync(string hostname, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, [new("A", "192.0.2.1")]));

@@ -92,6 +92,10 @@
                     {
                         <span class="badge text-bg-warning">Certificat remplacé</span>
                     }
+                    @if (ssl.IssuerChanged)
+                    {
+                        <span class="badge text-bg-warning">Autorité émettrice changée</span>
+                    }
                 </p>
                 @if (!ssl.Succeeded)
                 {
@@ -114,6 +118,7 @@
                         <dt class="col-sm-3">Nom d'hôte</dt>
                         <dd class="col-sm-9">@(ssl.HostnameMatches ? "Couvert par le certificat" : "Non couvert par le certificat")</dd>
                     </dl>
+                    <SslAnalysisDetails Snapshot="ssl" Now="now" />
                 }
 
                 <h3>Historique SSL/TLS</h3>

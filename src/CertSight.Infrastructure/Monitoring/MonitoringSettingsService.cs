@@ -6,7 +6,8 @@ using Microsoft.Extensions.Logging;
 
 namespace CertSight.Infrastructure.Monitoring;
 
-public sealed record MonitoringSettingsValues(int CheckIntervalMinutes, bool SslEnabled, bool DnsEnabled, bool RegistrationEnabled)
+public sealed record MonitoringSettingsValues(
+    int CheckIntervalMinutes, bool SslEnabled, bool DnsEnabled, bool RegistrationEnabled, AnalysisOptions Analyses = AnalysisOptions.None)
 {
     public CheckKinds EnabledKinds =>
         (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0);
@@ -23,7 +24,7 @@ public sealed partial class MonitoringSettingsService(
     {
         var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken)
             ?? new MonitoringSettings(RequireAccount());
-        return new(settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled);
+        return new(settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses);
     }
 
     public async Task<MonitoringFeatureValues> GetFeaturesAsync(CancellationToken cancellationToken)
@@ -62,7 +63,7 @@ public sealed partial class MonitoringSettingsService(
             dbContext.MonitoringSettings.Add(settings);
         }
 
-        settings.Change(values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled);
+        settings.Change(values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled, values.Analyses);
         var monitors = await dbContext.DomainMonitors.FromSqlInterpolated($"""
             SELECT * FROM "DomainMonitors"
             WHERE "MspAccountId" = {accountId}
@@ -95,15 +96,16 @@ public sealed partial class MonitoringSettingsService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        LogSaved(logger, values.CheckIntervalMinutes, values.EnabledKinds, tenant.UserId, settings.MspAccountId);
+        LogSaved(logger, values.CheckIntervalMinutes, values.EnabledKinds, values.Analyses, tenant.UserId, settings.MspAccountId);
     }
 
     private Guid RequireAccount() =>
         tenant.MspAccountId ?? throw new InvalidOperationException("Settings can only be read for a tenant.");
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Monitoring settings saved (every {IntervalMinutes} min, checks {Kinds}) by {ActorId} in MSP account {MspAccountId}.")]
-    private static partial void LogSaved(ILogger logger, int intervalMinutes, CheckKinds kinds, Guid? actorId, Guid mspAccountId);
+        Message = "Monitoring settings saved (every {IntervalMinutes} min, checks {Kinds}, analyses {Analyses}) by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogSaved(
+        ILogger logger, int intervalMinutes, CheckKinds kinds, AnalysisOptions analyses, Guid? actorId, Guid mspAccountId);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Monitoring features saved (notifications {NotificationsEnabled}, retention {RetentionPeriod}) by {ActorId} in MSP account {MspAccountId}.")]

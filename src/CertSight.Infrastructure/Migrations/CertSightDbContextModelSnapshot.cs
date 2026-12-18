@@ -222,6 +222,9 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("CheckRequestedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("ExcludedAnalyses")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Hostname")
                         .IsRequired()
                         .HasMaxLength(253)
@@ -244,6 +247,11 @@ namespace CertSight.Infrastructure.Migrations
                         .HasMaxLength(253)
                         .HasColumnType("character varying(253)");
 
+                    b.Property<string>("TlsMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MspAccountId", "OrganizationId");
@@ -258,6 +266,9 @@ namespace CertSight.Infrastructure.Migrations
                 {
                     b.Property<Guid>("MspAccountId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Analyses")
+                        .HasColumnType("integer");
 
                     b.Property<int>("CheckIntervalMinutes")
                         .HasColumnType("integer");
@@ -406,6 +417,10 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CheckedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("CipherSuite")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -416,6 +431,19 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<string>("Issuer")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IssuerChanged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("KeyAlgorithm")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("KeySize")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<string[]>("LegacyProtocols")
+                        .HasColumnType("text[]");
 
                     b.Property<Guid>("MonitoredDomainId")
                         .HasColumnType("uuid");
@@ -428,6 +456,16 @@ namespace CertSight.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset?>("NotBefore")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("SctCount")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SelfSigned")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SignatureAlgorithm")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Subject")
                         .HasMaxLength(1000)
@@ -443,6 +481,10 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<string>("Thumbprint")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TlsProtocol")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.HasKey("Id");
 
@@ -982,6 +1024,67 @@ namespace CertSight.Infrastructure.Migrations
                         .HasPrincipalKey("MspAccountId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsMany("CertSight.Core.Monitoring.CertificateChainElement", "Chain", b1 =>
+                        {
+                            b1.Property<Guid>("SslCertificateSnapshotId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Issuer")
+                                .IsRequired();
+
+                            b1.Property<DateTimeOffset>("NotAfter");
+
+                            b1.Property<string>("SignatureAlgorithm");
+
+                            b1.Property<string>("Subject")
+                                .IsRequired();
+
+                            b1.HasKey("SslCertificateSnapshotId", "__synthesizedOrdinal");
+
+                            b1.ToTable("SslCertificateSnapshots");
+
+                            b1
+                                .ToJson("Chain")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SslCertificateSnapshotId");
+                        });
+
+                    b.OwnsMany("CertSight.Core.Monitoring.TlsEndpointResult", "Endpoints", b1 =>
+                        {
+                            b1.Property<Guid>("SslCertificateSnapshotId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Address")
+                                .IsRequired();
+
+                            b1.Property<string>("Error");
+
+                            b1.Property<DateTimeOffset?>("NotAfter");
+
+                            b1.Property<string>("Thumbprint");
+
+                            b1.HasKey("SslCertificateSnapshotId", "__synthesizedOrdinal");
+
+                            b1.ToTable("SslCertificateSnapshots");
+
+                            b1
+                                .ToJson("Endpoints")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("SslCertificateSnapshotId");
+                        });
+
+                    b.Navigation("Chain");
+
+                    b.Navigation("Endpoints");
                 });
 
             modelBuilder.Entity("CertSight.Core.Tenancy.Organization", b =>

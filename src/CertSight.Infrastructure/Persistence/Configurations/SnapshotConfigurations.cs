@@ -15,6 +15,12 @@ internal sealed class SslCertificateSnapshotConfiguration : IEntityTypeConfigura
         builder.Property(s => s.Issuer).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
         builder.Property(s => s.ChainStatus).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
         builder.Property(s => s.Thumbprint).HasMaxLength(SslCertificateSnapshot.ThumbprintLength);
+        builder.Property(s => s.TlsProtocol).HasMaxLength(20);
+        builder.Property(s => s.CipherSuite).HasMaxLength(SslCertificateSnapshot.ShortTextMaxLength);
+        builder.Property(s => s.KeyAlgorithm).HasMaxLength(SslCertificateSnapshot.ShortTextMaxLength);
+        builder.Property(s => s.SignatureAlgorithm).HasMaxLength(SslCertificateSnapshot.ShortTextMaxLength);
+        builder.OwnsMany(s => s.Chain, chain => chain.ToJson());
+        builder.OwnsMany(s => s.Endpoints, endpoints => endpoints.ToJson());
 
         builder.HasIndex(s => new { s.MonitoredDomainId, s.CheckedAt });
 

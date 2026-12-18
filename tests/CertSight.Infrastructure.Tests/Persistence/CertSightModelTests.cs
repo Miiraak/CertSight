@@ -43,7 +43,9 @@ public sealed class CertSightModelTests
     {
         using var context = CreateContext();
 
+        // Owned types (certificate chain, endpoints) are stored in a JSON column of their tenant-owned snapshot.
         var violations = context.Model.GetEntityTypes()
+            .Where(entityType => !entityType.IsOwned())
             .Select(entityType => entityType.ClrType)
             .Where(type => type.Namespace?.StartsWith("CertSight.", StringComparison.Ordinal) == true)
             .Where(type => type != typeof(MspAccount) && type != typeof(WorkerHeartbeat) && type != typeof(WorkerControl) && type != typeof(ServerSettings) && !typeof(ITenantOwned).IsAssignableFrom(type))
