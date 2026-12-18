@@ -99,6 +99,11 @@ public static class AlertEvaluator
             conditions.Add(new(AlertType.DomainExpiration, registrationSeverity, ExpirationText("Le nom de domaine", expiresAt, now)));
         }
 
+        if (signals.Registration is { Succeeded: true } registration)
+        {
+            AddRegistrationConditions(conditions, registration);
+        }
+
         var failing = new List<string>();
         if (signals.SslFailures >= RepeatedFailureThreshold)
         {
@@ -150,6 +155,36 @@ public static class AlertEvaluator
         if (DnsAnalysis.DelegationIssues(dns) is { Count: > 0 } delegation)
         {
             conditions.Add(new(AlertType.DnsDelegation, AlertSeverity.Warning, "Serveurs faisant autorité : " + string.Join(" ; ", delegation) + "."));
+        }
+    }
+
+    private static void AddRegistrationConditions(List<AlertCondition> conditions, DomainRegistrationSnapshot registration)
+    {
+        if (DomainRegistrationAnalysis.CriticalStatuses(registration.Statuses) is { Count: > 0 } critical)
+        {
+            conditions.Add(new(
+                AlertType.DomainStatusCritical, AlertSeverity.Critical, "Statut du nom de domaine : " + string.Join(" ; ", critical) + "."));
+        }
+
+        if (registration.RegistrarChanged)
+        {
+            conditions.Add(new(
+                AlertType.DomainRegistrarChanged, AlertSeverity.Warning,
+                $"Le bureau d'enregistrement du nom de domaine a changé : {registration.Registrar}. Vérifier qu'il s'agit d'un transfert prévu."));
+        }
+
+        if (registration.NameServersChanged)
+        {
+            conditions.Add(new(
+                AlertType.DomainNameServersChanged, AlertSeverity.Warning,
+                "Les serveurs de noms déclarés au registre ont changé : " + string.Join(", ", registration.NameServers) + "."));
+        }
+
+        if (registration.TransferLocked == false)
+        {
+            conditions.Add(new(
+                AlertType.DomainTransferUnlocked, AlertSeverity.Info,
+                "Le nom de domaine n'est pas verrouillé contre les transferts (clientTransferProhibited absent)."));
         }
     }
 

@@ -18,9 +18,13 @@ public enum AnalysisOptions
     /// <summary>Queries every authoritative server of the zone directly (SOA serial, lame delegation).</summary>
     DnsAuthoritative = 4,
 
+    /// <summary>Queries WHOIS (port 43) for the extensions that have no RDAP registry.</summary>
+    RegistrationWhois = 8,
+
     Ssl = SslAllAddresses | SslLegacyProtocols,
     Dns = DnsAuthoritative,
-    All = Ssl | Dns,
+    Registration = RegistrationWhois,
+    All = Ssl | Dns | Registration,
 }
 
 /// <summary>How the TLS session is opened on the monitored port.</summary>

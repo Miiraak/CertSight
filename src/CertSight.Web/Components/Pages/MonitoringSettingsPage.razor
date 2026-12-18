@@ -81,6 +81,10 @@
                     <InputCheckbox @bind-Value="Input.DnsAuthoritative" id="Input.DnsAuthoritative" class="form-check-input" />
                     <label class="form-check-label" for="Input.DnsAuthoritative">Interroger directement les serveurs DNS faisant autorité (cohérence SOA, délégation)</label>
                 </div>
+                <div class="form-check mb-3">
+                    <InputCheckbox @bind-Value="Input.RegistrationWhois" id="Input.RegistrationWhois" class="form-check-input" />
+                    <label class="form-check-label" for="Input.RegistrationWhois">Interroger WHOIS (port 43) pour les extensions sans service RDAP</label>
+                </div>
                 <button type="submit" class="btn btn-primary">Enregistrer</button>
             </EditForm>
         </div>
@@ -153,6 +157,7 @@
                 SslAllAddresses = values.Analyses.HasFlag(AnalysisOptions.SslAllAddresses),
                 SslLegacyProtocols = values.Analyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
                 DnsAuthoritative = values.Analyses.HasFlag(AnalysisOptions.DnsAuthoritative),
+                RegistrationWhois = values.Analyses.HasFlag(AnalysisOptions.RegistrationWhois),
             };
         }
 
@@ -202,8 +207,10 @@
 
         public bool DnsAuthoritative { get; set; }
 
+        public bool RegistrationWhois { get; set; }
+
         public AnalysisOptions Analyses =>
             (SslAllAddresses ? AnalysisOptions.SslAllAddresses : 0) | (SslLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0)
-            | (DnsAuthoritative ? AnalysisOptions.DnsAuthoritative : 0);
+            | (DnsAuthoritative ? AnalysisOptions.DnsAuthoritative : 0) | (RegistrationWhois ? AnalysisOptions.RegistrationWhois : 0);
     }
 }

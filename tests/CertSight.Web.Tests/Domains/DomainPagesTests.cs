@@ -68,6 +68,7 @@ public sealed class DomainPagesTests
             [new("Analyses.TlsMode", "Direct"), new("Analyses.DkimSelectors", "bad selector!")], cancellationToken);
         using var saved = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
             [new("Analyses.TlsMode", "SmtpStartTls"), new("Analyses.ExcludeLegacyProtocols", "true"), new("Analyses.ExcludeAuthoritative", "true"),
+                new("Analyses.ExcludeWhois", "true"),
                 new("Analyses.DkimSelectors", "Selector1, google"), new("Analyses.IgnoreAddressChanges", "true")], cancellationToken);
         var editPage = await GetPageAsync(operatorClient, $"/domains/{domainId}/edit?analysesSaved=true", cancellationToken);
         using var hijack = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainId}/edit", "edit-analyses",
@@ -82,7 +83,7 @@ public sealed class DomainPagesTests
         await using var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
         var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
         Assert.Equal(
-            (TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols | AnalysisOptions.DnsAuthoritative, true),
+            (TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols | AnalysisOptions.DnsAuthoritative | AnalysisOptions.RegistrationWhois, true),
             (domain.TlsMode, domain.ExcludedAnalyses, domain.IgnoreAddressChanges));
         Assert.Equal(["selector1", "google"], domain.DkimSelectors);
         Assert.Contains("value=\"selector1, google\"", editPage, StringComparison.Ordinal);
@@ -130,9 +131,24 @@ public sealed class DomainPagesTests
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
+            var previous = new DomainRegistrationSnapshot(domain, now.AddDays(-1), new(true, null, "Registrar SA", NameServers: ["ns1.old.example"], Source: RegistrationSource.Whois));
+            context.DomainRegistrationSnapshots.AddRange(previous, new DomainRegistrationSnapshot(domain, now, new(
+                true, null, "Other SA", Statuses: ["client hold"], NameServers: ["ns1.client-a1.ch"], Source: RegistrationSource.Whois,
+                TransferLocked: false), previous));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         var detail = await GetPageAsync(scenario.Admin, $"/domains/{domainId}", cancellationToken);
 
         Assert.Contains("Réponse partielle : TXT non lus.", detail, StringComparison.Ordinal);
+        Assert.Contains("(WHOIS)", detail, StringComparison.Ordinal);
+        Assert.Contains("Statut critique : suspendu par le bureau d'enregistrement (clientHold)", detail, StringComparison.Ordinal);
+        Assert.Matches("Other SA\\s*<span class=\"badge text-bg-warning ms-1\">Modifié</span>", detail);
+        Assert.Matches("ns1.client-a1.ch\\s*<span class=\"badge text-bg-warning ms-1\">Modifiés</span>", detail);
+        Assert.Contains("<dd class=\"col-sm-9\">Absent</dd>", detail, StringComparison.Ordinal);
         Assert.Contains("2026010101", detail, StringComparison.Ordinal);
         Assert.Contains("le résolveur utilisé ne valide pas les signatures", detail, StringComparison.Ordinal);
         Assert.Contains("gone.example", detail, StringComparison.Ordinal);
@@ -803,7 +819,7 @@ public sealed class DomainPagesTests
 
     private sealed class FakeRegistrationChecker : IDomainRegistrationChecker
     {
-        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>
+        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, AnalysisOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DomainRegistrationResult(true, null, "Registrar SA", null, DateTimeOffset.UtcNow.AddDays(200), []));
     }
 

@@ -28,9 +28,9 @@ Pour chaque domaine actif, trois types de contrôle existent :
 |---|---|---|
 | **SSL/TLS** | Connexion au nom d'hôte et au port du domaine : sujet, émetteur, dates de validité, empreinte SHA-256, noms alternatifs, chaîne de certification, correspondance avec le nom d'hôte | Intervalle du compte (6 h par défaut) |
 | **DNS** | Enregistrements `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT` et `CAA` du nom d'hôte, `SOA` et `DS` de la zone, interrogés en parallèle ; comparaison avec le contrôle précédent | Intervalle du compte (6 h par défaut) |
-| **Nom de domaine** | Registrar, création, date d'expiration et statuts du domaine enregistré (RDAP) | Intervalle du compte, mais au plus une fois par 24 h |
+| **Nom de domaine** | Registrar, création, date d'expiration, statuts et serveurs de noms du domaine enregistré (RDAP, ou WHOIS en option) | Intervalle du compte, mais au plus une fois par 24 h |
 
-Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP (mis en cache 10 minutes).
+Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP : un contrôle réutilise pendant une heure le résultat d'un autre domaine du compte ayant le même domaine enregistré.
 
 Le fonctionnement détaillé du Worker est décrit dans [architecture.md §6](architecture.md#6-moteur-de-supervision). En bref, il passe en revue les domaines toutes les 15 secondes (`PollInterval`) et ne lance que les contrôles arrivés à échéance, jusqu'à 8 à la fois. Chaque contrôle a un délai maximum (15 secondes par défaut, `CheckTimeout`) : un domaine lent ou injoignable ne retarde pas les autres. Un échec est enregistré comme résultat « échec » avec son message d'erreur.
 
@@ -53,6 +53,7 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Contrôler le certificat sur toutes les adresses IPv4 et IPv6 du nom | activé / désactivé | désactivé |
 | Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés | activé / désactivé | désactivé |
 | Interroger directement les serveurs DNS faisant autorité | activé / désactivé | désactivé |
+| Interroger WHOIS (port 43) pour les extensions sans service RDAP | activé / désactivé | désactivé |
 | Notifications d'alerte par e-mail | activées / désactivées | activées |
 | Purge automatique de l'historique | configuration du serveur / durée personnalisée / désactivée | configuration du serveur |
 
@@ -121,6 +122,8 @@ Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y
 
 La section **Analyse DNS** du détail d'un domaine affiche les types non lus lors du dernier contrôle, la série SOA, l'état DNSSEC, la politique CAA et sa compatibilité avec l'autorité du certificat. Elle affiche aussi les enregistrements SPF, DMARC, DKIM, MTA-STS et TLS-RPT du domaine enregistré, et, si l'analyse est active, la série SOA de chaque serveur faisant autorité.
 
+La section **Enregistrement du nom de domaine** indique la source (RDAP ou WHOIS), le bureau d'enregistrement, les dates, les statuts, le verrou de transfert et les serveurs de noms déclarés. Un badge « Modifié » signale un changement depuis le contrôle précédent ; un statut critique est affiché en rouge.
+
 La section **Analyse TLS** du détail d'un domaine indique le protocole et la suite négociés, les protocoles obsolètes encore acceptés (si l'analyse est active), la clé, la signature, la présence de preuves Certificate Transparency (SCT) et la chaîne de certification. L'intermédiaire qui expire avant le certificat est surligné. Si toutes les adresses sont contrôlées, le tableau **Adresses contrôlées** signale celles qui échouent ou présentent un autre certificat.
 
 ---
@@ -151,6 +154,10 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | CNAME pendant | Le CNAME de l'hôte pointe vers un nom inexistant (risque de prise de contrôle du sous-domaine) | Critique |
 | Délégation incohérente | Un serveur faisant autorité ne répond pas, répond sans autorité ou annonce une autre série SOA | Avertissement |
 | DNSSEC rompu | Zone signée rejetée par le résolveur validant | Critique |
+| Statut critique du nom de domaine | Statut `clientHold` ou `serverHold` (domaine retiré du DNS), `redemptionPeriod`, `pendingDelete` ou `pendingRestore` | Critique |
+| Bureau d'enregistrement changé | Le bureau d'enregistrement diffère du contrôle précédent (transfert) | Avertissement |
+| Serveurs de noms changés | Les serveurs de noms déclarés au registre diffèrent du contrôle précédent | Avertissement |
+| Verrou de transfert absent | Registre ICANN (extensions génériques) sans statut `clientTransferProhibited` | Information |
 
 **Rétention.** Chaque heure, le Worker applique la durée choisie dans **Paramètres** ou, à défaut, `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
 
@@ -215,6 +222,7 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 | Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
+| « Aucun serveur RDAP ni WHOIS n'est publié » | L'extension n'a pas de registre RDAP et l'IANA n'indique pas de serveur WHOIS | Comportement attendu ; l'échéance n'est pas estimée |
 | E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Lire la cause affichée dans **Derniers envois** ; vérifier le Worker, le réseau et les paramètres SMTP, puis enregistrer les paramètres ou cliquer sur **Réessayer maintenant** |
 | Cause « mot de passe illisible par le Worker » | Le Worker ne monte pas le même volume de clés Data Protection que le Web | Vérifier le volume `certsight-keys` dans Compose, puis enregistrer à nouveau le mot de passe SMTP |
 | Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | Clés absentes ou volume non accessible en écriture | Vérifier le montage `certsight-keys` et les journaux Web ; voir [deployment.md §8](deployment.md#8-référence-de-configuration) |
@@ -230,6 +238,7 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 - Après la mise à jour, le premier contrôle DNS de chaque domaine sert de nouvelle référence : il ne déclenche pas d'alerte « Modification DNS », car les contrôles précédents lisaient moins de types d'enregistrements.
 - DNSSEC n'est validé que si le résolveur configuré valide les signatures (bit AD) ; sinon l'état affiché est « le résolveur utilisé ne valide pas les signatures ». Le résolveur intégré à Docker relaie celui de l'hôte.
 - La politique MTA-STS publiée en HTTPS n'est pas téléchargée : seul l'enregistrement `_mta-sts` est vérifié. Les enregistrements SRV ne sont pas lus.
+- WHOIS n'a pas de format normalisé : seuls les champs courants sont lus et une date ambiguë (`01/02/2027`) reste « Non disponible ». Les changements entre un résultat RDAP et un résultat WHOIS ne sont pas comparés.
 - La compatibilité CAA n'est vérifiée que pour les principales autorités publiques (Let's Encrypt, DigiCert, Sectigo, GlobalSign, Google Trust Services, Amazon…). Pour une autre autorité, aucune alerte CAA n'est produite.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

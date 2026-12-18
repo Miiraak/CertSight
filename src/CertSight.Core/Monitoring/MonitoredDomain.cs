@@ -92,6 +92,8 @@ public sealed class MonitoredDomain : ITenantOwned
     /// <summary>Options of a check: the analyses enabled for the account minus those excluded for this domain.</summary>
     public SslCheckOptions SslOptions(AnalysisOptions accountAnalyses) => new(TlsMode, accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.Ssl);
 
+    public AnalysisOptions RegistrationOptions(AnalysisOptions accountAnalyses) => accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.Registration;
+
     public void Enable() => IsEnabled = true;
 
     public void Disable() => IsEnabled = false;

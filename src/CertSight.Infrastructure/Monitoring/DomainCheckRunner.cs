@@ -20,6 +20,8 @@ public sealed partial class DomainCheckRunner(
     TimeProvider timeProvider,
     ILogger<DomainCheckRunner> logger)
 {
+    internal static readonly TimeSpan SharedRegistrationLifetime = TimeSpan.FromHours(1);
+
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
     public Task<bool> RunAsync(Guid domainId, CheckKinds kinds, CancellationToken cancellationToken, bool updateSchedule = true) =>
         limiter.RunAsync(() => RunCoreAsync(domainId, kinds, updateSchedule, cancellationToken), cancellationToken);
@@ -45,9 +47,14 @@ public sealed partial class DomainCheckRunner(
                 () => dnsChecker.CheckAsync(domain.Hostname, domain.RegistrableDomain, domain.DnsOptions(analyses), cancellationToken),
                 DnsCheckResult.Failure, cancellationToken)
             : null;
+        // Queried before the network calls start: the context does not support concurrent operations.
+        var sharedRegistration = kinds.HasFlag(CheckKinds.Registration) ? await SharedRegistrationAsync(domain, cancellationToken) : null;
         var registration = kinds.HasFlag(CheckKinds.Registration)
-            ? GuardAsync(
-                () => registrationChecker.CheckAsync(domain.RegistrableDomain, cancellationToken), DomainRegistrationResult.Failure, cancellationToken)
+            ? sharedRegistration is not null
+                ? Task.FromResult(sharedRegistration)
+                : GuardAsync(
+                    () => registrationChecker.CheckAsync(domain.RegistrableDomain, domain.RegistrationOptions(analyses), cancellationToken),
+                    DomainRegistrationResult.Failure, cancellationToken)
             : null;
 
         var failed = CheckKinds.None;
@@ -69,7 +76,7 @@ public sealed partial class DomainCheckRunner(
         {
             var result = await registration;
             failed |= result.Succeeded ? 0 : CheckKinds.Registration;
-            dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), result));
+            await StoreRegistrationAsync(domain, result, cancellationToken);
         }
 
         domain.ClearCheckRequest();
@@ -115,6 +122,32 @@ public sealed partial class DomainCheckRunner(
             .Select(s => new { s.Records, s.Fingerprint })
             .FirstOrDefaultAsync(cancellationToken);
         dbContext.DnsRecordSnapshots.Add(new DnsRecordSnapshot(domain, timeProvider.GetUtcNow(), result, previous?.Records, previous?.Fingerprint));
+    }
+
+    /// <summary>
+    /// Registration data checked less than <see cref="SharedRegistrationLifetime"/> ago for another domain of the MSP account with
+    /// the same registrable domain: registries limit the request rate, and the answer is the same. The lookup stays within the tenant.
+    /// </summary>
+    private async Task<DomainRegistrationResult?> SharedRegistrationAsync(MonitoredDomain domain, CancellationToken cancellationToken)
+    {
+        var since = timeProvider.GetUtcNow() - SharedRegistrationLifetime;
+        var siblings = dbContext.MonitoredDomains
+            .Where(d => d.RegistrableDomain == domain.RegistrableDomain && d.Id != domain.Id)
+            .Select(d => d.Id);
+        var shared = await dbContext.DomainRegistrationSnapshots.AsNoTracking()
+            .Where(s => s.Succeeded && s.CheckedAt >= since && siblings.Contains(s.MonitoredDomainId))
+            .OrderByDescending(s => s.CheckedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        return shared?.ToResult();
+    }
+
+    private async Task StoreRegistrationAsync(MonitoredDomain domain, DomainRegistrationResult result, CancellationToken cancellationToken)
+    {
+        var previous = await dbContext.DomainRegistrationSnapshots.AsNoTracking()
+            .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
+            .OrderByDescending(s => s.CheckedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), result, previous));
     }
 
     private static async Task<T> GuardAsync<T>(Func<Task<T>> check, Func<string, T> failure, CancellationToken cancellationToken)

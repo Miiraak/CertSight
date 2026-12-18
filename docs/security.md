@@ -33,7 +33,7 @@ Règles obligatoires :
 
 ## 3. Sécurité des contrôles réseau
 
-Les connexions SSL/TLS, RDAP et SMTP passent par la garde réseau dans `Infrastructure`. Les requêtes DNS utilisent uniquement les résolveurs du système ou ceux configurés par l'exploitant (§3.3).
+Les connexions SSL/TLS, RDAP, WHOIS et SMTP passent par la garde réseau dans `Infrastructure`. Les requêtes DNS utilisent uniquement les résolveurs du système ou ceux configurés par l'exploitant (§3.3).
 
 ### 3.1. Validation des noms d'hôte
 
@@ -45,7 +45,7 @@ Les connexions SSL/TLS, RDAP et SMTP passent par la garde réseau dans `Infrastr
 
 ### 3.2. Validation des adresses après résolution
 
-Pour SSL/TLS, RDAP et SMTP, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence ; toutes les adresses retenues si l'analyse « toutes les adresses » est activée), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. Le nom d'hôte d'origine reste utilisé pour TLS. Chaque nouvelle connexion RDAP, y compris après redirection, est validée ; RDAP n'utilise pas de proxy HTTP système, qui contournerait cette vérification. Si toutes les adresses sont privées ou réservées, la connexion est refusée.
+Pour SSL/TLS, RDAP, WHOIS et SMTP, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence ; toutes les adresses retenues si l'analyse « toutes les adresses » est activée), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. Le nom d'hôte d'origine reste utilisé pour TLS. Chaque nouvelle connexion RDAP, y compris après redirection, est validée ; RDAP n'utilise pas de proxy HTTP système, qui contournerait cette vérification. Si toutes les adresses sont privées ou réservées, la connexion est refusée.
 
 Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
@@ -74,12 +74,13 @@ L'autorisation des adresses privées et réservées est désactivée par défaut
 - Chaîne de certificats : elle est construite sans télécharger les certificats manquants (AIA) et sans vérification de révocation en ligne (OCSP, CRL). Ces téléchargements ouvriraient des connexions HTTP hors de la garde ; une chaîne incomplète est donc signalée comme invalide.
 - Analyses optionnelles, désactivées par défaut : le contrôle de toutes les adresses ouvre une connexion par adresse retenue par la garde (16 au plus) ; le test des protocoles obsolètes ouvre deux connexions vers l'adresse déjà validée et n'envoie qu'un `ClientHello` TLS 1.0 puis TLS 1.1, sans terminer l'échange de clés.
 - DNS : les requêtes partent vers les résolveurs système ou ceux définis par l'exploitant dans `Monitoring:DnsServers` (adresses IP, port 53 par défaut). Le domaine surveillé ne choisit pas le résolveur ; la collecte des enregistrements n'établit aucune connexion vers les adresses contenues dans les réponses. Le comptage SPF suit au plus 10 inclusions ; chaque contrôle lit au plus 50 enregistrements par type et 1000 caractères par texte. Seule l'analyse optionnelle des serveurs faisant autorité (désactivée par défaut) interroge d'autres serveurs : au plus 4 serveurs de noms de la zone, sur le port 53, après validation de leur adresse par la garde, sans récursion ni cache.
-- RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections. Les URL d'amorçage et de repli doivent être HTTPS et sans identifiants.
+- RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections. Les URL d'amorçage et de repli doivent être HTTPS et sans identifiants. Les statuts et serveurs de noms reçus sont bornés (20 statuts, 13 serveurs).
+- WHOIS : uniquement si l'analyse optionnelle est activée (désactivée par défaut) et pour une extension absente du fichier d'amorçage RDAP. TCP port 43 vers `whois.iana.org`, puis vers le serveur WHOIS que l'IANA indique pour l'extension ; chaque adresse est validée par la garde. La réponse est lue jusqu'à 64 Kio dans le délai `CheckTimeout`, et n'est ni conservée ni affichée : seuls les champs reconnus sont enregistrés.
 - SMTP : connexion à l'adresse résolue et validée par la garde ; STARTTLS, TLS dès la connexion ou absence de chiffrement selon le paramètre choisi. En mode chiffré, le certificat du serveur est validé. Un compte ne peut demander qu'un e-mail de test par minute, et un message en échec est abandonné après 10 tentatives. Seule la cause d'un échec est conservée, jamais la réponse du serveur.
 
 ### 3.4. Limites de ressources
 
-- Délai maximum par contrôle (`Monitoring:CheckTimeout`) et délai global par domaine. Les connexions supplémentaires d'un contrôle SSL/TLS (adresses multiples, protocoles obsolètes, STARTTLS) partagent ce même délai.
+- Délai maximum par contrôle (`Monitoring:CheckTimeout`) et délai global par domaine. Les connexions supplémentaires d'un contrôle SSL/TLS (adresses multiples, protocoles obsolètes, STARTTLS) partagent ce même délai, comme les deux requêtes WHOIS d'un contrôle du nom de domaine.
 - Nombre maximum de domaines contrôlés simultanément (`Monitoring:MaxParallelChecks`), partagé par toutes les demandes dans chaque processus Web ou Worker. Les types d'un domaine et les requêtes DNS restent parallèles ; la limite n'est donc pas un nombre exact de connexions, ni une limite globale entre processus. Les envois SMTP ont une limite séparée par Worker.
 - « Tout vérifier maintenant » contrôle au plus 20 domaines dans la requête ; les suivants sont mis en file pour le Worker.
 - Un contrôle qui dépasse son délai est enregistré en échec : il ne bloque ni les autres domaines ni le Worker.
