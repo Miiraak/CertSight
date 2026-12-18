@@ -14,8 +14,8 @@ public static class DnsAnalysis
     [
         (["letsencrypt.org"], ["Let's Encrypt"]),
         (["digicert.com", "symantec.com", "geotrust.com", "thawte.com", "rapidssl.com", "digicert.ne.jp"], ["DigiCert"]),
-        (["sectigo.com", "comodoca.com", "comodo.com", "usertrust.com", "trust-provider.com"], ["Sectigo", "COMODO", "The USERTRUST Network"]),
-        (["zerossl.com"], ["ZeroSSL"]),
+        // ZeroSSL certificates are issued by Sectigo, which is the CAA value ZeroSSL asks for.
+        (["sectigo.com", "comodoca.com", "comodo.com", "usertrust.com", "trust-provider.com"], ["Sectigo", "COMODO", "The USERTRUST Network", "ZeroSSL"]),
         (["globalsign.com"], ["GlobalSign"]),
         (["pki.goog", "google.com"], ["Google Trust Services"]),
         (["amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com"], ["Amazon"]),

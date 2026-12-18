@@ -12,7 +12,10 @@ public sealed class DnsRecordSnapshot : ITenantOwned
         NameServers = [];
     }
 
-    /// <param name="previousFingerprint">Fingerprint of the previous successful check, or <see langword="null"/> for the first one.</param>
+    /// <param name="previousFingerprint">
+    /// Fingerprint of the previous successful check; <see langword="null"/> for the first one or for a snapshot recorded in an older
+    /// format, which is a baseline and is not compared.
+    /// </param>
     public DnsRecordSnapshot(
         MonitoredDomain domain, DateTimeOffset checkedAt, DnsCheckResult result, IReadOnlyList<string>? previousRecords, string? previousFingerprint)
     {
@@ -31,7 +34,7 @@ public sealed class DnsRecordSnapshot : ITenantOwned
         var carried = (previousRecords ?? []).Select(DnsRecordSet.Parse).Where(r => FailedTypes.Contains(r.Type, StringComparer.Ordinal));
         Records = DnsRecordSet.Normalize(result.Records.Concat(carried));
         Fingerprint = result.Succeeded ? DnsRecordSet.Fingerprint(Records) : null;
-        Changes = result.Succeeded && previousRecords is not null && previousFingerprint != Fingerprint
+        Changes = result.Succeeded && previousRecords is not null && previousFingerprint is not null && previousFingerprint != Fingerprint
             ? [.. DnsRecordSet.Diff(previousRecords, Records).Where(c => !domain.IgnoreAddressChanges || !DnsRecordSet.IsAddressChange(c))]
             : [];
         SoaSerial = result.SoaSerial;

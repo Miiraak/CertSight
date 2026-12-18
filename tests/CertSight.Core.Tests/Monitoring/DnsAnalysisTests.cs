@@ -59,6 +59,8 @@ public sealed class DnsAnalysisTests
     [InlineData("CN=Private CA, O=Contoso", "CN=www", new[] { "0 issue letsencrypt.org" }, false)]
     [InlineData("CN=R11, O=Let's Encrypt, C=US", "CN=*.client.ch", new[] { "0 issue letsencrypt.org", "0 issuewild pki.goog" }, true)]
     [InlineData("CN=R11, O=Let's Encrypt, C=US", "CN=www", new[] { "0 issue ;" }, true)]
+    [InlineData("CN=ZeroSSL RSA Domain Secure Site CA, O=ZeroSSL, C=AT", "CN=www", new[] { "0 issue sectigo.com" }, false)]
+    [InlineData("CN=ZeroSSL RSA Domain Secure Site CA, O=ZeroSSL, C=AT", "CN=www", new[] { "0 issue zerossl.com" }, true)]
     public void CaaPolicyIsComparedWithTheCurrentAuthority(string issuer, string subject, string[] caa, bool mismatch)
     {
         var domain = Domain();
@@ -83,6 +85,18 @@ public sealed class DnsAnalysisTests
         Assert.Equal(first.Records, second.Records);
         Assert.Empty(second.Changes);
         Assert.Equal(["TXT"], second.FailedTypes);
+    }
+
+    [Fact]
+    public void SnapshotOfAnOlderFormatIsABaseline()
+    {
+        var domain = Domain();
+
+        var snapshot = new DnsRecordSnapshot(
+            domain, _now, new DnsCheckResult(true, null, [new("A", "192.0.2.1"), new("SOA", "ns1.client.ch. hostmaster.client.ch.")]),
+            ["A 192.0.2.1", "CNAME edge.cdn.example"], previousFingerprint: null);
+
+        Assert.Empty(snapshot.Changes);
     }
 
     [Fact]

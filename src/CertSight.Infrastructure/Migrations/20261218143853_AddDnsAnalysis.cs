@@ -65,7 +65,8 @@ namespace CertSight.Infrastructure.Migrations
                 nullable: true);
 
             // Snapshots taken before this migration have no name server list.
-            migrationBuilder.Sql("""UPDATE "DnsRecordSnapshots" SET "NameServers" = '[]';""");
+            // Older snapshots read fewer record types: they become a baseline instead of producing a change on the next check.
+            migrationBuilder.Sql("""UPDATE "DnsRecordSnapshots" SET "NameServers" = '[]', "Fingerprint" = NULL;""");
         }
 
         /// <inheritdoc />
