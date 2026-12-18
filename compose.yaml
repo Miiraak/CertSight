@@ -1,22 +1,162 @@
-# PostgreSQL pour le développement local uniquement.
-# Les identifiants correspondent à ceux de docs/development.md.
 services:
   db:
-    image: postgres:18
-    container_name: certsight-db
+    image: postgres:18@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
     environment:
-      POSTGRES_USER: certsight
-      POSTGRES_PASSWORD: certsight
-      POSTGRES_DB: certsight
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_DB: ${POSTGRES_DB:-certsight}
+      POSTGRES_USER: ${POSTGRES_USER:-certsight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Compose}
+      POSTGRES_PASSWORD_FILE: ${POSTGRES_PASSWORD_FILE:-}
+      TZ: ${TZ:-Etc/UTC}
     volumes:
       - certsight-db:/var/lib/postgresql
+    networks:
+      backend:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME}-db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U certsight -d certsight"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: ${CERTSIGHT_DB_MEMORY_LIMIT:-1g}
+    cpus: ${CERTSIGHT_DB_CPUS:-1.0}
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: ${CERTSIGHT_LOG_MAX_SIZE:-10m}
+        max-file: ${CERTSIGHT_LOG_MAX_FILES:-3}
+
+  migrate:
+    image: ghcr.io/miiraak/certsight-migrate:${CERTSIGHT_VERSION:-latest}
+    environment: &database-environment
+      POSTGRES_HOST: ${COMPOSE_PROJECT_NAME}-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-certsight}
+      POSTGRES_USER: ${POSTGRES_USER:-certsight}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Compose}
+      POSTGRES_PASSWORD_FILE: ${POSTGRES_PASSWORD_FILE:-}
+      DataProtection__KeysPath: /var/lib/certsight/keys
+      Registration__Enabled: ${Registration__Enabled:-true}
+      Monitoring__PollInterval: ${Monitoring__PollInterval:-00:00:15}
+      Monitoring__HeartbeatInterval: ${Monitoring__HeartbeatInterval:-00:00:10}
+      Monitoring__CheckTimeout: ${Monitoring__CheckTimeout:-00:00:15}
+      Monitoring__DnsServers__0: ${Monitoring__DnsServers__0:-127.0.0.11}
+      Monitoring__RdapBootstrapUrl: ${Monitoring__RdapBootstrapUrl:-https://data.iana.org/rdap/dns.json}
+      Monitoring__RdapBaseUrl: ${Monitoring__RdapBaseUrl:-https://rdap.org/domain/}
+      Monitoring__RetentionPeriod: ${Monitoring__RetentionPeriod:-90.00:00:00}
+      Monitoring__MaxParallelChecks: ${Monitoring__MaxParallelChecks:-8}
+      Monitoring__AllowPrivateAddresses: ${Monitoring__AllowPrivateAddresses:-false}
+      ForwardedHeaders__KnownProxies__0: ${ForwardedHeaders__KnownProxies__0:-}
+      ForwardedHeaders__KnownNetworks__0: ${ForwardedHeaders__KnownNetworks__0:-}
+      Logging__Console__FormatterName: ${Logging__Console__FormatterName:-simple}
+      Logging__LogLevel__Default: ${Logging__LogLevel__Default:-Information}
+      Logging__LogLevel__Microsoft: ${Logging__LogLevel__Microsoft:-Warning}
+      TZ: ${TZ:-Etc/UTC}
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+      - migration-egress
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${CERTSIGHT_MIGRATE_MEMORY_LIMIT:-1g}
+    cpus: ${CERTSIGHT_MIGRATE_CPUS:-1.0}
+    logging: *default-logging
+
+  web:
+    image: ghcr.io/miiraak/certsight-web:${CERTSIGHT_VERSION:-latest}
+    environment:
+      <<: *database-environment
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+    volumes:
+      - certsight-keys:/var/lib/certsight/keys
+    networks:
+      backend: {}
+      web-egress: {}
+      proxy:
+        aliases:
+          - certsight-web
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "dotnet", "CertSight.Web.dll", "--healthcheck", "/healthz/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${CERTSIGHT_WEB_MEMORY_LIMIT:-1g}
+    cpus: ${CERTSIGHT_WEB_CPUS:-2.0}
+    logging: *default-logging
+
+  worker:
+    image: ghcr.io/miiraak/certsight-worker:${CERTSIGHT_VERSION:-latest}
+    environment:
+      <<: *database-environment
+      DOTNET_ENVIRONMENT: Production
+    volumes:
+      - certsight-keys:/var/lib/certsight/keys
+    networks:
+      - backend
+      - worker-egress
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "dotnet", "CertSight.Worker.dll", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 40s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${CERTSIGHT_WORKER_MEMORY_LIMIT:-1g}
+    cpus: ${CERTSIGHT_WORKER_CPUS:-2.0}
+    logging: *default-logging
 
 volumes:
   certsight-db:
+  certsight-keys:
+
+networks:
+  backend:
+    internal: true
+  migration-egress:
+    driver: bridge
+  web-egress:
+    driver: bridge
+  worker-egress:
+    driver: bridge
+  proxy:
+    name: ${CERTSIGHT_PROXY_NETWORK:-certsight-proxy}
+    external: true

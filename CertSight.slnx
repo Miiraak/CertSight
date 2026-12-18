@@ -2,7 +2,6 @@
   <Folder Name="/src/">
     <Project Path="src/CertSight.Core/CertSight.Core.csproj" />
     <Project Path="src/CertSight.Infrastructure/CertSight.Infrastructure.csproj" />
-    <Project Path="src/CertSight.Server/CertSight.Server.csproj" />
     <Project Path="src/CertSight.Web/CertSight.Web.csproj" />
     <Project Path="src/CertSight.Worker/CertSight.Worker.csproj" />
   </Folder>
@@ -10,7 +9,6 @@
     <Project Path="tests/CertSight.Architecture.Tests/CertSight.Architecture.Tests.csproj" />
     <Project Path="tests/CertSight.Core.Tests/CertSight.Core.Tests.csproj" />
     <Project Path="tests/CertSight.Infrastructure.Tests/CertSight.Infrastructure.Tests.csproj" />
-    <Project Path="tests/CertSight.Server.Tests/CertSight.Server.Tests.csproj" />
     <Project Path="tests/CertSight.Web.Tests/CertSight.Web.Tests.csproj" />
   </Folder>
 </Solution>

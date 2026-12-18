@@ -5,6 +5,7 @@
     {
         <input type="hidden" name="filter" value="@Filter" />
     }
+    @ChildContent
     <div class="col-sm-6 col-lg-4">
         <label for="organization-filter" class="form-label">Organisation</label>
         <select id="organization-filter" name="organizationId" class="form-select">
@@ -32,4 +33,7 @@
 
     [Parameter]
     public string? Filter { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
 }

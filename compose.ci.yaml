@@ -1,0 +1,9 @@
+services:
+  web:
+    image: certsight-web:${CERTSIGHT_CI_TAG:-ci}
+
+  worker:
+    image: certsight-worker:${CERTSIGHT_CI_TAG:-ci}
+
+  migrate:
+    image: certsight-migrate:${CERTSIGHT_CI_TAG:-ci}

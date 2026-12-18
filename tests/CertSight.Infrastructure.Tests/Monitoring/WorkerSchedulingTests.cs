@@ -125,6 +125,58 @@ public sealed class WorkerSchedulingTests
     }
 
     [Fact]
+    public async Task CycleProcessesLaterBatchesAndStopReleasesAnInFlightLease()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        var clock = new FixedTime(now);
+        var account = new MspAccount("MSP", now);
+        var organization = new Organization(account.Id, "Client");
+        await using (var context = database.CreateContext())
+        {
+            context.AddRange(account, organization);
+            for (var i = 0; i < 3; i++)
+            {
+                var domain = new MonitoredDomain(account.Id, organization.Id, $"site-{i}.client.ch", 443, "client.ch");
+                context.AddRange(domain,
+                    new DomainMonitor(account.Id, domain.Id, CheckKinds.Ssl, 360, now),
+                    new DomainMonitor(account.Id, domain.Id, CheckKinds.Dns, 360, now),
+                    new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now));
+            }
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var blocking = new BlockingChecks();
+        using (var provider = CreateServices(database, clock, blocking, parallelism: 1))
+        {
+            var factory = provider.GetRequiredService<IServiceScopeFactory>();
+            var heartbeat = new WorkerHeartbeatService(factory, clock);
+            using var worker = CreateWorker(factory, heartbeat, CreateScheduler(provider, clock),
+                provider.GetRequiredService<IOptions<MonitoringOptions>>());
+            await worker.StartAsync(cancellationToken);
+            try
+            {
+                await blocking.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                clock.Now = now.AddSeconds(1);
+            }
+            finally
+            {
+                await worker.StopAsync(cancellationToken);
+            }
+            var status = await heartbeat.GetStatusAsync(cancellationToken);
+            Assert.False(status.Busy);
+            Assert.Equal(clock.Now.UtcTicks / 10, status.LastSeenAt?.UtcTicks / 10);
+        }
+
+        var released = new BlockingChecks();
+        released.Release.TrySetResult();
+        using var retryProvider = CreateServices(database, clock, released, parallelism: 1);
+        Assert.Equal(3, await CreateScheduler(retryProvider, clock).RunDueChecksAsync(cancellationToken));
+        Assert.Equal(3, released.SslCalls);
+    }
+
+    [Fact]
     public async Task ExpiredLeaseIsRecoveredAndManualRequestsRespectEnabledKinds()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -207,7 +259,7 @@ public sealed class WorkerSchedulingTests
         Assert.Equal(1, checks.RegistrationCalls);
     }
 
-    private static ServiceProvider CreateServices(TestDatabase database, TimeProvider clock, BlockingChecks checks) =>
+    private static ServiceProvider CreateServices(TestDatabase database, TimeProvider clock, BlockingChecks checks, int parallelism = 8) =>
         new ServiceCollection()
             .AddLogging()
             .AddOptions()
@@ -216,6 +268,7 @@ public sealed class WorkerSchedulingTests
                 PollInterval = TimeSpan.FromMilliseconds(100),
                 HeartbeatInterval = TimeSpan.FromSeconds(1),
                 CheckTimeout = TimeSpan.FromSeconds(10),
+                MaxParallelChecks = parallelism,
             }))
             .AddSingleton(clock)
             .AddSingleton<ISslCertificateChecker>(checks)
@@ -236,7 +289,7 @@ public sealed class WorkerSchedulingTests
 
     private static MonitoringWorker CreateWorker(
         IServiceScopeFactory factory, WorkerHeartbeatService heartbeat, DueCheckScheduler scheduler, IOptions<MonitoringOptions> options) =>
-        new(factory, heartbeat, new FakeApplicationLifetime(), new FakeHostLifetime(), scheduler,
+        new(factory, heartbeat, new FakeApplicationLifetime(), scheduler,
             new NotificationScheduler(factory, options, TimeProvider.System, NullLogger<NotificationScheduler>.Instance), options,
             TimeProvider.System, NullLogger<MonitoringWorker>.Instance);
 
@@ -281,9 +334,4 @@ public sealed class WorkerSchedulingTests
         public void StopApplication() { }
     }
 
-    private sealed class FakeHostLifetime : IHostLifetime
-    {
-        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
 }

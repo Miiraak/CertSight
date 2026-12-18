@@ -5,13 +5,11 @@
 | Outil | Version |
 |---|---|
 | SDK .NET | 10.0.100 ou plus récent en 10.0 (fixé par `global.json`) |
-| PostgreSQL | 18 |
-| IDE | Visual Studio 2026, JetBrains Rider ou VS Code + C# Dev Kit |
+| Docker Engine | 24 ou plus récent |
+| Docker Compose | Plugin v2 |
+| PostgreSQL | 18 (fourni par Compose pour le développement et les tests) |
+| IDE | JetBrains Rider ou VS Code + C# Dev Kit |
 | Git | Version récente |
-
-Visual Studio 2022 ne prend pas en charge .NET 10 : utiliser Visual Studio 2026 ou un autre IDE compatible.
-
----
 
 ## 2. Mise en place
 
@@ -24,25 +22,17 @@ dotnet tool restore
 dotnet restore
 ```
 
-Dans Visual Studio 2026, ouvrir ensuite `CertSight.slnx`.
-
-### 2.2. Démarrer PostgreSQL
-
-Le plus simple en développement est le conteneur défini par `compose.yaml` à la racine (Docker reste facultatif en production) :
+### 2.2. Démarrer PostgreSQL de développement
 
 ```bash
-docker compose up -d
+docker compose -p certsight-dev -f compose.dev.yaml up -d --wait
 ```
 
-Une installation locale de PostgreSQL 18 convient aussi, avec un rôle `certsight` / `certsight` disposant du droit `CREATEDB` (requis par les tests d'intégration).
+La base écoute uniquement sur `127.0.0.1:5432` avec le compte de développement `certsight`. Ces identifiants sont réservés au poste de développement et ne doivent pas être utilisés en production.
 
 ### 2.3. Configurer la chaîne de connexion et les clés partagées
 
-Les secrets de développement sont stockés hors du dépôt avec `dotnet user-secrets`.
-Configurer **les deux projets**, avec le même chemin absolu pour le trousseau Data Protection.
-Il chiffre les mots de passe SMTP dans le Web et permet au Worker de les déchiffrer.
-
-Sous Linux (Bash) :
+Stocker les secrets de développement hors du dépôt avec `dotnet user-secrets`. Le Web et le Worker doivent utiliser la même connexion et le même dossier de clés Data Protection, qui protège les mots de passe SMTP enregistrés.
 
 ```bash
 CS="Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight"
@@ -54,26 +44,9 @@ dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSigh
 dotnet user-secrets set "DataProtection:KeysPath" "$KEYS" --project src/CertSight.Worker
 ```
 
-Sous Windows (PowerShell) :
+Sans connexion PostgreSQL, le Web et le Worker refusent de démarrer. Sans `DataProtection:KeysPath`, le Web démarre mais refuse l'enregistrement des paramètres SMTP. Ne jamais placer la chaîne de connexion ni les clés dans le dépôt ; ne pas supprimer un trousseau utilisé, car les mots de passe SMTP en dépendent.
 
-```powershell
-$cs = 'Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight'
-$keys = Join-Path $env:LOCALAPPDATA 'CertSight\keys'
-New-Item -ItemType Directory -Force $keys | Out-Null
-$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-icacls $keys /inheritance:r /grant:r "*${sid}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
-dotnet user-secrets set "ConnectionStrings:CertSight" $cs --project src/CertSight.Web
-dotnet user-secrets set "ConnectionStrings:CertSight" $cs --project src/CertSight.Worker
-dotnet user-secrets set "DataProtection:KeysPath" $keys --project src/CertSight.Web
-dotnet user-secrets set "DataProtection:KeysPath" $keys --project src/CertSight.Worker
-```
-
-Sans cette chaîne de connexion, le Web et le Worker refusent de démarrer (`Connection string 'ConnectionStrings:CertSight' is missing`).
-Sans `DataProtection:KeysPath`, le Web démarre mais refuse l'enregistrement des paramètres SMTP.
-Après modification, redémarrer les deux processus. Ne pas supprimer le trousseau :
-les mots de passe SMTP existants en dépendent. Ne jamais placer ces clés dans le dépôt.
-
-### 2.4. Créer la base de données
+### 2.4. Créer le schéma
 
 ```bash
 dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
@@ -84,17 +57,13 @@ dotnet ef database update --project src/CertSight.Infrastructure --startup-proje
 Dans deux terminaux :
 
 ```bash
-dotnet run --project src/CertSight.Web
+ASPNETCORE_URLS=http://localhost:5136 dotnet run --no-launch-profile --project src/CertSight.Web
 dotnet run --project src/CertSight.Worker
 ```
 
-Le Web écoute sur `https://localhost:7117`. HTTPS est obligatoire, même en développement (cookies `Secure`) : approuver une fois le certificat de développement avec `dotnet dev-certs https --trust`.
+Le Web écoute sur `http://localhost:5136`. Ouvrir `/Account/Register` et créer le premier compte MSP. Le HTTP est réservé au poste de développement ; la production doit être publiée derrière le reverse proxy HTTPS.
 
-### 2.6. Créer le premier compte
-
-Ouvrir `https://localhost:7117/Account/Register` et créer le compte MSP et son administrateur (mot de passe de 12 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial). L'application connecte ensuite directement cet administrateur.
-
----
+Les modifications du code serveur nécessitent le redémarrage du processus concerné. Dans le déploiement Compose, les migrations sont appliquées par le service `migrate` avant le démarrage du Web et du Worker.
 
 ## 3. Tests
 
@@ -108,121 +77,45 @@ Ouvrir `https://localhost:7117/Account/Register` et créer le compte MSP et son 
 # Tous les tests (PostgreSQL requis)
 dotnet test --ignore-exit-code 8
 
-# Tests unitaires uniquement
+# Tests unitaires et d'architecture uniquement
 dotnet test --filter-not-trait "Category=Integration" --ignore-exit-code 8
 
-# Tous les tests avec couverture de code (PostgreSQL requis)
+# Tous les tests avec couverture
 dotnet test --ignore-exit-code 8 --results-directory TestResults --coverage --coverage-output-format cobertura
-python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80
 ```
 
-Règles :
+Les tests d'intégration créent des bases PostgreSQL temporaires, puis les suppriment. Le rôle lu dans `ConnectionStrings__CertSight` doit disposer de `CREATEDB`. Les tests du Web utilisent un hôte en mémoire, des clients HTTPS et des formulaires avec jeton antiforgery.
 
-- Les tests utilisent xUnit v3 sur **Microsoft.Testing.Platform**, activé par la section `"test": { "runner": "Microsoft.Testing.Platform" }` de `global.json` (configuration par défaut des modèles `dotnet new xunit3`).
-- Les tests d'intégration lisent la variable d'environnement `ConnectionStrings__CertSight` et créent explicitement une base vide dédiée et unique avec `TestDatabase.CreateAsync()`, puis appliquent les migrations ; la base est supprimée à la fin. Le rôle doit pouvoir se connecter à la base administrative `postgres` et disposer de `CREATEDB`. Comme en production, les migrations ciblent une base déjà créée : cela évite les fermetures de connexion à une base inexistante pendant l'authentification SCRAM sous Windows.
-- `TestDatabase.CreateContext()` crée un contexte sans locataire : les filtres globaux masquent alors les entités `ITenantOwned`. Pour les relire, passer un locataire avec `TestDatabase.CreateContext(TestTenant.For(mspAccountId, userId, role))`.
-- Les tests du Web démarrent l'application en mémoire (`WebApplicationFactory`, environnement `Testing`, client HTTPS) et soumettent les formulaires avec leur jeton antiforgery. Ils utilisent des clés Data Protection éphémères en mémoire et ne lisent jamais le trousseau du poste (`%LOCALAPPDATA%\ASP.NET\DataProtection-Keys` sous Windows).
-- Aucun test ne dépend d'Internet : serveurs TLS locaux, résolveurs DNS simulés et réponses RDAP enregistrées.
-- L'heure courante est injectée via `TimeProvider` (`FakeTimeProvider` dans les tests).
-- Le code de sortie 8 signifie qu'aucun test n'a été exécuté dans un projet (projet encore vide ou ne contenant que des tests d'intégration) : `--ignore-exit-code 8` le tolère.
+## 4. CI et recette Compose
 
-La CI exécute les tests unitaires et d'intégration sur Linux avec PostgreSQL 18,
-et sur Windows avec PostgreSQL fourni par le runner (actuellement 17).
-Sur Linux, elle mesure la couverture de code (`Microsoft.Testing.Extensions.CodeCoverage`)
-et échoue si moins de 80 % des lignes de `CertSight.Core` sont couvertes ;
-le tableau de couverture apparaît dans le résumé du workflow.
+La CI s'exécute sous Linux, restaure, analyse les dépendances, vérifie le format, compile, teste, construit les images et les analyse pour détecter les vulnérabilités corrigibles de niveau élevé ou critique. La recette Compose teste le proxy HTTPS et les WebSockets, la création du premier MSP, la protection du mot de passe SMTP, le signe de vie du Worker, la restauration, la rotation du mot de passe PostgreSQL et le HTTPS direct avec une chaîne PEM.
 
-La CI construit aussi les archives autonomes avec le même script que la release
-(`.github/scripts/package.sh`), les extrait dans un dossier temporaire et vérifie
-les migrations (deux passages), l'inscription HTTPS, l'enregistrement SMTP avec
-un trousseau persistant et un cycle du Worker. Aucun domaine externe ni e-mail
-réel n'est sollicité. Sous Windows, le script compile aussi l'installeur
-(`deploy/windows/certsight.iss`, Inno Setup 6 préinstallé sur le runner) ; la CI
-l'exécute en mode silencieux, vérifie les services, HTTPS et le Worker, le
-réexécute en mise à jour puis le désinstalle. Pour construire localement le
-paquet Windows, installer [Inno Setup 6](https://jrsoftware.org/isinfo.php).
-Les archives et l'installeur validés sont disponibles sept jours dans
-les artefacts `preview-linux-x64` et `preview-win-x64` du workflow CI ;
-ce sont des versions de prévisualisation, pas une release `v1.0.0`.
-Ce contrôle ne remplace pas la validation manuelle des services décrite dans
-[deployment.md §9](deployment.md#9-validation-avant-publication).
+Une exécution réussie ne publie aucun artefact. La CI conserve trois jours les rapports TRX si la suite de tests échoue, ou les derniers journaux si la recette Compose échoue. La couverture est affichée dans le résumé du job ; les dépendances NuGet et les couches Docker sont mises en cache, pas publiées comme artefacts.
 
----
-
-## 4. Migrations EF Core
+Pour exécuter la recette localement, avec Docker et OpenSSL, créer un projet de test séparé :
 
 ```bash
-# Ajouter une migration
-dotnet ef migrations add <NomEnPascalCase> --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
-
-# Appliquer les migrations
-dotnet ef database update --project src/CertSight.Infrastructure --startup-project src/CertSight.Web
+for target in web worker migrate; do docker build --target "$target" -t "certsight-$target:ci" .; done
+export COMPOSE_PROJECT_NAME="certsight-ci-$(date +%s)"
+export CERTSIGHT_PROXY_NETWORK="$COMPOSE_PROJECT_NAME-proxy"
+export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+bash .github/scripts/compose-smoke.sh
+docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml down --volumes
+docker network rm "$CERTSIGHT_PROXY_NETWORK"
 ```
 
-Les migrations se trouvent dans `src/CertSight.Infrastructure/Migrations/`. Le test `MigrationsAreUpToDateWithModel` échoue si le modèle a été modifié sans migration correspondante.
+Pour vérifier une mise à jour et le retour arrière en plus de la recette standard, construire les trois images candidates sous un tag local distinct, puis définir `CERTSIGHT_SMOKE_UPGRADE_TAG` à ce tag. La recette démarre avec `:ci`, monte de version, puis restaure la sauvegarde dans un autre projet resté sur `:ci`.
 
-Une migration est relue comme du code : vérifier les index, les suppressions de colonnes et la compatibilité avec les données existantes.
+## 5. Conventions
 
----
+- Les versions NuGet sont centralisées dans `Directory.Packages.props` ; les outils .NET sont épinglés dans `.config/dotnet-tools.json`.
+- Le code, les identifiants et les messages de commit sont en anglais ; la documentation et l'interface sont en français.
+- Toute donnée MSP implémente `ITenantOwned` et dispose d'un test d'isolation.
+- `IgnoreQueryFilters()` est réservé à la planification du Worker.
+- Toute connexion réseau sortante passe par la garde anti-SSRF.
+- Le Web et le Worker communiquent uniquement par PostgreSQL.
+- Les sections référencées dans les commentaires de code ne sont pas renumérotées.
+- Après un changement de code : `dotnet format CertSight.slnx --verify-no-changes`, puis `dotnet test --ignore-exit-code 8`.
+- Après une modification documentaire : `npx markdownlint-cli2 "README.md" "docs/*.md"`.
 
-## 5. Qualité du code
-
-```bash
-# Formater le code (la CI échoue si le code n'est pas formaté)
-dotnet format
-
-# Vérifier sans modifier
-dotnet format --verify-no-changes
-```
-
-- Les avertissements du compilateur sont bloquants (`TreatWarningsAsErrors`).
-- Les types nullables sont activés dans tous les projets.
-- Les versions des paquets NuGet sont déclarées uniquement dans `Directory.Packages.props`.
-
-### 5.1. Mettre à jour la Public Suffix List
-
-La Public Suffix List est embarquée dans `src/CertSight.Infrastructure/Monitoring/public_suffix_list.dat` : l'application ne la télécharge pas. Pour la mettre à jour, à la racine du dépôt :
-
-```bash
-curl -fsSL -o src/CertSight.Infrastructure/Monitoring/public_suffix_list.dat https://publicsuffix.org/list/public_suffix_list.dat
-```
-
-Puis lancer les tests (`PublicSuffixListTests`) et committer le fichier. Les domaines existants gardent leur domaine enregistré jusqu'à leur prochaine modification.
-
----
-
-## 6. Intégration continue
-
-| Workflow | Déclencheur | Rôle |
-|---|---|---|
-| `ci.yml` | Push sur `main`, pull request | Dépendances vulnérables, format, build, tests (Linux + PostgreSQL, Windows), couverture de code (≥ 80 % sur `CertSight.Core`), archives autonomes validées, installeur Windows installé, mis à jour et désinstallé |
-| `docs.yml` | Modification d'un fichier Markdown | Lint Markdown et vérification des liens internes |
-| `release.yml` | Manuel uniquement (version saisie, branche `main`) | CI complète, archives Windows/Linux, installeur `-setup.exe`, sommes de contrôle, tag `vX.Y.Z` et release GitHub |
-
-La CI échoue si un paquet NuGet, direct ou transitif, fait l'objet d'une vulnérabilité connue. Corriger en mettant à jour sa version dans `Directory.Packages.props`.
-
-Le dépôt étant privé sur l'offre gratuite de GitHub, CodeQL et la protection de branche ne sont pas disponibles. La sécurité de la chaîne logicielle repose sur :
-
-- la vérification des dépendances vulnérables dans `ci.yml` ;
-- les alertes et mises à jour de sécurité Dependabot, à activer et vérifier par un administrateur (*Settings → Advanced Security → Dependabot alerts* et *Dependabot security updates*) ;
-- la règle de [CONTRIBUTING.md](../CONTRIBUTING.md) : toute modification de `main` passe par une pull request dont la CI est verte.
-
-Le processus de contribution (branches, commits, pull requests) est décrit dans [CONTRIBUTING.md](../CONTRIBUTING.md).
-
----
-
-## 7. Surveillance, administration et tests de bout en bout
-
-La procédure de test de bout en bout (compte, domaines de démonstration `badssl.com` et `unknown.nothere.no`, Worker, état Web et application locale Windows) est dans [tester.md](tester.md). Le fonctionnement de la surveillance et de l'administration est décrit dans le [guide utilisateur](guide-utilisateur.md) ; les réglages `Monitoring` dans [deployment.md §8](deployment.md#8-référence-de-configuration).
-
-`CertSight.Server` cible Windows Forms (`net10.0-windows`) et se compile aussi
-sous Linux grâce au ciblage Windows, sans pouvoir y être exécuté. Ses tests
-`CertSight.Server.Tests` s'exécutent uniquement sous Windows ; le projet est
-vide sous Linux (code 8 ignoré). La console attend les services installés
-`CertSightWeb` et `CertSightWorker`, ainsi que le dossier `web/` voisin de
-`server/` dans la distribution. Pour la tester réellement, utiliser l'installeur
-Windows ; elle ne pilote pas les processus lancés avec `dotnet run`.
-Pour vérifier la compilation des tests Windows depuis Linux :
-`dotnet build tests/CertSight.Server.Tests -p:BuildWindowsTests=true`.
-
-Mise en route locale en bref : démarrer PostgreSQL, lancer `src/CertSight.Web` (en `Development`, il applique les migrations), lancer `src/CertSight.Worker` dans un second terminal, puis créer le compte MSP (voir [§2.6](#26-créer-le-premier-compte)).
+Les procédures de déploiement et la référence complète de configuration sont dans [deployment.md](deployment.md), §8.

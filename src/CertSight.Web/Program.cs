@@ -1,38 +1,35 @@
+using System.Net;
 using CertSight.Infrastructure;
-using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Web.Components;
 using CertSight.Web.Components.Account;
 using CertSight.Web.Components.Pages;
 using CertSight.Web.Security;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.EntityFrameworkCore;
+
+if (args is ["--healthcheck", var healthPath])
+{
+    return await CheckHealthAsync(healthPath);
+}
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Host.UseWindowsService(options => options.ServiceName = "CertSightWeb");
-builder.Host.UseSystemd();
+var certificatePasswordKey = "Kestrel:Certificates:Default:Password";
+if (string.IsNullOrEmpty(builder.Configuration[certificatePasswordKey]))
+{
+    builder.Configuration[certificatePasswordKey] = null;
+}
+KestrelCertificateValidator.Validate(builder.Configuration);
 
 // Add services to the container.
 builder.Services.AddCertSightDatabase(builder.Configuration);
 builder.Services.AddCertSightSecurity();
-builder.AddLocalHttps();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+AddForwardedHeaders(builder);
 
 var app = builder.Build();
-_ = app.Services.GetRequiredService<LocalCertificateService>();
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-});
-
-// Development convenience: a fresh clone (or a pulled migration) works without running "dotnet ef database update".
-if (app.Environment.IsDevelopment())
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<CertSightDbContext>().Database.MigrateAsync();
-}
+app.UseForwardedHeaders();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -57,5 +54,65 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapIdentityEndpoints();
 app.MapWorkerStatus();
+app.MapMonitoringExports();
+app.MapCertSightHealth();
 
-app.Run();
+await app.RunAsync();
+return 0;
+
+static void AddForwardedHeaders(WebApplicationBuilder builder)
+{
+    var configuration = builder.Configuration.GetSection("ForwardedHeaders");
+    var knownProxies = configuration.GetSection("KnownProxies").GetChildren()
+        .Where(child => !string.IsNullOrWhiteSpace(child.Value))
+        .Select(child => IPAddress.Parse(child.Value!))
+        .ToArray();
+    var knownNetworks = configuration.GetSection("KnownNetworks").GetChildren()
+        .Where(child => !string.IsNullOrWhiteSpace(child.Value))
+        .Select(child => System.Net.IPNetwork.Parse(child.Value!))
+        .ToArray();
+
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("127.0.0.0/8"));
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("::1/128"));
+        foreach (var proxy in knownProxies)
+        {
+            options.KnownProxies.Add(proxy);
+        }
+
+        foreach (var network in knownNetworks)
+        {
+            options.KnownIPNetworks.Add(network);
+        }
+    });
+}
+
+static async Task<int> CheckHealthAsync(string path)
+{
+    if (path is not ("/healthz" or "/healthz/ready"))
+    {
+        return 2;
+    }
+
+    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    try
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:8080{path}");
+        request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
+        using var response = await client.SendAsync(request);
+        return response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (HttpRequestException)
+    {
+        return 1;
+    }
+    catch (TaskCanceledException)
+    {
+        return 1;
+    }
+}

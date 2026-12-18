@@ -1,0 +1,60 @@
+@using CertSight.Core.Monitoring
+
+<section class="panel mb-3">
+    <div class="panel-title"><h2>DNS</h2></div>
+    <div class="panel-body">
+        @if (History.Count == 0)
+        {
+            <p>Aucun contrôle pour le moment.</p>
+        }
+        else
+        {
+            var dns = History[0];
+            <p>Contrôlé le @dns.CheckedAt.ToString("g")</p>
+            @if (!dns.Succeeded)
+            {
+                <div class="alert alert-danger" role="alert">@dns.Error</div>
+            }
+            else if (dns.Records.Length == 0)
+            {
+                <p>Aucun enregistrement A, AAAA, CNAME, MX ou NS.</p>
+            }
+            else
+            {
+                <table class="table table-sm">
+                    <thead><tr><th>Enregistrement</th></tr></thead>
+                    <tbody>
+                        @foreach (var record in dns.Records)
+                        {
+                            <tr><td><code>@record</code></td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <h3>Modifications DNS</h3>
+            @if (!History.Any(s => s.HasChanges))
+            {
+                <p>Aucune modification détectée.</p>
+            }
+            else
+            {
+                @foreach (var s in History.Where(s => s.HasChanges))
+                {
+                    <p class="mb-1"><strong>@s.CheckedAt.ToString("g")</strong></p>
+                    <ul>
+                        @foreach (var change in s.Changes)
+                        {
+                            <li class="@(change.StartsWith('+') ? "text-success" : "text-danger")"><code>@change</code></li>
+                        }
+                    </ul>
+                }
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DnsRecordSnapshot> History { get; set; } = default!;
+}

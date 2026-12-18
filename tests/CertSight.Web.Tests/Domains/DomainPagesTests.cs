@@ -53,6 +53,251 @@ public sealed class DomainPagesTests
         Assert.Empty(await scenario.DomainsAsync(cancellationToken));
     }
 
+    [Fact]
+    public async Task DomainListSearchPaginatesAndRespectsTenantFilters()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        await scenario.AddDomainsAsync(
+            a1, Enumerable.Range(0, 27).Select(index => $"site-{index:D2}.client-a1.ch"), cancellationToken);
+        await scenario.AddDomainsAsync(a2, ["site-26.client-a2.ch"], cancellationToken);
+        var firstPage = await GetPageAsync(scenario.Admin, "/domains?page=1", cancellationToken);
+        var lastPage = await GetPageAsync(scenario.Admin, "/domains?page=999", cancellationToken);
+        var filtered = await GetPageAsync(scenario.Admin, $"/domains?organizationId={a1}&search=site-26", cancellationToken);
+        var client = await scenario.SignInAsync("client@a1.ch", Roles.ClientUser, cancellationToken, memberOf: a1);
+        var clientSearch = await GetPageAsync(client, "/domains?search=site-26", cancellationToken);
+
+        Assert.Contains("Affichage 1–25 sur 28 domaines", firstPage, StringComparison.Ordinal);
+        Assert.Contains("site-00.client-a1.ch", firstPage, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-25.client-a1.ch", firstPage, StringComparison.Ordinal);
+        Assert.Contains("site-25.client-a1.ch", lastPage, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", lastPage, StringComparison.Ordinal);
+        Assert.Contains("2 / 2", lastPage, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", filtered, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-26.client-a2.ch", filtered, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", clientSearch, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-26.client-a2.ch", clientSearch, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DomainFiltersAndExpirySortApplyBeforePagination()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organization = await scenario.AddOrganizationAsync("Client", cancellationToken);
+        var later = await scenario.AddDomainAsync(organization, "aaa.client.ch", cancellationToken);
+        var earlier = await scenario.AddDomainAsync(organization, "zzz.client.ch", cancellationToken);
+        var paused = await scenario.AddDomainAsync(organization, "disabled.client.ch", cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        await scenario.AddSnapshotsAsync(later, now.AddDays(20), cancellationToken);
+        await scenario.AddSnapshotsAsync(earlier, now.AddDays(5), cancellationToken);
+        await scenario.AddSnapshotsAsync(paused, now.AddDays(1), cancellationToken);
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(d => d.Id == paused, cancellationToken);
+            domain.Disable();
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var page = await GetPageAsync(scenario.Admin,
+            $"/domains?organizationId={organization}&state=active&expiry=soon&sort=certificate", cancellationToken);
+        Assert.Contains("Affichage 1–2 sur 2 domaines", page, StringComparison.Ordinal);
+        Assert.Contains("aaa.client.ch", page, StringComparison.Ordinal);
+        Assert.InRange(page.IndexOf("zzz.client.ch", StringComparison.Ordinal), 0, page.IndexOf("aaa.client.ch", StringComparison.Ordinal) - 1);
+        Assert.DoesNotContain("disabled.client.ch", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ResolvedAlertsAfterTwoHundredRemainAccessibleWithOrganizationFilter()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organization = await scenario.AddOrganizationAsync("Client", cancellationToken);
+        var otherOrganization = await scenario.AddOrganizationAsync("Autre client", cancellationToken);
+        var domainId = await scenario.AddDomainAsync(organization, "site.client.ch", cancellationToken);
+        await scenario.AddDomainAsync(otherOrganization, "autre.client.ch", cancellationToken);
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domains = await context.MonitoredDomains.ToDictionaryAsync(d => d.OrganizationId, cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            foreach (var index in Enumerable.Range(0, 201))
+            {
+                var seen = now.AddMinutes(-index);
+                var alert = new Alert(domains[organization],
+                    new(AlertType.SslExpiration, AlertSeverity.Warning, $"Archive {index:D3}"), seen);
+                alert.Resolve(seen);
+                context.Alerts.Add(alert);
+            }
+            var other = new Alert(domains[otherOrganization],
+                new(AlertType.SslExpiration, AlertSeverity.Warning, "Autre archive"), now);
+            other.Resolve(now);
+            context.Alerts.Add(other);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var page = await GetPageAsync(scenario.Admin, $"/alerts?filter=resolved&organizationId={organization}&page=9", cancellationToken);
+        Assert.Contains("Affichage 201–201 sur 201 alertes", page, StringComparison.Ordinal);
+        Assert.Contains("Archive 200", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Archive 199", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Autre archive", page, StringComparison.Ordinal);
+        Assert.Contains($"filter=resolved&organizationId={organization}&page=8", page, StringComparison.Ordinal);
+
+        var newAlert = await scenario.AddAlertAsync(domainId, "Alerte hors de la page", cancellationToken);
+        using var action = await FormClient.SubmitAsync(scenario.Admin, $"/alerts?filter=resolved&organizationId={organization}&page=9",
+            "alert-action", [new("AcknowledgeId", newAlert.ToString())], cancellationToken);
+        Assert.Equal("/alerts", FormClient.RedirectPath(action));
+        Assert.Equal(AlertState.Acknowledged, await scenario.AlertStateAsync(newAlert, cancellationToken));
+    }
+
+    [Fact]
+    public async Task CsvExportsEscapeFormulaCellsAndKeepOrganizationAndMspIsolation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var visible = await scenario.AddOrganizationAsync("=Client \"Visible\"", cancellationToken);
+        var hidden = await scenario.AddOrganizationAsync("Client masqué", cancellationToken);
+        var visibleDomain = await scenario.AddDomainAsync(visible, "visible.client.ch", cancellationToken);
+        var hiddenDomain = await scenario.AddDomainAsync(hidden, "masque.client.ch", cancellationToken);
+        await scenario.AddSnapshotsAsync(visibleDomain, DateTimeOffset.UtcNow.AddDays(5), cancellationToken);
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(domain => domain.Id == visibleDomain, cancellationToken);
+            context.DnsRecordSnapshots.Add(new DnsRecordSnapshot(domain, DateTimeOffset.UtcNow,
+                new DnsCheckResult(false, "Résolution DNS impossible.", []), null, null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        await scenario.AddAlertAsync(visibleDomain, "+Observation", cancellationToken);
+        await scenario.AddAlertAsync(hiddenDomain, "Alerte masquée", cancellationToken);
+        var client = await scenario.SignInAsync("client@visible.ch", Roles.ClientUser, cancellationToken, memberOf: visible);
+        using var otherMsp = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(otherMsp, "Other MSP", "admin@other.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        using var domains = await client.GetAsync("/domains/export.csv", cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, domains.StatusCode);
+        Assert.Equal("text/csv", domains.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", domains.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.True(domains.Headers.CacheControl?.NoStore);
+        var domainCsv = await domains.Content.ReadAsStringAsync(cancellationToken);
+        Assert.Contains("\"'=Client \"\"Visible\"\"\";\"visible.client.ch\"", domainCsv, StringComparison.Ordinal);
+        Assert.Contains("\"Expire sous 7 j\"", domainCsv, StringComparison.Ordinal);
+        Assert.Contains("\"Résolution DNS impossible.\"", domainCsv, StringComparison.Ordinal);
+        Assert.DoesNotContain("masque.client.ch", domainCsv, StringComparison.Ordinal);
+
+        var alertCsv = await scenario.Admin.GetStringAsync($"/alerts/export.csv?organizationId={visible}", cancellationToken);
+        Assert.Contains("\"'+Observation\"", alertCsv, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alerte masquée", alertCsv, StringComparison.Ordinal);
+        using var foreign = await otherMsp.GetAsync($"/alerts/export.csv?organizationId={visible}", cancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+
+    [Fact]
+    public async Task DomainImportPreviewsNormalizesAndRejectsAnInvalidBatchWithoutWrites()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organization = await scenario.AddOrganizationAsync("Client import", cancellationToken);
+        using var otherMsp = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(otherMsp, "Other MSP", "other@contoso.ch", TestUsers.Password, cancellationToken)).Dispose();
+        await using (var context = scenario.Database.CreateContext())
+        {
+            var otherId = await context.MspAccounts.Where(account => account.Id != scenario.AccountId)
+                .Select(account => account.Id).SingleAsync(cancellationToken);
+            context.Organizations.Add(new Organization(otherId, "Client privé"));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        const string Valid = "  WWW.Bücher.CH.:8443 ; Client import\napi.bücher.ch;Client import";
+        var invalid = Valid + "\nwww.xn--bcher-kva.ch:8443;Client import\napi.bücher.ch:0;Client import\napi.contoso.ch;Client privé\nlocalhost;Client import";
+        async Task<string> SubmitAsync(string rows, bool apply)
+        {
+            using var response = await FormClient.SubmitAsync(scenario.Admin, "/domains/import", "import-domains",
+                [new("Rows", rows), new("Apply", apply ? "true" : "false")], cancellationToken);
+            return await ReadAsync(response, cancellationToken);
+        }
+
+        var preview = await SubmitAsync(Valid, apply: false);
+        Assert.Contains("www.xn--bcher-kva.ch", preview, StringComparison.Ordinal);
+        Assert.Contains("Importer 2 domaine(s)", preview, StringComparison.Ordinal);
+        Assert.Empty(await scenario.DomainsAsync(cancellationToken));
+
+        var rejected = await SubmitAsync(invalid, apply: true);
+        Assert.Contains("lignes en erreur", rejected, StringComparison.Ordinal);
+        Assert.Contains("déjà présents", rejected, StringComparison.Ordinal);
+        Assert.Contains("Le port doit être compris", rejected, StringComparison.Ordinal);
+        Assert.Contains("L'organisation est introuvable", rejected, StringComparison.Ordinal);
+        Assert.Contains("Saisissez un nom complet", rejected, StringComparison.Ordinal);
+        var aboveLimit = string.Join('\n', Enumerable.Repeat(Valid, DomainService.MaxImportRows / 2 + 1));
+        Assert.Contains("L'import est limité", await SubmitAsync(aboveLimit, apply: true), StringComparison.Ordinal);
+        Assert.Empty(await scenario.DomainsAsync(cancellationToken));
+
+        var imported = await SubmitAsync(Valid, apply: true);
+        Assert.Contains("2 domaine(s) importé(s)", imported, StringComparison.Ordinal);
+        var domains = await scenario.DomainsAsync(cancellationToken);
+        Assert.All(domains, domain => Assert.Equal(organization, domain.OrganizationId));
+        Assert.Contains(domains, domain => domain is { Hostname: "www.xn--bcher-kva.ch", Port: 8443 });
+        Assert.Contains(domains, domain => domain is { Hostname: "api.xn--bcher-kva.ch", Port: 443 });
+        Assert.Contains("déjà présents", await SubmitAsync(Valid, apply: true), StringComparison.Ordinal);
+        await using var tenantDb = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
+        Assert.Equal(6, await tenantDb.DomainMonitors.CountAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task SelectionActionsAreScopedAndDeleteRequiresConfirmation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var organization = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var first = await scenario.AddDomainAsync(organization, "www.client-a1.ch", cancellationToken);
+        var second = await scenario.AddDomainAsync(organization, "api.client-a1.ch", cancellationToken);
+        var operatorClient = await scenario.SignInAsync("operator@contoso.ch", Roles.MspOperator, cancellationToken);
+        using var foreignMsp = scenario.Factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(foreignMsp, "Other MSP", "other@contoso.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        async Task<string> SubmitAsync(HttpClient client, DomainSelectionAction action, bool confirm, params Guid[] ids)
+        {
+            using var response = await FormClient.SubmitAsync(client, "/domains", "domain-selection",
+            [
+                new("Selection.Action", action.ToString()),
+                new("Selection.ConfirmDelete", confirm ? "true" : "false"),
+                .. ids.Select(id => new KeyValuePair<string, string>("Selection.Ids", id.ToString())),
+            ], cancellationToken);
+            return await ReadAsync(response, cancellationToken);
+        }
+
+        Assert.Contains("2 domaine(s) suspendu(s)",
+            await SubmitAsync(operatorClient, DomainSelectionAction.Disable, false, first, second), StringComparison.Ordinal);
+        Assert.All(await scenario.DomainsAsync(cancellationToken), domain => Assert.False(domain.IsEnabled));
+        Assert.Contains("1 domaine(s) activé(s)",
+            await SubmitAsync(operatorClient, DomainSelectionAction.Enable, false, first), StringComparison.Ordinal);
+        Assert.Contains("1 domaine(s) en file",
+            await SubmitAsync(operatorClient, DomainSelectionAction.Check, false, first, second), StringComparison.Ordinal);
+        Assert.Equal(1, await scenario.PendingChecksAsync(cancellationToken));
+        Assert.Contains("Confirmez la suppression définitive",
+            await SubmitAsync(operatorClient, DomainSelectionAction.Delete, false, first, second), StringComparison.Ordinal);
+
+        // A batch containing a foreign domain must not even modify the visible domain of the actor.
+        Guid foreignDomain;
+        await using (var context = scenario.Database.CreateContext())
+        {
+            var otherId = await context.MspAccounts.Where(account => account.Id != scenario.AccountId)
+                .Select(account => account.Id).SingleAsync(cancellationToken);
+            var otherOrganization = new Organization(otherId, "Autre client");
+            var other = new MonitoredDomain(otherId, otherOrganization.Id, "autre.contoso.ch", 443, "contoso.ch");
+            foreignDomain = other.Id;
+            context.AddRange(otherOrganization, other);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        Assert.Contains("introuvables ou non accessibles",
+            await SubmitAsync(foreignMsp, DomainSelectionAction.Delete, true, foreignDomain, first), StringComparison.Ordinal);
+        Assert.Equal(3, (await scenario.DomainsAsync(cancellationToken)).Count);
+        Assert.Contains("2 domaine(s) supprimé(s)",
+            await SubmitAsync(operatorClient, DomainSelectionAction.Delete, true, first, second), StringComparison.Ordinal);
+        Assert.Equal(foreignDomain, Assert.Single(await scenario.DomainsAsync(cancellationToken)).Id);
+    }
+
     [Theory]
     [InlineData("co.uk", "443", "Ce nom est une extension publique")]
     [InlineData("192.0.2.1", "443", "Saisissez un nom d'hôte et non une adresse IP.")]
@@ -430,11 +675,14 @@ public sealed class DomainPagesTests
         var adminPage = await GetPageAsync(scenario.Admin, "/alerts", cancellationToken);
         var clientPage = await GetPageAsync(client, "/alerts", cancellationToken);
         var dashboard = await GetPageAsync(scenario.Admin, "/", cancellationToken);
-        using var denied = await FormClient.SubmitAsync(client, "/alerts", $"resolve-{alert1}", [], cancellationToken, tokenPath: "/");
+        using var denied = await FormClient.SubmitAsync(client, "/alerts", "alert-action",
+            [new("ResolveId", alert1.ToString())], cancellationToken, tokenPath: "/");
         var stateAfterDenied = await scenario.AlertStateAsync(alert1, cancellationToken);
-        using var acknowledged = await FormClient.SubmitAsync(scenario.Admin, "/alerts", $"ack-{alert1}", [], cancellationToken);
+        using var acknowledged = await FormClient.SubmitAsync(scenario.Admin, "/alerts", "alert-action",
+            [new("AcknowledgeId", alert1.ToString())], cancellationToken);
         var stateAfterAck = await scenario.AlertStateAsync(alert1, cancellationToken);
-        using var resolved = await FormClient.SubmitAsync(scenario.Admin, "/alerts", $"resolve-{alert1}", [], cancellationToken);
+        using var resolved = await FormClient.SubmitAsync(scenario.Admin, "/alerts", "alert-action",
+            [new("ResolveId", alert1.ToString())], cancellationToken);
 
         Assert.Contains("client-a1", adminPage, StringComparison.Ordinal);
         Assert.Contains("client-a2", adminPage, StringComparison.Ordinal);
@@ -537,6 +785,15 @@ public sealed class DomainPagesTests
             context.Add(domain);
             await context.SaveChangesAsync(cancellationToken);
             return domain.Id;
+        }
+
+        public async Task AddDomainsAsync(Guid organizationId, IEnumerable<string> hostnames, CancellationToken cancellationToken)
+        {
+            var domains = hostnames.Select(hostname =>
+                new MonitoredDomain(AccountId, organizationId, hostname, MonitoredDomain.DefaultPort, hostname[(hostname.IndexOf('.') + 1)..]));
+            await using var context = Database.CreateContext();
+            context.MonitoredDomains.AddRange(domains);
+            await context.SaveChangesAsync(cancellationToken);
         }
 
         public async Task<HttpClient> SignInAsync(string email, string role, CancellationToken cancellationToken, Guid? memberOf = null)

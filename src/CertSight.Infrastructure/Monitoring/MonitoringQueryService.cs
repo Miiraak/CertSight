@@ -24,6 +24,14 @@ public sealed record DashboardCheck(Guid DomainId, string Hostname, DateTimeOffs
 
 public sealed record DashboardDnsChange(Guid DomainId, string Hostname, DateTimeOffset CheckedAt, IReadOnlyList<string> Changes);
 
+public sealed record DomainListMonitoringResults(
+    Dictionary<Guid, SslCertificateSnapshot> LatestSsl,
+    Dictionary<Guid, DomainRegistrationSnapshot> LatestRegistration);
+
+public sealed record DomainExportRow(
+    string OrganizationName, string Hostname, int Port, bool IsEnabled,
+    SslCertificateSnapshot? Ssl, DomainRegistrationSnapshot? Registration, string? DnsError, DateTimeOffset? DnsCheckedAt);
+
 public sealed record Dashboard(
     int OrganizationCount,
     int DomainCount,
@@ -42,31 +50,52 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
     private const int HistorySize = 20;
     private const int DashboardListSize = 10;
 
-    public async Task<Dictionary<Guid, SslCertificateSnapshot>> LatestSslAsync(CancellationToken cancellationToken, Guid? organizationId = null)
+    public IAsyncEnumerable<DomainExportRow> ExportDomainsAsync(Guid? organizationId) =>
+        (from domain in dbContext.MonitoredDomains.AsNoTracking()
+         join organization in dbContext.Organizations on domain.OrganizationId equals organization.Id
+         where organizationId == null || domain.OrganizationId == organizationId
+         from ssl in dbContext.SslCertificateSnapshots
+             .Where(s => s.MonitoredDomainId == domain.Id)
+             .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1).DefaultIfEmpty()
+         from registration in dbContext.DomainRegistrationSnapshots
+             .Where(s => s.MonitoredDomainId == domain.Id)
+             .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1).DefaultIfEmpty()
+         from dns in dbContext.DnsRecordSnapshots
+             .Where(s => s.MonitoredDomainId == domain.Id)
+             .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id).Take(1)
+             .Select(s => new { s.Error, CheckedAt = (DateTimeOffset?)s.CheckedAt }).DefaultIfEmpty()
+         orderby organization.Name, domain.Hostname, domain.Port, domain.Id
+         select new DomainExportRow(organization.Name, domain.Hostname, domain.Port, domain.IsEnabled, ssl, registration, dns!.Error, dns.CheckedAt))
+        .AsAsyncEnumerable();
+
+    public async Task<DomainListMonitoringResults> LatestForDomainsAsync(
+        IReadOnlyCollection<Guid> domainIds, CancellationToken cancellationToken)
     {
-        var snapshots = await dbContext.SslCertificateSnapshots
-            .Where(s => organizationId == null || dbContext.MonitoredDomains.Any(
-                d => d.Id == s.MonitoredDomainId && d.OrganizationId == organizationId))
-            .Where(s => s.CheckedAt == dbContext.SslCertificateSnapshots
+        if (domainIds.Count == 0)
+        {
+            return new DomainListMonitoringResults([], []);
+        }
+
+        var latestSsl = await dbContext.SslCertificateSnapshots
+            .AsNoTracking()
+            .Where(s => domainIds.Contains(s.MonitoredDomainId))
+            .Where(s => s.Id == dbContext.SslCertificateSnapshots
                 .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .Max(x => x.CheckedAt))
+                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
+                .Select(x => x.Id).First())
+            .ToListAsync(cancellationToken);
+        var latestRegistration = await dbContext.DomainRegistrationSnapshots
+            .AsNoTracking()
+            .Where(s => domainIds.Contains(s.MonitoredDomainId))
+            .Where(s => s.Id == dbContext.DomainRegistrationSnapshots
+                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
+                .OrderByDescending(x => x.CheckedAt).ThenByDescending(x => x.Id)
+                .Select(x => x.Id).First())
             .ToListAsync(cancellationToken);
 
-        return snapshots.GroupBy(s => s.MonitoredDomainId).ToDictionary(g => g.Key, g => g.First());
-    }
-
-    public async Task<Dictionary<Guid, DomainRegistrationSnapshot>> LatestRegistrationAsync(
-        CancellationToken cancellationToken, Guid? organizationId = null)
-    {
-        var snapshots = await dbContext.DomainRegistrationSnapshots
-            .Where(s => organizationId == null || dbContext.MonitoredDomains.Any(
-                d => d.Id == s.MonitoredDomainId && d.OrganizationId == organizationId))
-            .Where(s => s.CheckedAt == dbContext.DomainRegistrationSnapshots
-                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
-                .Max(x => x.CheckedAt))
-            .ToListAsync(cancellationToken);
-
-        return snapshots.GroupBy(s => s.MonitoredDomainId).ToDictionary(g => g.Key, g => g.First());
+        return new DomainListMonitoringResults(
+            latestSsl.ToDictionary(s => s.MonitoredDomainId),
+            latestRegistration.ToDictionary(s => s.MonitoredDomainId));
     }
 
     public async Task<DomainMonitoringDetail?> GetDetailAsync(Guid domainId, CancellationToken cancellationToken)
@@ -78,17 +107,20 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
         }
 
         var ssl = await dbContext.SslCertificateSnapshots
+            .AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId)
             .OrderByDescending(s => s.CheckedAt)
             .Take(HistorySize)
             .ToListAsync(cancellationToken);
         var dns = await dbContext.DnsRecordSnapshots
+            .AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId)
             .OrderByDescending(s => s.CheckedAt)
             .Take(HistorySize)
             .ToListAsync(cancellationToken);
 
         var registration = await dbContext.DomainRegistrationSnapshots
+            .AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId)
             .OrderByDescending(s => s.CheckedAt)
             .Take(HistorySize)
@@ -101,68 +133,85 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
     public async Task<Dashboard> GetDashboardAsync(CancellationToken cancellationToken, Guid? organizationId = null)
     {
         var now = timeProvider.GetUtcNow();
+        var critical = now.AddDays(ExpirationEvaluator.CriticalDays);
+        var warning = now.AddDays(ExpirationEvaluator.WarningDays);
+        var notice = now.AddDays(ExpirationEvaluator.NoticeDays);
         var organizationCount = await dbContext.Organizations.CountAsync(o => organizationId == null || o.Id == organizationId, cancellationToken);
-        var allDomains = await domains.ListAsync(cancellationToken, organizationId);
-        var latest = await LatestSslAsync(cancellationToken, organizationId);
+        var visible = dbContext.MonitoredDomains.AsNoTracking().Where(d => organizationId == null || d.OrganizationId == organizationId);
+        var domainCount = await visible.CountAsync(cancellationToken);
+        var sslRows = from domain in visible
+                      from snapshot in dbContext.SslCertificateSnapshots.AsNoTracking()
+                          .Where(s => s.MonitoredDomainId == domain.Id)
+                          .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id)
+                          .Take(1).DefaultIfEmpty()
+                      let status = snapshot == null ? SslStatus.NotChecked
+                          : !snapshot.Succeeded || snapshot.NotAfter == null ? SslStatus.Unreachable
+                          : snapshot.NotAfter <= now ? SslStatus.Expired
+                          : !snapshot.ChainValid || !snapshot.HostnameMatches ? SslStatus.Invalid
+                          : snapshot.NotAfter <= critical ? SslStatus.Critical
+                          : snapshot.NotAfter <= warning ? SslStatus.Warning
+                          : snapshot.NotAfter <= notice ? SslStatus.Notice : SslStatus.Valid
+                      select new
+                      {
+                          Domain = domain,
+                          Status = status,
+                          CheckedAt = (DateTimeOffset?)snapshot.CheckedAt,
+                          NotAfter = snapshot.Succeeded ? snapshot.NotAfter : null,
+                      };
 
-        var rows = allDomains
-            .Where(d => d.IsEnabled)
-            .Select(d =>
-            {
-                latest.TryGetValue(d.Id, out var snapshot);
-                var notAfter = snapshot?.Succeeded == true ? snapshot.NotAfter : null;
-                return new DashboardDomain(
-                    d.Id, d.Hostname, d.Port, d.OrganizationName, SslStatusEvaluator.Evaluate(snapshot, now), notAfter,
-                    notAfter is { } na ? ExpirationEvaluator.DaysRemaining(na, now) : null, d.OrganizationId);
-            })
-            .ToList();
+        var active = sslRows.Where(r => r.Domain.IsEnabled);
+        var totals = await active.GroupBy(r => r.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count, cancellationToken);
+        var counts = Enum.GetValues<SslStatus>().ToDictionary(s => s, s => totals.GetValueOrDefault(s));
 
-        var counts = Enum.GetValues<SslStatus>().ToDictionary(s => s, s => rows.Count(r => r.Status == s));
-        var needingAttention = rows
-            .Where(r => r.Status != SslStatus.Valid)
-            .OrderBy(r => r.Status)
-            .ThenBy(r => r.NotAfter)
+        var attentionRows = await (from r in active
+                                   join o in dbContext.Organizations on r.Domain.OrganizationId equals o.Id
+                                   where r.Status != SslStatus.Valid
+                                   orderby r.Status, r.NotAfter, r.Domain.Id
+                                   select new { r.Domain.Id, r.Domain.Hostname, r.Domain.Port, o.Name, r.Status, r.NotAfter, OrganizationId = o.Id })
             .Take(DashboardListSize)
+            .ToListAsync(cancellationToken);
+        var needingAttention = attentionRows.Select(r => new DashboardDomain(
+            r.Id, r.Hostname, r.Port, r.Name, r.Status, r.NotAfter,
+            r.NotAfter is { } notAfter ? ExpirationEvaluator.DaysRemaining(notAfter, now) : null, r.OrganizationId))
             .ToList();
 
-        var hostnames = allDomains.ToDictionary(d => d.Id, d => d.Hostname);
-        var latestChecks = latest.Values
-            .OrderByDescending(s => s.CheckedAt)
+        var latestChecks = await sslRows.Where(r => r.CheckedAt != null)
+            .OrderByDescending(r => r.CheckedAt).ThenBy(r => r.Domain.Id)
             .Take(DashboardListSize)
-            .Select(s => new DashboardCheck(s.MonitoredDomainId, hostnames[s.MonitoredDomainId], s.CheckedAt, SslStatusEvaluator.Evaluate(s, now)))
-            .ToList();
-
-        var dnsChanges = (await dbContext.DnsRecordSnapshots
-                .Where(s => s.Changes.Length > 0 && (organizationId == null || dbContext.MonitoredDomains.Any(
-                    d => d.Id == s.MonitoredDomainId && d.OrganizationId == organizationId)))
-                .OrderByDescending(s => s.CheckedAt)
-                .Take(DashboardListSize)
-                .ToListAsync(cancellationToken))
-            .Where(s => hostnames.ContainsKey(s.MonitoredDomainId))
-            .Select(s => new DashboardDnsChange(s.MonitoredDomainId, hostnames[s.MonitoredDomainId], s.CheckedAt, s.Changes))
-            .ToList();
-
-        var latestRegistrations = await LatestRegistrationAsync(cancellationToken, organizationId);
-        var registrations = allDomains
-            .Where(d => d.IsEnabled && latestRegistrations.TryGetValue(d.Id, out var r) && r is { Succeeded: true, ExpiresAt: not null })
-            .Select(d =>
-            {
-                var expiresAt = latestRegistrations[d.Id].ExpiresAt!.Value;
-                return new DashboardRegistration(
-                    d.Id, d.RegistrableDomain, d.OrganizationName, expiresAt,
-                    ExpirationEvaluator.DaysRemaining(expiresAt, now), ExpirationEvaluator.Evaluate(expiresAt, now), d.OrganizationId);
-            })
-            .Where(r => r.Severity != ExpirationSeverity.Valid)
-            .OrderBy(r => r.ExpiresAt)
+            .Select(r => new DashboardCheck(r.Domain.Id, r.Domain.Hostname, r.CheckedAt!.Value, r.Status))
+            .ToListAsync(cancellationToken);
+        var dnsChanges = await (from snapshot in dbContext.DnsRecordSnapshots.AsNoTracking()
+                                join domain in visible on snapshot.MonitoredDomainId equals domain.Id
+                                where snapshot.Changes.Length > 0
+                                orderby snapshot.CheckedAt descending, snapshot.Id descending
+                                select new DashboardDnsChange(domain.Id, domain.Hostname, snapshot.CheckedAt, snapshot.Changes))
             .Take(DashboardListSize)
+            .ToListAsync(cancellationToken);
+
+        var expiryRows = await (from domain in visible
+                                join org in dbContext.Organizations on domain.OrganizationId equals org.Id
+                                where domain.IsEnabled
+                                from snapshot in dbContext.DomainRegistrationSnapshots.AsNoTracking()
+                                    .Where(s => s.MonitoredDomainId == domain.Id)
+                                    .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id)
+                                    .Take(1)
+                                where snapshot.Succeeded && snapshot.ExpiresAt <= notice
+                                orderby snapshot.ExpiresAt, domain.Id
+                                select new { domain.Id, domain.RegistrableDomain, org.Name, ExpiresAt = snapshot.ExpiresAt!.Value, OrganizationId = org.Id })
+            .Take(DashboardListSize)
+            .ToListAsync(cancellationToken);
+        var registrations = expiryRows.Select(r => new DashboardRegistration(
+            r.Id, r.RegistrableDomain, r.Name, r.ExpiresAt, ExpirationEvaluator.DaysRemaining(r.ExpiresAt, now),
+            ExpirationEvaluator.Evaluate(r.ExpiresAt, now), r.OrganizationId))
             .ToList();
-        var pendingChecks = await dbContext.MonitoredDomains.CountAsync(
-            d => d.CheckRequestedAt != null && (organizationId == null || d.OrganizationId == organizationId), cancellationToken);
+        var pendingChecks = await visible.CountAsync(d => d.CheckRequestedAt != null, cancellationToken);
 
         var openAlerts = await alerts.CountOpenAsync(cancellationToken, organizationId);
-        var latestAlerts = (await alerts.ListAsync(null, unresolvedOnly: true, cancellationToken, organizationId)).Take(DashboardListSize).ToList();
+        var latestAlerts = await alerts.ListLatestAsync(DashboardListSize, organizationId, cancellationToken);
 
         return new Dashboard(
-            organizationCount, allDomains.Count, counts, needingAttention, latestChecks, dnsChanges, registrations, pendingChecks, openAlerts, latestAlerts);
+            organizationCount, domainCount, counts, needingAttention, latestChecks, dnsChanges, registrations, pendingChecks, openAlerts, latestAlerts);
     }
 }

@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+tests/
+.git/
+.vs/
+.idea/
+.env
+.env.*
+!.env.example
+secrets/
+*.pfx
+*.key
+*.pem

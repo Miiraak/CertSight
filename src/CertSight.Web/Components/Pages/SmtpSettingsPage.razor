@@ -94,67 +94,10 @@
 
     @if (configured)
     {
-        <h2 class="mt-4">Tester l'envoi</h2>
-        <p>Le Worker envoie le message en arrière-plan. Actualisez cette page pour connaître son état.</p>
-        @if (lastTest is not null)
-        {
-            <p>Dernier test : @StatusText(lastTest.Status, lastTest.LastFailure, lastTest.NextAttemptAt)</p>
-        }
-        <EditForm Model="TestInput" method="post" OnValidSubmit="SendTestAsync" FormName="test-smtp">
-            <DataAnnotationsValidator />
-            <ValidationSummary class="text-danger" role="alert" />
-            <div class="mb-3">
-                <label class="form-label" for="TestInput.Recipient">Adresse du destinataire du test</label>
-                <InputText @bind-Value="TestInput.Recipient" id="TestInput.Recipient" type="email" class="form-control" />
-                <ValidationMessage For="() => TestInput.Recipient" class="text-danger" />
-            </div>
-            <button type="submit" class="btn btn-outline-primary">Envoyer un e-mail de test</button>
-        </EditForm>
+        <SmtpTestForm LastTest="lastTest" Send="SendTestAsync" />
     }
 
-    <h2 class="mt-4">Derniers envois</h2>
-    @if (history.Count == 0)
-    {
-        <p>Aucun message pour l'instant.</p>
-    }
-    else
-    {
-        @if (failedCount > 0)
-        {
-            <form method="post" class="mb-3" @formname="retry-notifications" @onsubmit="RetryAsync">
-                <AntiforgeryToken />
-                <span class="me-2">@failedCount message(s) en échec.</span>
-                <button type="submit" class="btn btn-sm btn-outline-primary">Réessayer maintenant</button>
-            </form>
-        }
-        <div class="table-responsive">
-            <table class="table align-middle">
-                <thead>
-                    <tr>
-                        <th scope="col">Créé le</th>
-                        <th scope="col">Origine</th>
-                        <th scope="col">Destinataire</th>
-                        <th scope="col">Objet</th>
-                        <th scope="col">Tentatives</th>
-                        <th scope="col">État</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in history)
-                    {
-                        <tr>
-                            <td>@item.CreatedAt.ToLocalTime().ToString("g")</td>
-                            <td>@(item.OrganizationName ?? "Test")</td>
-                            <td>@item.Recipient</td>
-                            <td>@item.Subject</td>
-                            <td>@item.AttemptCount</td>
-                            <td>@StatusText(item.Status, item.LastFailure, item.NextAttemptAt)</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+    <SmtpDeliveryHistory History="history" FailedCount="failedCount" Retry="RetryAsync" />
 
     @if (configured)
     {
@@ -187,14 +130,10 @@
     [SupplyParameterFromForm(FormName = "save-smtp")]
     private InputModel Input { get; set; } = default!;
 
-    [SupplyParameterFromForm(FormName = "test-smtp")]
-    private TestModel TestInput { get; set; } = default!;
-
     protected override async Task OnInitializedAsync()
     {
         var settingsPosted = Input is not null;
         Input ??= new();
-        TestInput ??= new();
         await LoadAsync(fillForm: !settingsPosted);
     }
 
@@ -243,9 +182,9 @@
         await LoadAsync(fillForm: false);
     }
 
-    private async Task SendTestAsync()
+    private async Task SendTestAsync(string recipient)
     {
-        switch (await Outbox.QueueTestAsync(TestInput.Recipient, HttpContext.RequestAborted))
+        switch (await Outbox.QueueTestAsync(recipient, HttpContext.RequestAborted))
         {
             case NotificationTestResult.Queued:
                 success = "Message de test mis en file pour le Worker.";
@@ -284,41 +223,6 @@
         }
 
         await LoadAsync(fillForm: true);
-    }
-
-    private static string StatusText(NotificationStatus status, NotificationFailure? failure, DateTimeOffset nextAttemptAt) => status switch
-    {
-        NotificationStatus.Sent => "envoyé.",
-        NotificationStatus.Pending => "en attente d'envoi par le Worker.",
-        NotificationStatus.Retrying =>
-            $"échec ({FailureText(failure)}), nouvelle tentative prévue à {nextAttemptAt.ToLocalTime():g}.",
-        NotificationStatus.Abandoned => $"abandonné ({FailureText(failure)}).",
-        _ => "",
-    };
-
-    private static string FailureText(NotificationFailure? failure) => failure switch
-    {
-        NotificationFailure.SmtpNotConfigured => "aucun serveur SMTP configuré",
-        NotificationFailure.HostRejected => "serveur introuvable ou adresse privée refusée",
-        NotificationFailure.ConnectionFailed => "connexion au serveur impossible",
-        NotificationFailure.TlsFailed => "certificat TLS du serveur refusé ou chiffrement incorrect",
-        NotificationFailure.UnsupportedByServer => "chiffrement ou authentification non pris en charge par le serveur",
-        NotificationFailure.AuthenticationFailed => "identifiant ou mot de passe refusé",
-        NotificationFailure.PasswordUnreadable => "mot de passe illisible par le Worker : vérifier le dossier de clés partagé",
-        NotificationFailure.SenderRejected => "adresse de l'expéditeur refusée",
-        NotificationFailure.RecipientRejected => "destinataire refusé par le serveur",
-        NotificationFailure.MessageRejected => "message refusé par le serveur",
-        NotificationFailure.ProtocolError => "réponse inattendue du serveur",
-        NotificationFailure.Timeout => "délai dépassé",
-        _ => "erreur inconnue, voir les journaux du Worker",
-    };
-
-    private sealed class TestModel
-    {
-        [Required(ErrorMessage = "L'adresse du destinataire est obligatoire.")]
-        [EmailAddress(ErrorMessage = "L'adresse du destinataire n'est pas valide.")]
-        [StringLength(EmailAddressValidator.MaxLength, ErrorMessage = "L'adresse est trop longue.")]
-        public string Recipient { get; set; } = "";
     }
 
     private sealed class InputModel

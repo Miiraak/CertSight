@@ -1,0 +1,85 @@
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Infrastructure.Monitoring
+
+<h2 class="mt-4">Fonctionnalités du compte</h2>
+<div class="row">
+    <div class="col-lg-6">
+        <EditForm Model="FeaturesInput" method="post" OnValidSubmit="SubmitAsync" FormName="save-features">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-check mb-2">
+                <InputCheckbox @bind-Value="FeaturesInput.NotificationsEnabled" id="FeaturesInput.NotificationsEnabled" class="form-check-input" />
+                <label class="form-check-label" for="FeaturesInput.NotificationsEnabled">Activer les notifications d'alerte par e-mail</label>
+            </div>
+            <p class="form-text">Les messages en attente sont suspendus si cette option est désactivée. Les e-mails de test restent disponibles.</p>
+            <div class="mb-3">
+                <label for="FeaturesInput.RetentionMode" class="form-label">Purge automatique de l'historique</label>
+                <InputSelect @bind-Value="FeaturesInput.RetentionMode" id="FeaturesInput.RetentionMode" class="form-select">
+                    <option value="@RetentionMode.Server">Utiliser la configuration du serveur</option>
+                    <option value="@RetentionMode.Enabled">Activer avec une durée personnalisée</option>
+                    <option value="@RetentionMode.Disabled">Désactiver la purge</option>
+                </InputSelect>
+            </div>
+            <div class="mb-3">
+                <label for="FeaturesInput.RetentionDays" class="form-label">Durée personnalisée de conservation (jours)</label>
+                <InputNumber @bind-Value="FeaturesInput.RetentionDays" id="FeaturesInput.RetentionDays" class="form-control" step="any" />
+                <ValidationMessage For="() => FeaturesInput.RetentionDays" class="text-danger" />
+            </div>
+            <button type="submit" class="btn btn-primary">Enregistrer les fonctionnalités</button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public MonitoringFeatureValues Features { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public EventCallback<MonitoringFeatureValues> Save { get; set; }
+
+    [SupplyParameterFromForm(FormName = "save-features")]
+    private FeatureModel FeaturesInput { get; set; } = default!;
+
+    protected override void OnInitialized() => FeaturesInput ??= new()
+    {
+        NotificationsEnabled = Features.NotificationsEnabled,
+        RetentionMode = Features.RetentionPeriodOverride switch
+        {
+            null => RetentionMode.Server,
+            var configured when configured <= TimeSpan.Zero => RetentionMode.Disabled,
+            _ => RetentionMode.Enabled,
+        },
+        RetentionDays = Features.RetentionPeriodOverride is { } period && period > TimeSpan.Zero
+            ? (decimal)period.TotalDays : 90,
+    };
+
+    private Task SubmitAsync()
+    {
+        var retention = FeaturesInput.RetentionMode switch
+        {
+            RetentionMode.Server => (TimeSpan?)null,
+            RetentionMode.Enabled => TimeSpan.FromDays((double)FeaturesInput.RetentionDays),
+            RetentionMode.Disabled => TimeSpan.Zero,
+            _ => throw new InvalidOperationException("Unsupported retention mode."),
+        };
+        return Save.InvokeAsync(new(FeaturesInput.NotificationsEnabled, retention));
+    }
+
+    private enum RetentionMode
+    {
+        Server,
+        Enabled,
+        Disabled,
+    }
+
+    private sealed class FeatureModel
+    {
+        public bool NotificationsEnabled { get; set; }
+
+        [EnumDataType(typeof(RetentionMode), ErrorMessage = "Choisissez un mode de conservation valide.")]
+        public RetentionMode RetentionMode { get; set; }
+
+        [Range(typeof(decimal), "0.000001", "36500", ErrorMessage = "La durée doit être comprise entre {1} et {2} jours.")]
+        public decimal RetentionDays { get; set; } = 90;
+    }
+}

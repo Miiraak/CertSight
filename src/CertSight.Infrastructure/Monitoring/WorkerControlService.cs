@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace CertSight.Infrastructure.Monitoring;
 
 /// <summary>
-/// Orders to the shared Worker, issued only by the elevated local console (docs/security.md §5).
+/// Orders to the shared Worker, issued by the server administrator in the Web application (docs/security.md §5).
 /// </summary>
 public sealed partial class WorkerControlService(CertSightDbContext dbContext, TimeProvider timeProvider, ILogger<WorkerControlService> logger)
 {
@@ -20,7 +20,7 @@ public sealed partial class WorkerControlService(CertSightDbContext dbContext, T
     public Task ResumeAsync(Guid? actorId, CancellationToken cancellationToken) =>
         ChangeAsync("resumed", actorId, c => c.Resume(), cancellationToken);
 
-    /// <summary>The Worker stops; its service manager (systemd, Windows service) starts it again.</summary>
+    /// <summary>The Worker stops; Docker Compose restarts its container according to the configured restart policy.</summary>
     public Task RequestRestartAsync(Guid? actorId, CancellationToken cancellationToken) =>
         ChangeAsync("restart requested", actorId, c => c.RequestRestart(timeProvider.GetUtcNow()), cancellationToken);
 

@@ -1,0 +1,95 @@
+@page "/domains/import"
+@attribute [Authorize(Policy = AuthorizationPolicies.RequireMspOperator)]
+@using CertSight.Core.Tenancy
+@using CertSight.Infrastructure.Monitoring
+@inject DomainService Domains
+
+<PageTitle>Importer des domaines</PageTitle>
+
+<div class="page-header">
+    <h1>Importer des domaines</h1>
+</div>
+
+<p id="import-help">
+    Collez jusqu'à @DomainService.MaxImportRows lignes sans en-tête, au format <code>hôte[:port];organisation</code>.
+    Utilisez le nom exact de l'organisation. Sans port indiqué, CertSight utilise le port 443.
+</p>
+
+@if (result?.Imported > 0)
+{
+    <div class="alert alert-success" role="status">@result.Imported domaine(s) importé(s).</div>
+}
+else if (result?.Error is { } error)
+{
+    <div class="alert alert-danger" role="alert">@DomainMessages.For(error)</div>
+}
+else if (result is { CanImport: false })
+{
+    <div class="alert alert-warning" role="alert">Corrigez toutes les lignes en erreur avant d'importer.</div>
+}
+
+<form method="post" @formname="import-domains" @onsubmit="SubmitAsync">
+    <AntiforgeryToken />
+    <label for="import-rows" class="form-label">Domaines à importer</label>
+    <textarea id="import-rows" name="Rows" class="form-control mb-3" rows="8" required
+              maxlength="@DomainService.MaxImportLength" aria-describedby="import-help">@Rows</textarea>
+    <button type="submit" name="Apply" value="false" class="btn btn-outline-primary">Vérifier les lignes</button>
+    @if (result is { CanImport: true, Imported: 0 })
+    {
+        <button type="submit" name="Apply" value="true" class="btn btn-primary">Importer @result.Lines.Count domaine(s)</button>
+    }
+    <a href="domains" class="btn btn-link">Retour aux domaines</a>
+</form>
+
+@if (result is { Lines.Count: > 0, Imported: 0 })
+{
+    <div class="table-responsive mt-3">
+        <table class="table">
+            <caption>Aperçu de l'import</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Ligne</th>
+                    <th scope="col">Hôte</th>
+                    <th scope="col">Port</th>
+                    <th scope="col">Organisation</th>
+                    <th scope="col">Validation</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var line in result.Lines)
+                {
+                    <tr>
+                        <td>@line.Number</td>
+                        <td>@line.Address</td>
+                        <td>@(line.Error is DomainImportLineError.Format or DomainImportLineError.Hostname or DomainImportLineError.Port ? "—" : line.Port.ToString())</td>
+                        <td>@line.Organization</td>
+                        <td>@DomainMessages.For(line)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private DomainImportResult? result;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private string? Rows { get; set; }
+
+    [SupplyParameterFromForm]
+    private bool Apply { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        var token = HttpContext.RequestAborted;
+        result = Apply ? await Domains.ImportAsync(Rows, token) : await Domains.PreviewImportAsync(Rows, token);
+        if (result.Imported > 0)
+        {
+            Rows = null;
+        }
+    }
+}

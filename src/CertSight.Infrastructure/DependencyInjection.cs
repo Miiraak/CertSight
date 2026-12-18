@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace CertSight.Infrastructure;
 
@@ -22,16 +23,12 @@ public static class DependencyInjection
 
     public static IServiceCollection AddCertSightDatabase(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString(ConnectionStringName);
+        var connectionString = GetConnectionString(configuration);
         var keysPath = configuration["DataProtection:KeysPath"];
         var protection = services.AddDataProtection();
         if (!string.IsNullOrWhiteSpace(keysPath))
         {
             protection.SetApplicationName("CertSight").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
-            if (OperatingSystem.IsWindows())
-            {
-                protection.ProtectKeysWithDpapi(protectToLocalMachine: true);
-            }
         }
 
         // Validated when the host starts, not at registration: EF Core design-time tools
@@ -55,6 +52,39 @@ public static class DependencyInjection
         return services;
     }
 
+    private static string? GetConnectionString(IConfiguration configuration)
+    {
+        var configured = configuration.GetConnectionString(ConnectionStringName);
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured;
+        }
+
+        var host = configuration["POSTGRES_HOST"];
+        var database = configuration["POSTGRES_DB"];
+        var username = configuration["POSTGRES_USER"];
+        var password = configuration["POSTGRES_PASSWORD"];
+        if (string.IsNullOrWhiteSpace(password) && configuration["POSTGRES_PASSWORD_FILE"] is { Length: > 0 } passwordFile)
+        {
+            password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
+        }
+
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(database)
+            || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            return null;
+        }
+
+        return new NpgsqlConnectionStringBuilder
+        {
+            Host = host,
+            Port = int.TryParse(configuration["POSTGRES_PORT"], out var port) ? port : 5432,
+            Database = database,
+            Username = username,
+            Password = password,
+        }.ConnectionString;
+    }
+
     public static IServiceCollection AddCertSightMonitoring(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
@@ -75,7 +105,7 @@ public static class DependencyInjection
         {
             var options = provider.GetRequiredService<IOptions<MonitoringOptions>>();
             return new RdapChecker(
-                new HttpClient(CreateRdapHandler(options, provider.GetRequiredService<ServerNetworkPolicy>())),
+                new HttpClient(CreateRdapHandler(provider.GetRequiredService<ServerNetworkPolicy>())),
                 options, provider.GetRequiredService<TimeProvider>());
         });
         services.AddScoped<AlertService>();
@@ -95,17 +125,15 @@ public static class DependencyInjection
         return services;
     }
 
-    internal static SocketsHttpHandler CreateRdapHandler(IOptions<MonitoringOptions> options, ServerNetworkPolicy? networkPolicy = null) => new()
+    internal static SocketsHttpHandler CreateRdapHandler(ServerNetworkPolicy networkPolicy) => new()
     {
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 3,
-        PooledConnectionLifetime = networkPolicy is null ? TimeSpan.FromMinutes(10) : TimeSpan.Zero,
+        PooledConnectionLifetime = TimeSpan.Zero,
         UseProxy = false,
         ConnectCallback = async (context, cancellationToken) =>
         {
-            var allowPrivate = networkPolicy is null
-                ? options.Value.AllowPrivateAddresses
-                : await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
+            var allowPrivate = await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
             var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, allowPrivate, cancellationToken);
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try

@@ -1,0 +1,50 @@
+@using CertSight.Core.Monitoring
+
+<section class="panel mb-3">
+    <div class="panel-title"><h2>Enregistrement du nom de domaine (RDAP)</h2></div>
+    <div class="panel-body">
+        @if (Snapshot is not { } registration)
+        {
+            <p>Aucun contrôle pour le moment.</p>
+        }
+        else
+        {
+            <p>Domaine <strong>@RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")</p>
+            @if (!registration.Succeeded)
+            {
+                <div class="alert alert-warning" role="alert">@registration.Error</div>
+            }
+            else
+            {
+                <dl class="row">
+                    <dt class="col-sm-3">Registraire</dt><dd class="col-sm-9">@(registration.Registrar ?? "Non disponible")</dd>
+                    <dt class="col-sm-3">Création</dt><dd class="col-sm-9">@(registration.RegisteredAt?.ToString("d") ?? "Non disponible")</dd>
+                    <dt class="col-sm-3">Expiration</dt>
+                    <dd class="col-sm-9">
+                        @if (registration.ExpiresAt is { } expiresAt)
+                        {
+                            @expiresAt.ToString("d")
+                            <span> (@ExpirationEvaluator.DaysRemaining(expiresAt, Now) jours restants)</span>
+                        }
+                        else
+                        {
+                            <span>Non disponible (certains registres, comme ceux de .ch et .li, ne publient pas la date d'expiration)</span>
+                        }
+                    </dd>
+                    <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
+                </dl>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public DomainRegistrationSnapshot? Snapshot { get; set; }
+
+    [Parameter, EditorRequired]
+    public string RegistrableDomain { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+}

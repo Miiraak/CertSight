@@ -1,6 +1,6 @@
 # Sécurité — CertSight
 
-Ce document détaille les exigences de sécurité du [document de conception](conception.md) (§8). Il sert de référence pendant le développement et de grille pour la revue de sécurité du Sprint 06.
+Ce document détaille les exigences de sécurité du [document de conception](conception.md) (§8). Il sert de référence pendant le développement, la revue du Sprint 06 et la refonte Compose du Sprint 07.
 
 Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
 
@@ -66,7 +66,7 @@ Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
 En IPv6, seules les adresses de `2000::/3` sont admises, sauf `2001::/23`, `2001:db8::/32` et `2002::/16` qui sont refusées. Cette politique restrictive bloque notamment les adresses de traduction NAT64 et 6to4 ; les adresses IPv4 mappées sont évaluées selon les règles IPv4.
 
-L'autorisation des adresses privées et réservées est désactivée par défaut. Seul l'administrateur Windows local peut la modifier dans l'onglet **Réseau** de `CertSight-Serveur.exe`, avec confirmation pour l'activation ; ce choix est journalisé, partagé par tous les comptes MSP et prend le pas sur `Monitoring:AllowPrivateAddresses`. Aucun formulaire Web ne permet cette modification. La garde résout toujours le nom et connecte l'adresse retenue, mais ne bloque plus ces plages : cette option est réservée au laboratoire et aux réseaux de confiance. Une connexion déjà commencée peut se terminer après la désactivation ; chaque nouvelle connexion RDAP, y compris après redirection, relit la politique. Sans réglage enregistré, configurer `Monitoring:AllowPrivateAddresses` identiquement pour le Web et le Worker.
+L'autorisation des adresses privées et réservées est désactivée par défaut. Seul l'administrateur MSP du compte propriétaire peut la modifier dans **Paramètres → Fonctionnalités du serveur**, avec confirmation pour l'activation. Le choix est enregistré en base, journalisé et partagé par tous les comptes MSP ; il prévaut sur la valeur initiale `Monitoring__AllowPrivateAddresses` de Compose. La garde résout toujours le nom et connecte l'adresse retenue, mais ne bloque plus ces plages : cette option est réservée aux réseaux de confiance. Une connexion déjà commencée peut se terminer après la désactivation ; chaque nouvelle connexion RDAP, y compris après redirection, relit la politique. Sans réglage enregistré, le Web et le Worker utilisent la même valeur de configuration.
 
 ### 3.3. Ports et protocoles
 
@@ -88,18 +88,12 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 
 ## 4. Protection des secrets
 
-- Le mot de passe SMTP est chiffré avec ASP.NET Core Data Protection avant enregistrement et n'est jamais renvoyé à l'interface (champ « inchangé » si vide). Les clés Data Protection sont stockées dans un dossier protégé par les permissions du système de fichiers et, sous Windows, par DPAPI à l'échelle de la machine. L'authentification SMTP n'est effectuée qu'après établissement de TLS.
-- La chaîne de connexion PostgreSQL est fournie par variable d'environnement ou fichier de configuration non versionné, lisible uniquement par le compte de service.
+- Le mot de passe SMTP est chiffré avec ASP.NET Core Data Protection avant enregistrement et n'est jamais renvoyé à l'interface (champ « inchangé » si vide). Le volume persistant `certsight-keys` est monté en lecture-écriture au même chemin par le Web et le Worker ; protéger ce volume et ses sauvegardes. Les clés ne sont pas chiffrées au repos par Compose.
+- La chaîne de connexion PostgreSQL est construite au démarrage depuis les variables de configuration Compose. Le mot de passe se configure dans `.env` ou dans un fichier de secret monté par `compose.secrets.yaml`. Restreindre l'accès au fichier `.env`, au secret et aux sauvegardes.
 - Aucun secret n'est écrit dans les logs ; les objets de configuration sensibles ne sont pas journalisés.
-- Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration (utilisateurs, organisations, domaines, paramètres, console serveur).
+- Journalisation structurée (`LoggerMessage`) des opérations importantes, identifiées par leurs identifiants (utilisateur, compte MSP, domaine, alerte) et jamais par une adresse e-mail ou un mot de passe : tentatives de connexion (réussite, échec, verrouillage, compte désactivé), contrôles de domaine, alertes levées, escaladées, acquittées ou résolues, modifications d'administration.
 - Aucun secret réel n'est versionné ; en développement, utiliser `dotnet user-secrets`.
-- En mode HTTPS local optionnel, la clé privée est conservée dans un PFX chiffré,
-  hors du dossier public, avec accès limité au compte de service Web
-  (nouveaux fichiers `600` sous Linux, ACL à configurer sous Windows).
-  Sous Windows, Schannel nécessite aussi une clé importée dans le profil du
-  compte de service ; elle est supprimée lors de la libération du certificat.
-  Son mot de passe reste dans la configuration protégée. Seul le certificat
-  public est exportable par l'interface ; le Worker ne lit pas ce fichier.
+- En production, terminer le HTTPS dans Nginx Proxy Manager (mode recommandé) ou monter un certificat PEM et sa clé privée en lecture seule avec `compose.tls.yaml`. CertSight ne crée ni ne renouvelle de certificats. Dans le mode PEM, limiter les permissions sur les fichiers hôte et les rendre lisibles uniquement par l'UID du Web ; redémarrer Web après chaque renouvellement. Le mode NPM n'expose aucun port Web sur l'hôte. En mode PEM, l'adresse de publication est limitée à la boucle locale par défaut ; toute exposition réseau doit être réservée au proxy par le pare-feu.
 
 ---
 
@@ -107,7 +101,7 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 
 - ASP.NET Core Identity : mots de passe de 12 caractères minimum, verrouillage après 5 échecs pendant 15 minutes.
 - Cookies `Secure`, `HttpOnly`, `SameSite=Lax` ; HTTPS obligatoire (HSTS en production).
-- Derrière un reverse proxy local, les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto` ne sont acceptés que depuis les adresses de boucle locale ; le proxy doit conserver l'en-tête `Host`.
+- Derrière un reverse proxy, les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto` ne sont acceptés que depuis les adresses déclarées par `ForwardedHeaders__KnownProxies__0` ou `ForwardedHeaders__KnownNetworks__0`. Seules les adresses de boucle locale sont approuvées par défaut ; le proxy doit conserver l'en-tête `Host`.
 - Protection antiforgery active sur tous les formulaires.
 - Les opérations d'administration (création, désactivation, déverrouillage, réinitialisation de mot de passe, fermeture des sessions, changement de rôle, suppression d'utilisateurs, renommage du compte, paramètres de surveillance) sont réservées au rôle `MspAdmin` et journalisées.
 - Toute page exige un utilisateur authentifié (`[Authorize]` sur les pages et politique de repli sur les autres points de terminaison). Seules les pages de connexion, d'inscription, d'accès refusé, de verrouillage et d'erreur sont `[AllowAnonymous]` ; un test fait échouer la CI si une autre page l'est.
@@ -117,7 +111,7 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 |---|---|
 | `RequireMspAdmin` | Rôle `MspAdmin` |
 | `RequireMspOperator` | Rôle `MspAdmin` ou `MspOperator` |
-| `RequireServerAdmin` | Rôle `MspAdmin` **et** appartenance au plus ancien compte MSP (propriétaire de l'installation) : état et diagnostic `/admin/server`, inscription au service dans **Paramètres** |
+| `RequireServerAdmin` | Rôle `MspAdmin` **et** appartenance au plus ancien compte MSP (propriétaire de l'installation) : état, diagnostic et actions Worker `/admin/server`, paramètres globaux dans **Paramètres** |
 | `RequireOrganizationAccess` | Ressource : identifiant de l'organisation. Rôles MSP : organisation de leur compte MSP. `ClientUser` : organisation d'un de ses `OrganizationMembership` |
 
 - Le cookie d'authentification porte le `MspAccountId` de l'utilisateur (claim `certsight:msp_account_id`) et ses rôles.
@@ -125,33 +119,16 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 - L'administrateur MSP crée les autres utilisateurs avec un mot de passe initial. L'utilisateur doit le changer à sa première connexion : tant qu'il ne l'a pas fait, toute page le redirige vers `/Account/ChangePassword`.
 - Un utilisateur désactivé ne peut plus se connecter ; la connexion affiche le même message qu'un mot de passe incorrect. Ses sessions ouvertes sont revalidées chaque minute et fermées au plus tard une minute après la désactivation. Un administrateur ne peut pas désactiver son propre compte.
 - Une réinitialisation de mot de passe par un administrateur impose un changement à la prochaine connexion. « Fermer les sessions » invalide les cookies existants de l'utilisateur. Un administrateur ne peut pas agir sur son propre compte, ni modifier ou supprimer un autre administrateur.
-- Le Web n'expose aucun ordre Worker, réglage réseau, contrôle de service ou
-  gestion de certificat, même à l'administrateur du compte propriétaire.
-  Les anciens formulaires sont rejetés ; les anciennes routes de certificat
-  ne sont plus publiées. L'état synthétique et le diagnostic restent
-  protégés par `RequireServerAdmin`, avec antiforgery pour le diagnostic.
-- `CertSight-Serveur.exe` exige une élévation UAC et vérifie aussi le rôle
-  administrateur Windows au démarrage. Il contrôle uniquement les services
-  locaux `CertSightWeb` et `CertSightWorker` ; aucun port d'administration
-  supplémentaire n'est ouvert. Les opérations locales sont journalisées
-  dans le journal Windows Application avec le SID de l'auteur, sans secrets.
-  Les ordres et la politique réseau sont transmis par PostgreSQL, sans
-  contournement des filtres de locataire.
-- La gestion du certificat HTTPS local et l'export du certificat public sont
-  exclusivement locaux. Le Web doit être arrêté pour le renouvellement,
-  puis redémarré pour charger le nouveau fichier. La génération exige une
-  confirmation du remplacement. Les noms DNS et IP ne sont jamais
-  résolus. Un certificat auto-signé ne prouve pas l'identité du serveur :
-  vérifier son empreinte par un canal de confiance avant de l'approuver sur
-  les postes, et renouveler cette approbation après chaque remplacement.
+- Les routes d'administration et les formulaires sont protégés par `RequireServerAdmin` et antiforgery. Les ordres Worker sont écrits en base ; aucune API de contrôle de l'hôte ou des conteneurs n'est exposée.
+- Le TLS de production est terminé au reverse proxy, sauf si l'exploitant choisit le mode PEM direct. Les adresses de proxy de confiance sont configurées explicitement ; ne pas approuver tous les réseaux (`0.0.0.0/0`). Le reverse proxy doit être le seul accès public au Web.
 - Les journaux d'administration indiquent l'utilisateur concerné, l'auteur et le compte MSP par leurs identifiants, sans adresse e-mail ni mot de passe.
 
 ---
 
 ## 6. Chaîne logicielle
 
-- La CI échoue si un paquet NuGet direct ou transitif présente une vulnérabilité connue.
+- La CI échoue si un paquet NuGet direct ou transitif présente une vulnérabilité connue ; les images publiées sont analysées pour les vulnérabilités corrigibles élevées et critiques.
 - Les alertes et mises à jour de sécurité Dependabot doivent être activées dans les paramètres du dépôt ; leur état nécessite une vérification par un administrateur.
 - Dependabot met à jour les paquets NuGet et les actions GitHub chaque semaine.
 - Les actions GitHub sont épinglées par SHA de commit ; les workflows disposent des permissions minimales.
-- Les artefacts de release sont accompagnés de leurs sommes de contrôle SHA-256.
+- Les images de release sont publiées avec SBOM et attestation de provenance.

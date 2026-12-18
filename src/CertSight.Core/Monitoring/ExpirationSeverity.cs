@@ -18,13 +18,17 @@ public enum ExpirationSeverity
 
 public static class ExpirationEvaluator
 {
+    public const int CriticalDays = 7;
+    public const int WarningDays = 14;
+    public const int NoticeDays = 30;
+
     public static ExpirationSeverity Evaluate(DateTimeOffset notAfter, DateTimeOffset now)
     {
         var remaining = notAfter - now;
         return remaining <= TimeSpan.Zero ? ExpirationSeverity.Expired
-            : remaining <= TimeSpan.FromDays(7) ? ExpirationSeverity.Critical
-            : remaining <= TimeSpan.FromDays(14) ? ExpirationSeverity.Warning
-            : remaining <= TimeSpan.FromDays(30) ? ExpirationSeverity.Notice
+            : remaining <= TimeSpan.FromDays(CriticalDays) ? ExpirationSeverity.Critical
+            : remaining <= TimeSpan.FromDays(WarningDays) ? ExpirationSeverity.Warning
+            : remaining <= TimeSpan.FromDays(NoticeDays) ? ExpirationSeverity.Notice
             : ExpirationSeverity.Valid;
     }
 

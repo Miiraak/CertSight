@@ -18,11 +18,12 @@ Ce document précise l'architecture décrite dans le [document de conception](co
 
 ```mermaid
 flowchart LR
-    U["Utilisateurs<br/>(navigateur)"] -->|HTTPS| WEB["CertSight.Web<br/>Blazor (rendu serveur)"]
+    U["Utilisateurs<br/>(navigateur)"] -->|HTTPS| RP["Reverse proxy<br/>certificat TLS"]
+    RP -->|HTTP| WEB["CertSight.Web<br/>Blazor (rendu serveur)"]
     WEB --> DB[("PostgreSQL")]
-    LOCAL["CertSight.Server<br/>Windows Forms, administrateur local"] --> DB
-    LOCAL --> SCM["Services Windows / configuration locale"]
     WRK["CertSight.Worker<br/>BackgroundService"] --> DB
+    ADM["Administrateur<br/>Web"] --> WEB
+    WEB -->|TLS, DNS, RDAP, SMTP| EXT["Services externes"]
     WRK -->|TLS| T1["Serveurs des domaines"]
     WRK -->|DNS| T2["Résolveurs DNS"]
     WRK -->|HTTPS| T3["Serveurs RDAP"]
@@ -32,8 +33,9 @@ flowchart LR
 - **CertSight.Web** et **CertSight.Worker** sont deux processus indépendants qui partagent la même base PostgreSQL.
 - Le Worker effectue les contrôles planifiés et envoie les e-mails SMTP mis en file en base.
 - L'interface web peut déclencher un contrôle immédiat (« Vérifier ») en réutilisant les services de contrôle d'`Infrastructure`.
-- Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats`. Seule l'application locale élevée écrit les ordres dans `WorkerControls`, lus toutes les 10 secondes. Le Web conserve les demandes de vérification métier, mais ne pilote aucun service système.
-- **CertSight.Server** est une application Windows Forms autonome, livrée sous le nom `CertSight-Serveur.exe`. Elle contrôle uniquement les deux services Windows locaux, lit leur configuration effective et réutilise `Infrastructure` pour les ordres Worker, la politique réseau et les certificats. Elle ne dépend ni du Web ni du Worker et n'expose aucun serveur HTTP.
+- Le Web et le Worker ne communiquent **jamais directement** : tout passe par la base. Le Worker écrit son état dans `WorkerHeartbeats` et lit les ordres d'administration dans `WorkerControls`, déposés par le Web et lus toutes les 10 secondes.
+- L'administrateur du compte propriétaire retrouve dans le Web le diagnostic, le paramétrage global et les actions prises en charge sur le Worker. Compose supervise le processus et le relance selon sa politique de redémarrage ; aucune API de contrôle du système n'est exposée.
+- La pile Compose contient PostgreSQL, le Web, le Worker et un service de migration. PostgreSQL est isolé sur le réseau interne ; le Web et le Worker ont chacun leur réseau de sortie, sans communication directe entre eux. Le service de migration, éphémère et sans port publié, utilise un réseau de sortie séparé.
 - Les écritures d'ordres sont sérialisées par verrou transactionnel PostgreSQL,
   y compris la création du premier enregistrement, pour préserver les ordres
   d'administrateurs agissant simultanément.
@@ -52,17 +54,17 @@ Directory.Packages.props         # Versions centralisées des paquets NuGet
 src/
   CertSight.Core/                # Domaine : entités, énumérations, interfaces, règles métier
   CertSight.Infrastructure/      # EF Core, Npgsql, Identity, contrôles SSL/DNS/RDAP, alertes, état du serveur
-  CertSight.Web/                 # Blazor, administration métier, état et diagnostic en lecture seule
+  CertSight.Web/                 # Blazor, administration métier et administration du serveur
   CertSight.Worker/              # Cycle de contrôle, signe de vie, ordres d'administration
-  CertSight.Server/              # Administration Windows locale élevée, CertSight-Serveur.exe
 tests/
   Directory.Build.props          # Paramètres communs des tests (xUnit v3, Microsoft.Testing.Platform)
   CertSight.Core.Tests/          # Tests unitaires des règles métier
   CertSight.Infrastructure.Tests/# Tests d'intégration (PostgreSQL, serveur TLS local…)
   CertSight.Web.Tests/           # Tests d'autorisation et d'isolation
-  CertSight.Server.Tests/        # Tests de la console locale, exécutés sous Windows uniquement
   CertSight.Architecture.Tests/  # Vérification des dépendances entre projets
 docs/                            # Documentation (français)
+Dockerfile                       # Images Web, Worker et bundle de migration
+compose.yaml                     # Pile de production Linux
 ```
 
 Ces chemins sont utilisés par les workflows GitHub Actions (`.github/workflows/`). Tout changement de structure doit y être répercuté.
@@ -78,16 +80,14 @@ flowchart BT
     WEB --> INFRA
     WRK["CertSight.Worker"] --> CORE
     WRK --> INFRA
-    LOCAL["CertSight.Server"] --> INFRA
 ```
 
 | Projet | Peut référencer | Ne doit jamais référencer |
 |---|---|---|
-| `Core` | Bibliothèques de base .NET uniquement | ASP.NET Core, EF Core, Npgsql, `Infrastructure`, `Web`, `Worker`, `Server` |
-| `Infrastructure` | `Core` | `Web`, `Worker`, `Server` |
-| `Web` | `Core`, `Infrastructure` | `Worker`, `Server` |
-| `Worker` | `Core`, `Infrastructure` | `Web`, `Server` |
-| `Server` | `Core`, `Infrastructure`, API Windows locales | `Web`, `Worker` |
+| `Core` | Bibliothèques de base .NET uniquement | ASP.NET Core, EF Core, Npgsql, `Infrastructure`, `Web`, `Worker` |
+| `Infrastructure` | `Core` | `Web`, `Worker` |
+| `Web` | `Core`, `Infrastructure` | `Worker` |
+| `Worker` | `Core`, `Infrastructure` | `Web` |
 
 Ces règles sont vérifiées par `CertSight.Architecture.Tests`.
 
@@ -162,8 +162,8 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
    - `AppUser` n'est pas filtré, car Identity recherche les utilisateurs tous comptes confondus pour la connexion et l'unicité de l'e-mail, avant qu'un locataire existe. Toute liste d'utilisateurs filtre explicitement sur `ITenantContext.MspAccountId`.
    - `MspAccount`, racine du locataire, n'est lu que par l'identifiant `ITenantContext.MspAccountId`.
 3. **Autorisation.** Les pages et services utilisent des politiques nommées (`RequireMspAdmin`, `RequireMspOperator`, `RequireOrganizationAccess`, `RequireServerAdmin`). Aucune décision d'accès ne repose uniquement sur l'interface.
-4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de la console serveur utilisent du SQL en lecture seule.
-5. **Administration.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Elle protège uniquement le diagnostic, l'état synthétique et l'inscription au service Web. Le pilotage technique est réservé à l'administrateur Windows local via une élévation UAC, sans identité MSP ni API Web de commande.
+4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de l'administration serveur utilisent du SQL en lecture seule.
+5. **Administration.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Elle protège l'état et le diagnostic du serveur, les actions Worker et la configuration globale. Les ordres Worker sont enregistrés en base et le Worker les traite ; le Web ne pilote pas de processus ou de service système.
 
 ---
 
@@ -172,7 +172,9 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
 Le Worker (`MonitoringWorker`) exécute deux boucles indépendantes :
 
 - **Battement** : toutes les `HeartbeatInterval` (10 s), il écrit `WorkerHeartbeat.LastSeenAt`, lit les ordres de `WorkerControl` et les applique. Un cycle de contrôle long ne retarde donc jamais le signe de vie.
-- **Cycle** : toutes les `PollInterval` (15 s), il cherche les domaines à contrôler.
+- **Cycle** : toutes les `PollInterval` (15 s), il parcourt les domaines dus par lots d'au plus `MaxParallelChecks`. Un contrôle verrouillé ou en échec ne bloque pas la suite du parcours et reste éligible au cycle suivant.
+
+La rétention parcourt les anciennes données par lots de 500 par locataire, sans supprimer le dernier résultat d'un domaine. Sur `SIGTERM`, le Worker annule le cycle et tente d'enregistrer un dernier signe de vie en libérant les baux en cours. Compose laisse jusqu'à 40 secondes au processus pour s'arrêter.
 
 ```mermaid
 sequenceDiagram
@@ -204,7 +206,7 @@ Pour chaque domaine, le Worker prend un verrou consultatif PostgreSQL pendant l'
 - **Cache RDAP :** une réponse RDAP réussie est conservée 10 minutes par domaine enregistré (les sous-domaines d'un même domaine ne l'interrogent qu'une fois). Un échec n'est jamais mis en cache.
 - **Démarrage résilient :** si la base est indisponible au démarrage, le Worker réessaie toutes les 5 s au lieu de s'arrêter.
 - **Ordres d'administration :** chaque ordre est un horodatage ; le Worker agit quand la valeur diffère de la dernière qu'il a traitée (initialisée au démarrage). Cela ne dépend pas de l'horloge des machines et un ordre n'est pas rejoué après un redémarrage.
-- **Redémarrage :** l'ordre arrête le processus ; c'est le gestionnaire de services (systemd, service Windows) qui le relance.
+- **Redémarrage :** l'ordre arrête le processus Worker ; la politique `restart: unless-stopped` de Compose relance le conteneur.
 - **Plusieurs instances :** les contrôles planifiés sont coordonnés en base. Le signe de vie et les ordres restent partagés : la console affiche le dernier état écrit, pas un état détaillé par instance.
 
 **Rétention.** Une fois par heure (ou sur ordre), `RetentionService` applique la durée propre au compte ou, à défaut, `RetentionPeriod` ; il supprime les snapshots, alertes résolues et notifications envoyées ou abandonnées plus anciens, en gardant toujours le dernier snapshot de chaque type et domaine. Les notifications en attente ne sont pas supprimées par la rétention. Les notifications d'alerte peuvent être suspendues par compte ; les messages en attente reprennent à la réactivation et les tests SMTP restent disponibles.
@@ -226,15 +228,9 @@ Pour chaque domaine, le Worker prend un verrou consultatif PostgreSQL pendant l'
 
 Configuration standard ASP.NET Core : `appsettings.json`, puis `appsettings.{Environment}.json`, puis variables d'environnement (`Section__Cle`). La liste complète des clés (chaîne de connexion, inscription, réglages `Monitoring`) est dans [deployment.md §8](deployment.md#8-référence-de-configuration), qui en est la référence unique.
 
-Le Web propose un mode HTTPS local optionnel : `LocalCertificateService`
-génère et conserve un certificat auto-signé dans un PFX chiffré propre à
-l'installation, sans données MSP ni échange avec le Worker. Kestrel sélectionne
-le certificat courant à chaque nouvelle connexion TLS. Un renouvellement
-enregistre atomiquement le fichier avant de remplacer le certificat en mémoire ;
-en cas d'échec, l'ancien reste actif. Les anciennes clés restent utilisables
-par les connexions en cours jusqu'à l'arrêt du Web. La configuration des
-certificats externes et des reverse proxies reste inchangée lorsque ce mode
-est désactivé. Voir [deployment.md §8](deployment.md#certificat-https-local).
+La pile Compose n'expose aucun port Web par défaut et rejoint le réseau Docker externe de Nginx Proxy Manager ; le proxy termine le TLS. Un mode alternatif configure Kestrel en HTTPS à partir d'un certificat et d'une clé PEM fournis et montés en lecture seule par Compose. CertSight ne génère ni ne gère de certificats locaux. Les adresses de reverse proxy approuvées sont configurées par `ForwardedHeaders__KnownProxies__0` ou `ForwardedHeaders__KnownNetworks__0` ; seules les adresses de boucle locale sont approuvées par défaut. Voir [deployment.md §4](deployment.md#4-https-avec-nginx-proxy-manager).
+
+Les clés Data Protection, nécessaires aux mots de passe SMTP chiffrés, résident dans un volume persistant partagé entre le Web et le Worker. Le volume et sa sauvegarde doivent être protégés comme des secrets.
 
 Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contrôles d'un domaine et l'activation de chaque type de contrôle se règlent par compte MSP dans l'interface (**Paramètres**, entité `MonitoringSettings`), voir le [guide utilisateur](guide-utilisateur.md#21-paramètres-du-compte).
 
@@ -250,13 +246,15 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | Versions des paquets | Gestion centralisée (`Directory.Packages.props`) | Alignement des versions entre projets (conception §5.1) |
 | Base de données | PostgreSQL 18, EF Core + Npgsql | Conception §5.1 |
 | Migrations en production | Bundle de migration EF Core livré avec la release | Exécution explicite et contrôlée, sans SDK sur le serveur |
+| Historique des migrations | Migration unique `InitialSchema` pour la v1 ; script `upgrade-from-beta.sql` pour les bases des bêtas | Historique des bêtas regroupé avant la première version stable ; la reprise vérifie l'empreinte du schéma avant de remplacer l'historique |
+| Runtime Web et Worker | Image ASP.NET Core .NET 10 | `Infrastructure` utilise `Microsoft.AspNetCore.App`, requis également par le Worker |
 | DNS | DnsClient.NET | `System.Net.Dns` ne fournit pas MX, NS ni CNAME |
 | RDAP | `HttpClient` + fichier d'amorçage IANA | Protocole standard, aucune dépendance supplémentaire |
 | Domaine enregistré | Public Suffix List | Seule méthode fiable pour distinguer `www.client.co.uk` de `client.co.uk` |
 | SMTP | MailKit | `System.Net.Mail.SmtpClient` est déconseillé par Microsoft |
-| Secrets SMTP | ASP.NET Core Data Protection | Chiffrement intégré, adapté à Windows et Linux |
+| Secrets SMTP | ASP.NET Core Data Protection | Chiffrement intégré ; clés partagées et persistées dans un volume Compose |
 | Heure courante | `TimeProvider` | Règles métier testables de manière déterministe |
 | Tests | xUnit v3 sur Microsoft.Testing.Platform ; PostgreSQL réel pour l'intégration | Conception §5.1 ; modèle par défaut de xUnit v3 ; les filtres globaux et le verrouillage doivent être testés sur le vrai moteur |
-| Hébergement | Web et Worker avec `UseWindowsService` / `UseSystemd` | Conception §5.4 ; services natifs Windows et Linux, Docker non obligatoire |
+| Hébergement | Images Web, Worker et migration orchestrées par Docker Compose sur Linux | Configuration unique, volumes persistants, contrôles de santé et mise à jour reproductible |
 | Communication Web ↔ Worker | Uniquement par la base (`WorkerHeartbeats`, `WorkerControls`) | Pas de port ni de canal supplémentaire à sécuriser ; fonctionne sur une ou plusieurs machines |
 | Redémarrage du Worker | Arrêt du processus sur ordre, relance par le gestionnaire de services | Évite de donner au Web le droit de piloter les services du système |

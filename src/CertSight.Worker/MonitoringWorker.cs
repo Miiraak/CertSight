@@ -4,7 +4,6 @@ using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Worker;
@@ -12,14 +11,13 @@ namespace CertSight.Worker;
 /// <summary>
 /// Runs scheduled domain checks and reports the Worker's status.
 /// The only place that bypasses the tenant query filters (docs/security.md §2): each check then runs in the tenant of its domain.
-/// Two loops run side by side: the beat loop reports that the Worker is alive and applies the orders of the server console
+/// Two loops run side by side: the beat loop reports that the Worker is alive and applies the orders of the server administrator
 /// (pause, restart, run now, purge), so a long check cycle never makes the Worker look stopped; the cycle loop runs the checks.
 /// </summary>
 public sealed partial class MonitoringWorker(
     IServiceScopeFactory scopeFactory,
     WorkerHeartbeatService heartbeat,
     IHostApplicationLifetime lifetime,
-    IHostLifetime hostLifetime,
     DueCheckScheduler scheduler,
     NotificationScheduler notifications,
     IOptions<MonitoringOptions> options,
@@ -27,8 +25,6 @@ public sealed partial class MonitoringWorker(
     ILogger<MonitoringWorker> logger)
     : BackgroundService
 {
-    private const int RestartExitCode = 1;
-
     private static readonly TimeSpan _pruneInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan _startRetryDelay = TimeSpan.FromSeconds(5);
 
@@ -52,7 +48,22 @@ public sealed partial class MonitoringWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await RegisterStartAsync(stoppingToken);
-        await Task.WhenAll(BeatLoopAsync(stoppingToken), CycleLoopAsync(stoppingToken));
+        try
+        {
+            await Task.WhenAll(BeatLoopAsync(stoppingToken), CycleLoopAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                await heartbeat.BeatAsync(busy: false, cleanup.Token);
+            }
+            catch (Exception ex) when (ex is DbUpdateException or Npgsql.NpgsqlException or OperationCanceledException)
+            {
+                LogHeartbeatFailed(ex);
+            }
+        }
     }
 
     // The Worker starts even when the database is not ready yet: it keeps trying instead of exiting.
@@ -105,12 +116,6 @@ public sealed partial class MonitoringWorker(
         {
             _handledRestart = orders.RestartRequestedAt;
             LogRestartRequested();
-            if (OperatingSystem.IsWindows() && hostLifetime is WindowsServiceLifetime service)
-            {
-                // A non-zero exit code makes the service manager apply its recovery actions (deploy/windows/install-services.ps1).
-                service.ExitCode = RestartExitCode;
-            }
-
             lifetime.StopApplication();
             return;
         }
@@ -241,7 +246,7 @@ public sealed partial class MonitoringWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Registering the Worker start failed; retrying.")]
     private partial void LogStartFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Restart requested from the server console: stopping the Worker.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Restart requested by the server administrator: stopping the Worker.")]
     private partial void LogRestartRequested();
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Monitoring cycle failed.")]

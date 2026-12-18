@@ -54,7 +54,7 @@ Documents de référence :
 
 ## 3. Versions et releases
 
-Le projet suit le [versionnage sémantique](https://semver.org/lang/fr/). Chaque fin de sprint produit une version (voir la [roadmap](docs/ROADMAP.md#1-vue-densemble)).
+Le projet suit le [versionnage sémantique](https://semver.org/lang/fr/). La version `v1.0.0` sera publiée après la refonte du Sprint 07 (voir la [roadmap](docs/ROADMAP.md#1-vue-densemble)).
 
 La publication se lance uniquement à la main, depuis `main` :
 
@@ -68,7 +68,7 @@ La publication se lance uniquement à la main, depuis `main` :
 gh workflow run release.yml --ref main -f version=0.2.0
 ```
 
-Le workflow `release.yml` refuse une autre branche, une version mal formée ou un tag existant. Il exécute la CI complète, compile les versions autonomes Windows et Linux et l'installeur Windows, calcule `SHA256SUMS.txt`, puis crée le tag `vX.Y.Z` sur le commit compilé et la release GitHub avec ses notes générées automatiquement. Une version avec suffixe (`-rc.1`) est publiée comme préversion.
+Le workflow `release.yml` refuse une autre branche, une version mal formée ou un tag existant. Il exécute la CI complète, construit et publie les images Docker `linux/amd64` et `linux/arm64` sur GHCR avec SBOM et attestation de provenance, puis joint `compose.yaml` et `.env.example` à la release GitHub. Une version avec suffixe (`-rc.1`) est publiée comme préversion.
 
 ---
 

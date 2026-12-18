@@ -5,4 +5,9 @@
     <ProjectReference Include="..\..\src\CertSight.Worker\CertSight.Worker.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Persistence\Fixtures\beta-schema.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\scripts\upgrade-from-beta.sql" Link="Persistence\Fixtures\upgrade-from-beta.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

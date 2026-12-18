@@ -190,7 +190,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         {
             await using var context = _database.CreateContext(tenant);
             var service = new AlertService(context, new FixedTime(_start), NullLogger<AlertService>.Instance);
-            Assert.Empty(await service.ListAsync(null, unresolvedOnly: false, TestContext.Current.CancellationToken));
+            Assert.Empty((await service.ListPageAsync(null, 1, 25, null, TestContext.Current.CancellationToken)).Items);
             Assert.Equal(0, await service.CountOpenAsync(TestContext.Current.CancellationToken));
             Assert.False(await service.AcknowledgeAsync(alert.Id, TestContext.Current.CancellationToken));
             Assert.False(await service.ResolveAsync(alert.Id, TestContext.Current.CancellationToken));
@@ -237,6 +237,24 @@ public sealed class AlertFlowTests : IAsyncLifetime
         await settings.SaveFeaturesAsync(new(true, TimeSpan.FromDays(30)), cancellationToken);
         Assert.Equal(1, await retention.PruneAsync(cancellationToken));
         Assert.Equal([_start], await context.SslCertificateSnapshots.Select(s => s.CheckedAt).ToListAsync(cancellationToken));
+    }
+
+    [Fact]
+    public async Task RetentionDrainsMultipleBatchesWhileKeepingLatestSnapshot()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenant = TestTenant.None();
+        tenant.SetSystem(_accountA.Id);
+        await using var context = _database.CreateContext(tenant);
+        var old = _start.AddDays(-100);
+        context.SslCertificateSnapshots.AddRange(Enumerable.Range(0, 502)
+            .Select(index => new SslCertificateSnapshot(_domain, old.AddMinutes(index), Certificate(_start), false)));
+        await context.SaveChangesAsync(cancellationToken);
+        var retention = new RetentionService(
+            context, Options.Create(new MonitoringOptions { RetentionPeriod = TimeSpan.FromDays(90) }), new FixedTime(_start));
+
+        Assert.Equal(501, await retention.PruneAsync(cancellationToken));
+        Assert.Equal([old.AddMinutes(501)], await context.SslCertificateSnapshots.Select(s => s.CheckedAt).ToListAsync(cancellationToken));
     }
 
     private async Task RunAsync(DateTimeOffset at, CheckKinds kinds = CheckKinds.All)

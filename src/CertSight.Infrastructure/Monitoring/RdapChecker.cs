@@ -24,11 +24,6 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
     private Dictionary<string, string> _registries = [];
     private DateTimeOffset _bootstrapRefreshAt = DateTimeOffset.MinValue;
 
-    public RdapChecker(HttpClient httpClient, IOptions<MonitoringOptions> options)
-        : this(httpClient, options, TimeProvider.System)
-    {
-    }
-
     public void Dispose() => _bootstrapLock.Dispose();
 
     public async Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken)
