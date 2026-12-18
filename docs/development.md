@@ -116,6 +116,8 @@ Pour vérifier une mise à jour et le retour arrière en plus de la recette stan
 - Le Web et le Worker communiquent uniquement par PostgreSQL.
 - Les sections référencées dans les commentaires de code ne sont pas renumérotées.
 - Après un changement de code : `dotnet format CertSight.slnx --verify-no-changes`, puis `dotnet test --ignore-exit-code 8`.
+- Après une modification de `compose*.yaml` ou `.env.example` : `docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml config --quiet` avec `POSTGRES_PASSWORD` défini, puis la recette du §4.
 - Après une modification documentaire : `npx markdownlint-cli2 "README.md" "docs/*.md"`.
+- La Public Suffix List est embarquée dans `src/CertSight.Infrastructure/Monitoring/public_suffix_list.dat`. Pour la mettre à jour, la télécharger uniquement depuis `https://publicsuffix.org/list/public_suffix_list.dat`, remplacer ce fichier et relancer les tests.
 
 Les procédures de déploiement et la référence complète de configuration sont dans [deployment.md](deployment.md), §8.

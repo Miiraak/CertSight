@@ -35,7 +35,7 @@ Documents de référence :
 
    Types utilisés : `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
 
-4. **Pull request.** Ouvrir une pull request vers `main` en remplissant le modèle, avec `Closes #<numéro>`.
+4. **Pull request.** Ouvrir une pull request vers `main` en remplissant le modèle, avec `Closes #<numéro>`. Avant de demander une revue, exécuter les validations de [development.md §5](docs/development.md#5-conventions).
 5. **Revue et CI.** La pull request est fusionnée uniquement lorsque la CI est verte et que la pull request a été relue. Aucun push direct sur `main` : la protection de branche n'étant pas disponible pour ce dépôt privé, cette règle est appliquée par convention.
 6. **Fusion.** Fusion en *squash* ; le titre de la pull request devient le message de commit et respecte donc le format Conventional Commits.
 
@@ -68,7 +68,7 @@ La publication se lance uniquement à la main, depuis `main` :
 gh workflow run release.yml --ref main -f version=0.2.0
 ```
 
-Le workflow `release.yml` refuse une autre branche, une version mal formée ou un tag existant. Il exécute la CI complète, construit et publie les images Docker `linux/amd64` et `linux/arm64` sur GHCR avec SBOM et attestation de provenance, puis joint `compose.yaml` et `.env.example` à la release GitHub. Une version avec suffixe (`-rc.1`) est publiée comme préversion.
+Le workflow `release.yml` refuse une autre branche, une version mal formée ou un tag existant. Il exécute la CI complète, construit et publie les images Docker `linux/amd64` et `linux/arm64` sur GHCR avec SBOM et attestation de provenance, puis joint `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml`, `.env.example` et `upgrade-from-beta.sql` à la release GitHub. Aucune archive ni aucun installeur n'est publié : les images GHCR sont le seul livrable. Une version avec suffixe (`-rc.1`) est publiée comme préversion.
 
 ---
 

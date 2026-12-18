@@ -9,19 +9,27 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version
-      placeholder: v0.2.0
+      label: Version des images
+      description: Valeur de `CERTSIGHT_VERSION` dans `.env`, ou commit pour une installation de développement.
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: dropdown
     id: platform
     attributes:
-      label: Plateforme
+      label: Installation
       options:
-        - Linux (Docker Compose)
+        - Docker Compose avec Nginx Proxy Manager
+        - Docker Compose avec certificat monté (compose.tls.yaml)
         - Développement local (Linux)
     validations:
       required: true
+  - type: textarea
+    id: compose-ps
+    attributes:
+      label: Sortie de `docker compose ps -a`
+      description: État des conteneurs db, migrate, web et worker.
+      render: text
   - type: textarea
     id: steps
     attributes:
@@ -41,6 +49,6 @@ body:
     id: actual
     attributes:
       label: Comportement observé
-      description: Inclure les messages d'erreur et extraits de logs utiles, sans secret.
+      description: Inclure les messages d'erreur et les extraits utiles de `docker compose logs --tail=100 web worker migrate`, sans secret ni contenu de `.env`.
     validations:
       required: true

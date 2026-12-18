@@ -3,24 +3,25 @@
 [![CI](https://github.com/Miiraak/CertSight/actions/workflows/ci.yml/badge.svg)](https://github.com/Miiraak/CertSight/actions/workflows/ci.yml)
 [![Documentation](https://github.com/Miiraak/CertSight/actions/workflows/docs.yml/badge.svg)](https://github.com/Miiraak/CertSight/actions/workflows/docs.yml)
 
-Plateforme **self-hosted** de supervision des certificats SSL/TLS, des enregistrements DNS et des noms de domaine, conçue pour les MSP, prestataires informatiques et hébergeurs qui gèrent l'infrastructure de plusieurs clients.
+Plateforme **self-hosted** de supervision des certificats SSL/TLS, du DNS, des noms de domaine et des sites web, conçue pour les MSP, prestataires informatiques et hébergeurs qui gèrent l'infrastructure de plusieurs clients.
 
 CertSight regroupe les contrôles, alertes et notifications dans une interface Web. Une installation comprend un Web, un Worker et PostgreSQL, déployés et mis à jour avec Docker Compose. Les processus Web et Worker partagent leurs données et ordres uniquement par la base de données.
 
 ## Fonctionnalités
 
-- Surveillance SSL/TLS : validité, expiration, chaîne de confiance, correspondance du nom d'hôte.
-- Surveillance DNS : enregistrements A, AAAA, CNAME, MX, NS et comparaison avec le contrôle précédent.
-- Surveillance des noms de domaine (RDAP) : bureau d'enregistrement et date d'expiration.
-- Alertes avec sévérités, tableau de bord et historique.
-- Notifications par e-mail : serveur SMTP par MSP et destinataires par organisation.
+- SSL/TLS : validité, expiration, chaîne et intermédiaires, protocole et suite négociés, clés et signatures faibles, Certificate Transparency, changement d'autorité, toutes les adresses du nom et STARTTLS pour la messagerie.
+- DNS : A, AAAA, CNAME, MX, NS, TXT, CAA, SOA et DNSSEC ; sécurité de la messagerie (SPF, DMARC, DKIM, MTA-STS, TLS-RPT), CNAME pendants, cohérence CAA et délégation.
+- Noms de domaine : RDAP avec repli WHOIS, expiration, statuts EPP critiques, changement de bureau d'enregistrement ou de serveurs de noms.
+- Sites web : disponibilité, temps de réponse, redirections, en-têtes de sécurité et contenu attendu.
+- Note globale A à F par domaine, graphiques d'évolution et seuils d'alerte réglables par compte.
+- Alertes dédupliquées, tableau de bord, historique et notifications SMTP par organisation.
 - Multi-clients : un compte MSP, plusieurs organisations, rôles et isolation des données.
-- Worker autonome, avec état en direct et commandes d'administration dans le Web.
-- Contrôles immédiats et paramètres par compte.
+- Recherche, pagination, import et actions groupées sur les domaines ; exports CSV.
+- Administration du serveur dans le Web : état du Worker, cycle, pause, purge, redémarrage et diagnostic.
 
 ## Déploiement rapide
 
-Prérequis : hôte Linux avec Docker Engine et le plugin Docker Compose v2.
+Prérequis : hôte Linux avec Docker Engine 24 ou plus récent, le plugin Docker Compose v2 et Nginx Proxy Manager.
 
 ```bash
 mkdir -p ~/certsight && cd ~/certsight
@@ -31,7 +32,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-Modifier le mot de passe PostgreSQL dans `.env`, puis lancer les conteneurs :
+Dans `.env`, renseigner `POSTGRES_PASSWORD` (`<mot-de-passe-fort>`) et `CERTSIGHT_PROXY_NETWORK`, le réseau Docker externe partagé avec Nginx Proxy Manager. Lancer ensuite les conteneurs :
 
 ```bash
 docker compose config --quiet
@@ -39,7 +40,7 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-Avant le démarrage, définir `CERTSIGHT_PROXY_NETWORK` dans `.env` sur le réseau Docker externe partagé avec Nginx Proxy Manager. Configurer le proxy HTTPS puis ouvrir l'URL de CertSight pour créer le premier compte MSP. La procédure complète, y compris les sauvegardes et la mise à jour, est dans [docs/deployment.md](docs/deployment.md).
+Dans Nginx Proxy Manager, publier `certsight-web` sur le port `8080` avec le support WebSocket, puis ouvrir l'URL HTTPS de CertSight pour créer le premier compte MSP. La procédure complète (HTTPS, sauvegardes, mise à jour) est dans [docs/deployment.md](docs/deployment.md).
 
 ## Développement
 
@@ -73,7 +74,7 @@ Les tests d'intégration ont besoin de PostgreSQL avec le droit `CREATEDB`. La p
 |---|---|
 | Déployer et mettre à jour | [docs/deployment.md](docs/deployment.md) |
 | Utiliser l'application | [docs/guide-utilisateur.md](docs/guide-utilisateur.md) |
-| Tester les contrôles | [docs/tester.md](docs/tester.md) |
+| Recetter une installation | [docs/tester.md](docs/tester.md) |
 | Comprendre l'architecture | [docs/architecture.md](docs/architecture.md) |
 | Connaître les exigences de sécurité | [docs/security.md](docs/security.md) |
 | Développer et lancer les tests | [docs/development.md](docs/development.md) |

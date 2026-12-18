@@ -67,7 +67,7 @@ Limites assumées du POC : contrôles déclenchés manuellement, pas de DNS ni d
 
 Le MVP est atteint lorsque l'ensemble des critères de réussite technique de la conception (§11) sont remplis :
 
-- [ ] L'application peut être installée, configurée et mise à jour sur Linux avec Docker Compose à partir des artefacts de release.
+- [ ] L'application peut être installée, configurée et mise à jour sur Linux avec Docker Compose à partir des images publiées sur GHCR et des fichiers Compose joints à la release.
 - [x] PostgreSQL est correctement configuré via la procédure documentée.
 - [x] L'authentification fonctionne, avec les rôles Administrateur MSP, Opérateur MSP et Utilisateur client.
 - [x] Un compte MSP peut gérer plusieurs organisations.
@@ -86,8 +86,9 @@ pas la publication d'une version. Les preuves se trouvent dans
 `RdapCheckerTests`, `MonitoringFlowTests`, `WorkerSchedulingTests`,
 `AlertFlowTests`, `SmtpDeliveryTests` et `TenantQueryFilterTests`.
 La recette Compose est décrite dans [deployment.md §9](deployment.md#9-validation-avant-publication).
-La validation manuelle sur un hôte Linux (#47) et la release `v1.0.0` (#50)
-restent nécessaires pour déclarer le jalon MVP livré.
+La relecture sur un hôte Linux vierge à partir des artefacts de la release
+et la publication de `v1.0.0` (#50) restent nécessaires pour déclarer le
+jalon MVP livré.
 
 Les anciens artefacts de livraison ne correspondent plus au modèle retenu.
 La validation automatisée du déploiement de référence est maintenant exécutée
@@ -278,7 +279,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S06-08 | Jeu de données et scénario de démonstration MVP |
 | S06-09 | Publication `v1.0.0`, reportée après la refonte du Sprint 07 |
 
-> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). Les anciens artefacts autonomes sont abandonnés. La validation Compose sur hôte Linux (#47) et la publication de la version `v1.0.0` (#50) sont prévues après le Sprint 07.
+> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). Les anciens artefacts autonomes sont abandonnés. La validation sur hôte Linux de #47 est reprise par la recette Compose automatisée et par la relecture sur hôte vierge de la publication `v1.0.0` (#50).
 
 **Critères d'acceptation :** les critères de sécurité, de tests et de démonstration ci-dessus ; la livraison produit est validée au jalon MVP du Sprint 07.
 
@@ -293,6 +294,8 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | 3 | S07-03 | [#74](https://github.com/Miiraak/CertSight/issues/74) | Optimiser le code, retirer l'inutile et améliorer les fonctionnalités |
 | 4 | S07-04 | [#75](https://github.com/Miiraak/CertSight/issues/75) | Améliorer les analyses SSL/TLS, DNS, noms de domaine et sites web |
 | 5 | S07-05 | [#76](https://github.com/Miiraak/CertSight/issues/76) | Adapter toute la documentation à la nouvelle version |
+
+> **État :** S07-01 à S07-05 sont implémentées. La recette Compose automatisée couvre le proxy HTTPS, WebSocket, la sauvegarde, la restauration, la rotation du mot de passe PostgreSQL et le certificat monté. La publication `v1.0.0` reste suivie par #50.
 
 **Critères d'acceptation :** la pile Linux démarre et persiste ses données après redémarrage ; ses paramètres sont documentés et configurables ; l'installation, la mise à jour, les sauvegardes et le HTTPS sont validés ; l'administration serveur fonctionne dans le Web ; les analyses et les tests associés sont couverts ; aucun ancien mode de déploiement natif ne subsiste ; la documentation décrit uniquement le fonctionnement livré. La release `v1.0.0` n'est publiée qu'après validation de toutes les issues du Sprint 07.
 
@@ -330,12 +333,12 @@ Conformément à la conception (§9 et §11.1), la viabilité commerciale est va
 
 Les fonctionnalités complémentaires de la conception (§4.2) sont planifiées après `v1.0.0`, dans l'ordre de priorité issu des retours des MSP pilotes :
 
-- Seuils d'alerte personnalisables.
 - Gestion avancée des notifications.
 - Historique détaillé des modifications.
 - Rapports périodiques par organisation.
-- Export des résultats.
 - Interface multilingue français / anglais.
 - API REST pour les intégrations externes.
+
+Déjà livrés avant `v1.0.0` : les seuils d'alerte réglables par compte et par domaine (S07-04), l'export CSV des domaines et des alertes (S07-03), la note globale et les graphiques d'évolution (S07-04).
 
 Les fonctionnalités hors périmètre initial (§4.3) ne sont pas planifiées.

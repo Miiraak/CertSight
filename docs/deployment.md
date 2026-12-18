@@ -5,11 +5,13 @@ CertSight se déploie sur un hôte Linux avec Docker Compose. La pile comprend P
 ## 1. Prérequis
 
 - Docker Engine 24 ou plus récent et le plugin Docker Compose v2.
-- Accès sortant depuis l'hôte pour récupérer les images GHCR ; accès sortant depuis les conteneurs Web et Worker pour DNS, TLS, RDAP et SMTP.
+- Accès sortant depuis l'hôte pour récupérer les images GHCR (`ghcr.io`, HTTPS 443).
+- Accès sortant depuis les conteneurs Web et Worker : DNS (UDP/TCP 53), TLS vers les ports des domaines surveillés, HTTPS 443 pour RDAP, SMTP du serveur configuré (587, 465 ou 25), et, si les analyses correspondantes sont activées, HTTP 80 et HTTPS 443 ou 8443 pour les sites web et TCP 43 pour WHOIS.
+- Aucun port entrant n'est publié en mode Nginx Proxy Manager ; en mode certificat monté, le port HTTPS choisi (`8443` par défaut, sur la boucle locale).
 - Un nom DNS pointant vers l'hôte et un point de terminaison HTTPS : Nginx Proxy Manager (recommandé) ou un certificat PEM fourni pour le mode direct.
 - Au moins 2 Go de mémoire disponibles ; ajuster les limites selon le nombre de domaines et de contrôles.
 
-Les images publiées sont `ghcr.io/miiraak/certsight-web`, `ghcr.io/miiraak/certsight-worker` et `ghcr.io/miiraak/certsight-migrate`. Une release contient aussi `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml` et `.env.example`.
+Les images publiées sont `ghcr.io/miiraak/certsight-web`, `ghcr.io/miiraak/certsight-worker` et `ghcr.io/miiraak/certsight-migrate`. Une release contient aussi `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml`, `.env.example` et `upgrade-from-beta.sql`.
 
 ## 2. Préparer la configuration
 
@@ -167,50 +169,51 @@ docker compose exec db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 - Web non sain : consulter `docker compose logs web`, puis vérifier `/healthz/ready`.
 - Migrations en échec : consulter `docker compose logs migrate` et vérifier la connexion PostgreSQL.
-- Worker non sain : vérifier le signe de vie dans **Administration → Serveur**, puis les journaux Worker et la disponibilité de PostgreSQL.
+- Worker non sain : vérifier le signe de vie dans **État du service** (page **Serveur**), puis les journaux Worker et la disponibilité de PostgreSQL. Un conteneur arrêté par **Redémarrer le Worker** est relancé par Compose (`restart: unless-stopped`).
 - DNS incomplet : vérifier l'accès UDP/TCP 53 des conteneurs ; au besoin configurer `Monitoring__DnsServers__0`.
-- Mot de passe SMTP illisible : vérifier que Web et Worker montent le même volume `certsight-keys` et que son propriétaire peut le lire et l'écrire.
+- Mot de passe SMTP illisible : vérifier que Web et Worker montent le même volume `certsight-keys` et que l'UID `1654` des conteneurs peut le lire et l'écrire (`docker compose run --no-deps --rm --entrypoint ls web -ln /var/lib/certsight/keys`).
+- Contrôle de santé en échec : `docker inspect --format '{{json .State.Health}}' <conteneur>` affiche les dernières sondes ; le Web répond sur `/healthz/ready`, le Worker vérifie son signe de vie.
 - Site inaccessible par HTTPS : vérifier le certificat et le proxy, l'accès WebSocket, les en-têtes transférés et la liste des proxys de confiance.
 
 ## 8. Référence de configuration
 
-Les paramètres sont définis dans `.env` et transmis aux conteneurs par Compose. L'alias PostgreSQL est propre au projet (`<projet>-db`) et écoute sur le port interne `5432`. La chaîne de connexion est construite à partir de ces variables pour le Web, le Worker et le bundle de migration. La valeur de configuration enregistrée en base prévaut pour l'inscription et la politique réseau.
+Les paramètres sont définis dans `.env` et transmis aux conteneurs par Compose ; la colonne **Service** indique les conteneurs qui les utilisent (« Compose » : lu par Compose lui-même). L'alias PostgreSQL est propre au projet (`<projet>-db`) et écoute sur le port interne `5432`. La chaîne de connexion est construite à partir de ces variables pour le Web, le Worker et le bundle de migration. La valeur de configuration enregistrée en base prévaut pour l'inscription et la politique réseau.
 
-| Variable | Défaut | Rôle |
-|---|---|---|
-| `CERTSIGHT_VERSION` | `latest` | Tag commun des images Web, Worker et migration |
-| `CERTSIGHT_PROXY_NETWORK` | `certsight-proxy` | Réseau Docker externe partagé avec Nginx Proxy Manager ; doit exister avant le démarrage |
-| `CERTSIGHT_TLS_CERT_FILE` | — | Chemin hôte vers le certificat PEM, avec `compose.tls.yaml` |
-| `CERTSIGHT_TLS_KEY_FILE` | — | Chemin hôte vers la clé privée PEM correspondante, avec `compose.tls.yaml` |
-| `CERTSIGHT_TLS_PASSWORD` | — | Mot de passe d'une clé PEM chiffrée, avec `compose.tls.yaml` |
-| `CERTSIGHT_HTTPS_BIND_ADDRESS` | `127.0.0.1` | Adresse hôte de publication HTTPS en mode TLS direct |
-| `CERTSIGHT_HTTPS_PORT` | `8443` | Port hôte de publication HTTPS en mode TLS direct |
-| `POSTGRES_DB` | `certsight` | Nom de la base PostgreSQL |
-| `POSTGRES_USER` | `certsight` | Rôle PostgreSQL |
-| `POSTGRES_PASSWORD` | — | Mot de passe PostgreSQL ; requis sauf mode secrets |
-| `POSTGRES_PASSWORD_FILE` | — | Chemin vers le fichier secret, avec `compose.secrets.yaml` |
-| `Registration__Enabled` | `true` | Valeur initiale de l'écran d'inscription |
-| `Monitoring__PollInterval` | `00:00:15` | Intervalle de planification du Worker |
-| `Monitoring__HeartbeatInterval` | `00:00:10` | Intervalle de signe de vie et délai de prise en compte des ordres |
-| `Monitoring__CheckTimeout` | `00:00:15` | Délai maximal d'un contrôle ou d'une tentative SMTP |
-| `Monitoring__DnsServers__0` | `127.0.0.11` | Adresse du résolveur DNS intégré à Docker ; remplacer par l'adresse IP d'un résolveur personnalisé. Un résolveur validant DNSSEC est nécessaire pour valider les zones signées |
-| `Monitoring__RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Fichier IANA de correspondance des extensions RDAP |
-| `Monitoring__RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli |
-| `Monitoring__RetentionPeriod` | `90.00:00:00` | Rétention par défaut ; `00:00:00` signifie illimitée |
-| `Monitoring__MaxParallelChecks` | `8` | Contrôles simultanés par processus |
-| `Monitoring__AllowPrivateAddresses` | `false` | Valeur initiale de la politique réseau ; la valeur enregistrée en base prévaut |
-| `ForwardedHeaders__KnownProxies__0` | Aucun | Adresse IP d'un proxy approuvé ; seules les adresses de boucle locale sont approuvées par défaut |
-| `ForwardedHeaders__KnownNetworks__0` | Aucun | Sous-réseau CIDR dédié à un proxy approuvé |
-| `Logging__LogLevel__Default` | `Information` | Niveau de journalisation par défaut |
-| `Logging__LogLevel__Microsoft` | `Warning` | Niveau de journalisation Microsoft |
-| `Logging__Console__FormatterName` | `simple` | Format console lisible ; utiliser `json` pour les journaux JSON |
-| `TZ` | `Etc/UTC` | Fuseau horaire d'affichage et des journaux |
-| `CERTSIGHT_DB_MEMORY_LIMIT` / `CERTSIGHT_DB_CPUS` | `1g` / `1.0` | Limites mémoire et CPU de PostgreSQL |
-| `CERTSIGHT_MIGRATE_MEMORY_LIMIT` / `CERTSIGHT_MIGRATE_CPUS` | `1g` / `1.0` | Limites mémoire et CPU du service de migration |
-| `CERTSIGHT_WEB_MEMORY_LIMIT` / `CERTSIGHT_WEB_CPUS` | `1g` / `2.0` | Limites mémoire et CPU du Web |
-| `CERTSIGHT_WORKER_MEMORY_LIMIT` / `CERTSIGHT_WORKER_CPUS` | `1g` / `2.0` | Limites mémoire et CPU du Worker |
-| `CERTSIGHT_LOG_MAX_SIZE` | `10m` | Taille maximale d'un fichier de journal Docker |
-| `CERTSIGHT_LOG_MAX_FILES` | `3` | Nombre de fichiers de journal conservés |
+| Variable | Défaut | Service | Rôle |
+|---|---|---|---|
+| `CERTSIGHT_VERSION` | `latest` | Compose | Tag commun des images Web, Worker et migration |
+| `CERTSIGHT_PROXY_NETWORK` | `certsight-proxy` | Compose (web) | Réseau Docker externe partagé avec Nginx Proxy Manager ; doit exister avant le démarrage |
+| `CERTSIGHT_TLS_CERT_FILE` | — | web | Chemin hôte vers le certificat PEM, avec `compose.tls.yaml` |
+| `CERTSIGHT_TLS_KEY_FILE` | — | web | Chemin hôte vers la clé privée PEM correspondante, avec `compose.tls.yaml` |
+| `CERTSIGHT_TLS_PASSWORD` | — | web | Mot de passe d'une clé PEM chiffrée, avec `compose.tls.yaml` |
+| `CERTSIGHT_HTTPS_BIND_ADDRESS` | `127.0.0.1` | web | Adresse hôte de publication HTTPS en mode TLS direct |
+| `CERTSIGHT_HTTPS_PORT` | `8443` | web | Port hôte de publication HTTPS en mode TLS direct |
+| `POSTGRES_DB` | `certsight` | db, migrate, web, worker | Nom de la base PostgreSQL |
+| `POSTGRES_USER` | `certsight` | db, migrate, web, worker | Rôle PostgreSQL |
+| `POSTGRES_PASSWORD` | — | db, migrate, web, worker | Mot de passe PostgreSQL ; requis sauf mode secrets |
+| `POSTGRES_PASSWORD_FILE` | — | db, migrate, web, worker | Chemin vers le fichier secret, avec `compose.secrets.yaml` |
+| `Registration__Enabled` | `true` | web | Valeur initiale de l'écran d'inscription |
+| `Monitoring__PollInterval` | `00:00:15` | worker | Intervalle de planification du Worker |
+| `Monitoring__HeartbeatInterval` | `00:00:10` | worker | Intervalle de signe de vie et délai de prise en compte des ordres |
+| `Monitoring__CheckTimeout` | `00:00:15` | web, worker | Délai maximal d'un contrôle ou d'une tentative SMTP |
+| `Monitoring__DnsServers__0` | `127.0.0.11` | web, worker | Adresse du résolveur DNS intégré à Docker ; remplacer par l'adresse IP d'un résolveur personnalisé. Un résolveur validant DNSSEC est nécessaire pour valider les zones signées |
+| `Monitoring__RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | web, worker | Fichier IANA de correspondance des extensions RDAP |
+| `Monitoring__RdapBaseUrl` | `https://rdap.org/domain/` | web, worker | Serveur RDAP de repli |
+| `Monitoring__RetentionPeriod` | `90.00:00:00` | web, worker | Rétention par défaut ; `00:00:00` signifie illimitée |
+| `Monitoring__MaxParallelChecks` | `8` | web, worker | Contrôles simultanés par processus |
+| `Monitoring__AllowPrivateAddresses` | `false` | web, worker | Valeur initiale de la politique réseau ; la valeur enregistrée en base prévaut |
+| `ForwardedHeaders__KnownProxies__0` | Aucun | web | Adresse IP d'un proxy approuvé ; seules les adresses de boucle locale sont approuvées par défaut |
+| `ForwardedHeaders__KnownNetworks__0` | Aucun | web | Sous-réseau CIDR dédié à un proxy approuvé |
+| `Logging__LogLevel__Default` | `Information` | migrate, web, worker | Niveau de journalisation par défaut |
+| `Logging__LogLevel__Microsoft` | `Warning` | migrate, web, worker | Niveau de journalisation Microsoft |
+| `Logging__Console__FormatterName` | `simple` | migrate, web, worker | Format console lisible ; utiliser `json` pour les journaux JSON |
+| `TZ` | `Etc/UTC` | tous | Fuseau horaire d'affichage et des journaux |
+| `CERTSIGHT_DB_MEMORY_LIMIT` / `CERTSIGHT_DB_CPUS` | `1g` / `1.0` | db | Limites mémoire et CPU de PostgreSQL |
+| `CERTSIGHT_MIGRATE_MEMORY_LIMIT` / `CERTSIGHT_MIGRATE_CPUS` | `1g` / `1.0` | migrate | Limites mémoire et CPU du service de migration |
+| `CERTSIGHT_WEB_MEMORY_LIMIT` / `CERTSIGHT_WEB_CPUS` | `1g` / `2.0` | web | Limites mémoire et CPU du Web |
+| `CERTSIGHT_WORKER_MEMORY_LIMIT` / `CERTSIGHT_WORKER_CPUS` | `1g` / `2.0` | worker | Limites mémoire et CPU du Worker |
+| `CERTSIGHT_LOG_MAX_SIZE` | `10m` | tous | Taille maximale d'un fichier de journal Docker |
+| `CERTSIGHT_LOG_MAX_FILES` | `3` | tous | Nombre de fichiers de journal conservés |
 
 L'intervalle de contrôle, les types de contrôle, les destinataires et la rétention personnalisée se règlent par compte MSP dans **Paramètres**. Les clés Data Protection sont persistées dans le volume nommé `certsight-keys` monté en lecture-écriture au même chemin dans le Web et le Worker. Sous Linux, elles ne sont pas chiffrées au repos : protéger le volume et ses sauvegardes.
 
@@ -218,6 +221,6 @@ Les valeurs `Monitoring__AllowPrivateAddresses` sont identiques dans les deux pr
 
 ## 9. Validation avant publication
 
-La CI exécute les tests unitaires et d'intégration, construit les images Web, Worker et migration, analyse les vulnérabilités corrigibles élevées et critiques, valide la configuration Compose, puis démarre l'ensemble de la pile. La recette vérifie `/healthz/ready`, la création du premier MSP, l'enregistrement d'un mot de passe SMTP protégé par Data Protection, le signe de vie du Worker observé par le Web et une poignée de main HTTPS avec des fichiers PEM montés. Une seconde exécution de Compose valide le redémarrage idempotent.
+La CI exécute les tests unitaires et d'intégration, construit les images Web, Worker et migration, analyse les vulnérabilités corrigibles élevées et critiques, valide la configuration Compose, puis démarre l'ensemble de la pile derrière un proxy Nginx HTTPS. La recette vérifie la redirection HTTPS et HSTS, le cookie `Secure`, la connexion WebSocket Blazor, la création du premier MSP, l'enregistrement d'un mot de passe SMTP protégé par Data Protection et le signe de vie du Worker. Elle valide ensuite le redémarrage idempotent, l'arrêt propre du Worker, la sauvegarde et la restauration dans un autre projet, la rotation du mot de passe PostgreSQL avec `compose.secrets.yaml`, puis le HTTPS direct avec une chaîne PEM et le refus d'une clé absente ou illisible. La procédure locale équivalente est décrite dans [development.md §4](development.md#4-ci-et-recette-compose).
 
 La release publie les trois images multi-architecture `linux/amd64` et `linux/arm64` sur GHCR, avec SBOM et attestation de provenance. `compose.yaml`, `compose.secrets.yaml`, `compose.tls.yaml`, `.env.example` et `upgrade-from-beta.sql` sont joints à la release. La version `v1.0.0` sera publiée après la refonte complète.

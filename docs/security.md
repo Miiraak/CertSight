@@ -136,3 +136,4 @@ La revue S06-01 a identifié et corrigé l'absence de garde sur les connexions R
 - Dependabot met à jour les paquets NuGet et les actions GitHub chaque semaine.
 - Les actions GitHub sont épinglées par SHA de commit ; les workflows disposent des permissions minimales.
 - Les images de release sont publiées avec SBOM et attestation de provenance.
+- Conteneurs durcis (`compose.yaml`) : applications exécutées sous l'utilisateur non root `1654`, système de fichiers racine en lecture seule avec un `/tmp` en mémoire (`noexec` pour le Web et le Worker), `cap_drop: ALL`, `no-new-privileges`, limites de mémoire et de CPU, journaux Docker bornés. PostgreSQL n'est joignable que par le réseau interne, sans port publié, et le Web ne publie aucun port en mode Nginx Proxy Manager.

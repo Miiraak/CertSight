@@ -23,12 +23,29 @@ flowchart LR
     WEB --> DB[("PostgreSQL")]
     WRK["CertSight.Worker<br/>BackgroundService"] --> DB
     ADM["Administrateur<br/>Web"] --> WEB
-    WEB -->|TLS, DNS, RDAP, SMTP| EXT["Services externes"]
-    WRK -->|TLS| T1["Serveurs des domaines"]
+    WEB -->|TLS, HTTP, DNS, RDAP, SMTP| EXT["Services externes"]
+    WRK -->|TLS, HTTP| T1["Serveurs et sites des domaines"]
     WRK -->|DNS| T2["Résolveurs DNS"]
     WRK -->|HTTPS, WHOIS 43| T3["Serveurs RDAP et WHOIS"]
     WRK -->|SMTP avec TLS| T4["Serveur de messagerie"]
 ```
+
+Déploiement Docker Compose, seul mode pris en charge :
+
+```mermaid
+flowchart LR
+    NPM["Nginx Proxy Manager<br/>(HTTPS)"] -->|"réseau externe proxy<br/>HTTP 8080"| WEB["web"]
+    MIG["migrate<br/>(éphémère)"] --> DB[("db<br/>PostgreSQL 18")]
+    WEB --> DB
+    WRK["worker"] --> DB
+    WEB -->|web-egress| NET(("Internet"))
+    WRK -->|worker-egress| NET
+    MIG -->|migration-egress| NET
+    KEYS[("volume<br/>certsight-keys")] --- WEB
+    KEYS --- WRK
+```
+
+`db` n'est joint que par le réseau interne `backend`, sans port publié. Les volumes `certsight-db` et `certsight-keys` persistent la base et les clés Data Protection. En mode certificat monté (`compose.tls.yaml`), `web` publie lui-même le HTTPS au lieu de passer par le proxy.
 
 - **CertSight.Web** et **CertSight.Worker** sont deux processus indépendants qui partagent la même base PostgreSQL.
 - Le Worker effectue les contrôles planifiés et envoie les e-mails SMTP mis en file en base.
@@ -65,6 +82,12 @@ tests/
 docs/                            # Documentation (français)
 Dockerfile                       # Images Web, Worker et bundle de migration
 compose.yaml                     # Pile de production Linux
+compose.secrets.yaml             # Mot de passe PostgreSQL dans un fichier secret
+compose.tls.yaml                 # HTTPS direct avec un certificat PEM monté
+compose.dev.yaml                 # PostgreSQL de développement
+compose.ci.yaml                  # Images construites localement (CI et recette)
+.env.example                     # Modèle de configuration de la pile
+scripts/upgrade-from-beta.sql    # Reprise des bases des bêtas vers la migration unique
 ```
 
 Ces chemins sont utilisés par les workflows GitHub Actions (`.github/workflows/`). Tout changement de structure doit y être répercuté.
@@ -262,7 +285,7 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | Format de solution | `.slnx` | Format par défaut du SDK .NET 10 |
 | Versions des paquets | Gestion centralisée (`Directory.Packages.props`) | Alignement des versions entre projets (conception §5.1) |
 | Base de données | PostgreSQL 18, EF Core + Npgsql | Conception §5.1 |
-| Migrations en production | Bundle de migration EF Core livré avec la release | Exécution explicite et contrôlée, sans SDK sur le serveur |
+| Migrations en production | Bundle de migration EF Core exécuté par le service Compose `migrate` avant le Web et le Worker | Exécution explicite et contrôlée, sans SDK sur le serveur |
 | Historique des migrations | Migration unique `InitialSchema` pour la v1 ; script `upgrade-from-beta.sql` pour les bases des bêtas | Historique des bêtas regroupé avant la première version stable ; la reprise vérifie l'empreinte du schéma avant de remplacer l'historique |
 | Runtime Web et Worker | Image ASP.NET Core .NET 10 | `Infrastructure` utilise `Microsoft.AspNetCore.App`, requis également par le Worker |
 | DNS | DnsClient.NET | `System.Net.Dns` ne fournit pas MX, NS ni CNAME |
@@ -275,4 +298,7 @@ Deux réglages ne sont pas dans la configuration : l'intervalle entre deux contr
 | Tests | xUnit v3 sur Microsoft.Testing.Platform ; PostgreSQL réel pour l'intégration | Conception §5.1 ; modèle par défaut de xUnit v3 ; les filtres globaux et le verrouillage doivent être testés sur le vrai moteur |
 | Hébergement | Images Web, Worker et migration orchestrées par Docker Compose sur Linux | Configuration unique, volumes persistants, contrôles de santé et mise à jour reproductible |
 | Communication Web ↔ Worker | Uniquement par la base (`WorkerHeartbeats`, `WorkerControls`) | Pas de port ni de canal supplémentaire à sécuriser ; fonctionne sur une ou plusieurs machines |
-| Redémarrage du Worker | Arrêt du processus sur ordre, relance par le gestionnaire de services | Évite de donner au Web le droit de piloter les services du système |
+| Redémarrage du Worker | Arrêt du processus sur ordre, relance par Compose (`restart: unless-stopped`) | Évite de donner au Web le droit de piloter Docker ou l'hôte |
+| Administration du serveur | Pages Web réservées à l'administrateur du compte propriétaire ; ordres écrits en base | Un seul outil d'administration, sans programme ni API de contrôle de l'hôte |
+| HTTPS | Délégué à Nginx Proxy Manager, ou certificat PEM fourni et monté en lecture seule | CertSight ne génère ni ne renouvelle de certificats ; le renouvellement reste à l'outil de l'exploitant |
+| Note globale des domaines | Calculée à l'affichage dans `Core` (`DomainGrader`), non stockée | Toujours cohérente avec les derniers résultats et les règles en vigueur, sans migration de données |

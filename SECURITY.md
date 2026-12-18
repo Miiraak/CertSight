@@ -2,12 +2,14 @@
 
 ## Versions prises en charge
 
-CertSight est en cours de développement. Seule la dernière version publiée reçoit des correctifs de sécurité.
+CertSight est livré sous forme d'images Docker (`ghcr.io/miiraak/certsight-web`, `certsight-worker` et `certsight-migrate`) avec les fichiers Compose de la release. Seule la dernière version publiée reçoit des correctifs de sécurité ; une correction est livrée par de nouvelles images, à installer selon [docs/deployment.md](docs/deployment.md#5-mise-à-jour-et-retour-arrière).
 
 | Version | Prise en charge |
 |---|---|
 | Dernière version publiée | ✅ |
-| Versions antérieures | ❌ |
+| Versions antérieures et préversions bêta | ❌ |
+
+Le périmètre couvre les images, `compose.yaml` et ses fichiers complémentaires, et le code de ce dépôt. La configuration de l'hôte, du proxy HTTPS et des sauvegardes relève de l'exploitant.
 
 ## Signaler une vulnérabilité
 
