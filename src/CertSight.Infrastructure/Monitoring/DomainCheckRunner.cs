@@ -15,6 +15,7 @@ public sealed partial class DomainCheckRunner(
     ISslCertificateChecker sslChecker,
     IDnsChecker dnsChecker,
     IDomainRegistrationChecker registrationChecker,
+    IHttpChecker httpChecker,
     AlertService alertService,
     DomainCheckLimiter limiter,
     TimeProvider timeProvider,
@@ -57,6 +58,12 @@ public sealed partial class DomainCheckRunner(
                     DomainRegistrationResult.Failure, cancellationToken)
             : null;
 
+        var http = kinds.HasFlag(CheckKinds.Http) && domain.HttpApplies
+            ? GuardAsync(
+                () => httpChecker.CheckAsync(domain.Hostname, domain.Port, new HttpCheckOptions(domain.HttpPath, domain.ExpectedKeyword), cancellationToken),
+                HttpCheckResult.Failure, cancellationToken)
+            : null;
+
         var failed = CheckKinds.None;
         if (ssl is not null)
         {
@@ -79,13 +86,24 @@ public sealed partial class DomainCheckRunner(
             await StoreRegistrationAsync(domain, result, cancellationToken);
         }
 
+        if (http is not null)
+        {
+            var result = await http;
+            failed |= result.Succeeded ? 0 : CheckKinds.Http;
+            var previous = await dbContext.HttpCheckSnapshots.AsNoTracking()
+                .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
+                .OrderByDescending(s => s.CheckedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+            dbContext.HttpCheckSnapshots.Add(new HttpCheckSnapshot(domain, timeProvider.GetUtcNow(), result, previous));
+        }
+
         domain.ClearCheckRequest();
         if (updateSchedule)
         {
             await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
             var now = timeProvider.GetUtcNow();
-            var selectedKinds = new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration }
+            var selectedKinds = new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration, CheckKinds.Http }
                 .Where(kind => kinds.HasFlag(kind)).ToArray();
             await dbContext.DomainMonitors
                 .Where(m => m.MonitoredDomainId == domain.Id && selectedKinds.Contains(m.Kind)

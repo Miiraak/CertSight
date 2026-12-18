@@ -1,0 +1,95 @@
+@using CertSight.Core.Monitoring
+
+<section class="panel mb-3">
+    <div class="panel-title"><h2>Site web</h2></div>
+    <div class="panel-body">
+        @{
+            var latest = History[0];
+        }
+        <p>
+            Contrôlé le @latest.CheckedAt.ToString("g")
+            @if (latest.Succeeded)
+            {
+                <span class="badge text-bg-success">Disponible</span>
+            }
+            else
+            {
+                <span class="badge text-bg-danger">Indisponible</span>
+            }
+        </p>
+        @if (!latest.Succeeded)
+        {
+            <div class="alert alert-danger" role="alert">@latest.Error</div>
+        }
+        <dl class="row">
+            <dt class="col-sm-3">Réponse</dt>
+            <dd class="col-sm-9">@(latest.StatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—") en @(latest.ResponseTimeMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—") ms</dd>
+            <dt class="col-sm-3">Adresse finale</dt><dd class="col-sm-9">@(latest.FinalUrl ?? "—")</dd>
+            <dt class="col-sm-3">Redirections</dt>
+            <dd class="col-sm-9">
+                @if (latest.Redirects.Count == 0)
+                {
+                    <span>Aucune</span>
+                }
+                else
+                {
+                    <ol class="mb-0">
+                        @foreach (var redirect in latest.Redirects)
+                        {
+                            <li>@redirect.StatusCode → @redirect.Location</li>
+                        }
+                    </ol>
+                }
+            </dd>
+            <dt class="col-sm-3">HTTP vers HTTPS</dt>
+            <dd class="col-sm-9">@(latest.HttpsRedirect switch { true => "Redirigé", false => "Non redirigé", null => "Non testé (port 80 sans réponse)" })</dd>
+            @if (latest.KeywordFound is { } found)
+            {
+                <dt class="col-sm-3">Contenu attendu</dt><dd class="col-sm-9">@(found ? "Présent" : "Absent")</dd>
+            }
+        </dl>
+        @if (latest.Succeeded)
+        {
+            <h3>En-têtes de sécurité</h3>
+            <table class="table table-sm">
+                <tbody>
+                    <tr><th scope="row">Strict-Transport-Security</th><td>@(latest.StrictTransportSecurity ?? "Absent")</td></tr>
+                    <tr><th scope="row">Content-Security-Policy</th><td>@(latest.ContentSecurityPolicy ?? "Absent")</td></tr>
+                    <tr><th scope="row">X-Content-Type-Options</th><td>@(latest.ContentTypeOptions ?? "Absent")</td></tr>
+                    <tr><th scope="row">Referrer-Policy</th><td>@(latest.ReferrerPolicy ?? "Absent")</td></tr>
+                    <tr><th scope="row">X-Frame-Options</th><td>@(latest.FrameOptions ?? "Absent")</td></tr>
+                </tbody>
+            </table>
+            @if (HttpAnalysis.HeaderIssues(latest) is { Count: > 0 } issues)
+            {
+                <div class="alert alert-warning" role="alert">À améliorer : @string.Join(" ; ", issues).</div>
+            }
+            @if (latest.RemovedHeaders.Length > 0)
+            {
+                <div class="alert alert-warning" role="alert">Retirés depuis le contrôle précédent : @string.Join(", ", latest.RemovedHeaders).</div>
+            }
+        }
+
+        <h3>Historique du site web</h3>
+        <table class="table table-sm">
+            <thead><tr><th>Date</th><th>Code</th><th>Temps de réponse</th><th>Erreur</th></tr></thead>
+            <tbody>
+                @foreach (var check in History)
+                {
+                    <tr>
+                        <td data-sort-value="@check.CheckedAt.ToString("O")">@check.CheckedAt.ToString("g")</td>
+                        <td>@(check.StatusCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—")</td>
+                        <td>@(check.ResponseTimeMs is { } ms ? $"{ms} ms" : "—")</td>
+                        <td>@check.Error</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    /// <summary>Most recent first; not empty.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<HttpCheckSnapshot> History { get; set; } = [];
+}

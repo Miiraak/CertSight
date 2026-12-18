@@ -180,7 +180,7 @@ namespace CertSight.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_DomainMonitors_Interval", "\"IntervalMinutes\" BETWEEN 15 AND 10080");
 
-                            t.HasCheckConstraint("CK_DomainMonitors_Kind", "\"Kind\" IN ('Ssl', 'Dns', 'Registration')");
+                            t.HasCheckConstraint("CK_DomainMonitors_Kind", "\"Kind\" IN ('Ssl', 'Dns', 'Registration', 'Http')");
 
                             t.HasCheckConstraint("CK_DomainMonitors_Lease", "(\"LeaseId\" IS NULL AND \"LeaseExpiresAt\" IS NULL) OR (\"LeaseId\" IS NOT NULL AND \"LeaseExpiresAt\" IS NOT NULL)");
                         });
@@ -248,6 +248,76 @@ namespace CertSight.Infrastructure.Migrations
                     b.ToTable("DomainRegistrationSnapshots");
                 });
 
+            modelBuilder.Entity("CertSight.Core.Monitoring.HttpCheckSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ContentSecurityPolicy")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ContentTypeOptions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("FinalUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("FrameOptions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool?>("HttpsRedirect")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("KeywordFound")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("MonitoredDomainId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MspAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReferrerPolicy")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<string[]>("RemovedHeaders")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int?>("ResponseTimeMs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StrictTransportSecurity")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MonitoredDomainId", "CheckedAt");
+
+                    b.HasIndex("MspAccountId", "MonitoredDomainId");
+
+                    b.ToTable("HttpCheckSnapshots");
+                });
+
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>
                 {
                     b.Property<Guid>("Id")
@@ -263,10 +333,22 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<int>("ExcludedAnalyses")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ExpectedKeyword")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Hostname")
                         .IsRequired()
                         .HasMaxLength(253)
                         .HasColumnType("character varying(253)");
+
+                    b.Property<bool>("HttpExcluded")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("HttpPath")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<bool>("IgnoreAddressChanges")
                         .HasColumnType("boolean");
@@ -315,6 +397,9 @@ namespace CertSight.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.Property<bool>("DnsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HttpEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<bool?>("NotificationsEnabledOverride")
@@ -1099,6 +1184,42 @@ namespace CertSight.Infrastructure.Migrations
                         .HasPrincipalKey("MspAccountId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CertSight.Core.Monitoring.HttpCheckSnapshot", b =>
+                {
+                    b.HasOne("CertSight.Core.Monitoring.MonitoredDomain", null)
+                        .WithMany()
+                        .HasForeignKey("MspAccountId", "MonitoredDomainId")
+                        .HasPrincipalKey("MspAccountId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("CertSight.Core.Monitoring.HttpRedirect", "Redirects", b1 =>
+                        {
+                            b1.Property<Guid>("HttpCheckSnapshotId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Location")
+                                .IsRequired();
+
+                            b1.Property<int>("StatusCode");
+
+                            b1.HasKey("HttpCheckSnapshotId", "__synthesizedOrdinal");
+
+                            b1.ToTable("HttpCheckSnapshots");
+
+                            b1
+                                .ToJson("Redirects")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("HttpCheckSnapshotId");
+                        });
+
+                    b.Navigation("Redirects");
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.MonitoredDomain", b =>

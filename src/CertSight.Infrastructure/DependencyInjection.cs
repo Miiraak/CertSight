@@ -109,6 +109,7 @@ public static class DependencyInjection
             return new RdapChecker(
                 new HttpClient(CreateRdapHandler(networkPolicy)), options, timeProvider, new WhoisClient(networkPolicy, options, timeProvider));
         });
+        services.AddSingleton<IHttpChecker, HttpChecker>();
         services.AddScoped<AlertService>();
         services.AddScoped<RetentionService>();
         services.AddSingleton<DomainCheckLimiter>();
@@ -132,7 +133,15 @@ public static class DependencyInjection
         MaxAutomaticRedirections = 3,
         PooledConnectionLifetime = TimeSpan.Zero,
         UseProxy = false,
-        ConnectCallback = async (context, cancellationToken) =>
+        ConnectCallback = GuardedConnect(networkPolicy),
+    };
+
+    /// <summary>
+    /// Connects every new HTTP connection, redirects included, to an address accepted by the anti-SSRF guard (docs/security.md §3.2).
+    /// The policy is read again for each connection.
+    /// </summary>
+    internal static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> GuardedConnect(ServerNetworkPolicy networkPolicy) =>
+        async (context, cancellationToken) =>
         {
             var allowPrivate = await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
             var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, allowPrivate, cancellationToken);
@@ -147,8 +156,7 @@ public static class DependencyInjection
                 socket.Dispose();
                 throw;
             }
-        },
-    };
+        };
 
     private static bool IsHttpsUrl(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)

@@ -16,6 +16,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     private readonly FakeSsl _ssl = new();
     private readonly FakeDns _dns = new();
     private readonly FakeRegistration _registration = new();
+    private readonly FakeHttp _http = new();
     private TestDatabase _database = null!;
     private Organization _a1 = null!;
     private Organization _a2 = null!;
@@ -175,6 +176,41 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WebsiteCheckUsesTheDomainPathAndKeywordAndSkipsMailServersAndExcludedDomains()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tenantA = Tenant(_accountA);
+        await using (var context = _database.CreateContext(tenantA))
+        {
+            var domains = new DomainService(context, tenantA, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
+            Assert.True(await domains.UpdateAnalysesAsync(
+                _domainA1.Id, new(TlsMode.Direct, AnalysisOptions.None, HttpPath: "/health", ExpectedKeyword: "OK"), cancellationToken));
+            Assert.True(await domains.UpdateAnalysesAsync(_domainA2.Id, new(TlsMode.SmtpStartTls, AnalysisOptions.None), cancellationToken));
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        await RunAsync(_domainA1, now, CheckKinds.Http);
+        Assert.Equal(new HttpCheckOptions("/health", "OK"), _http.LastOptions);
+        await RunAsync(_domainA2, now, CheckKinds.Http);
+        Assert.Equal(1, _http.Calls);
+
+        await using (var context = _database.CreateContext(tenantA))
+        {
+            var domains = new DomainService(context, tenantA, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
+            Assert.True(await domains.UpdateAnalysesAsync(_domainA1.Id, new(TlsMode.Direct, AnalysisOptions.None, HttpExcluded: true), cancellationToken));
+        }
+
+        await RunAsync(_domainA1, now.AddHours(1), CheckKinds.Http);
+        Assert.Equal(1, _http.Calls);
+
+        await using var verify = _database.CreateContext(tenantA);
+        var snapshot = Assert.Single(await verify.HttpCheckSnapshots.ToListAsync(cancellationToken));
+        Assert.Equal((_domainA1.Id, 200, 120), (snapshot.MonitoredDomainId, snapshot.StatusCode, snapshot.ResponseTimeMs));
+        await using var otherTenant = _database.CreateContext(Tenant(_accountB));
+        Assert.Empty(await otherTenant.HttpCheckSnapshots.ToListAsync(cancellationToken));
+    }
+
+    [Fact]
     public async Task ChecksOnlyRequestedKindsAndClearsRequestAndReportsExpiringDomainNames()
     {
         var now = DateTimeOffset.UtcNow;
@@ -314,6 +350,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         .AddSingleton<ISslCertificateChecker>(_ssl)
         .AddSingleton<IDnsChecker>(_dns)
         .AddSingleton<IDomainRegistrationChecker>(_registration)
+        .AddSingleton<IHttpChecker>(_http)
         .AddSingleton(TimeProvider.System)
         .AddScoped<CertSight.Infrastructure.Tenancy.TenantContext>()
         .AddScoped<ITenantContext>(p => p.GetRequiredService<CertSight.Infrastructure.Tenancy.TenantContext>())
@@ -341,7 +378,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         tenant.SetSystem(domain.MspAccountId);
         await using var context = _database.CreateContext(tenant);
         using var limiter = new DomainCheckLimiter(Options.Create(new MonitoringOptions()));
-        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, new AlertService(context, new FixedTime(at), NullLogger<AlertService>.Instance), limiter, new FixedTime(at), NullLogger<DomainCheckRunner>.Instance);
+        var runner = new DomainCheckRunner(context, _ssl, _dns, _registration, _http, new AlertService(context, new FixedTime(at), NullLogger<AlertService>.Instance), limiter, new FixedTime(at), NullLogger<DomainCheckRunner>.Instance);
         Assert.True(await runner.RunAsync(domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 
@@ -388,6 +425,20 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
             Calls++;
             LastOptions = checkOptions;
             return Task.FromResult(Result);
+        }
+    }
+
+    private sealed class FakeHttp : IHttpChecker
+    {
+        public HttpCheckOptions? LastOptions { get; private set; }
+
+        public int Calls { get; private set; }
+
+        public Task<HttpCheckResult> CheckAsync(string hostname, int port, HttpCheckOptions checkOptions, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LastOptions = checkOptions;
+            return Task.FromResult(new HttpCheckResult(true, null) { StatusCode = 200, ResponseTimeMs = 120 });
         }
     }
 

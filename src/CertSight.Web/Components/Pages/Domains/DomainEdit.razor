@@ -81,6 +81,21 @@
                             <InputCheckbox @bind-Value="Analyses.IgnoreAddressChanges" id="Analyses.IgnoreAddressChanges" class="form-check-input" />
                             <label class="form-check-label" for="Analyses.IgnoreAddressChanges">Ignorer les changements d'adresses A et AAAA (CDN, répartiteur de charge)</label>
                         </div>
+                        <h3 class="h6">Site web</h3>
+                        <div class="form-floating mb-3">
+                            <InputText @bind-Value="Analyses.HttpPath" id="Analyses.HttpPath" class="form-control" placeholder=" " autocomplete="off" />
+                            <label for="Analyses.HttpPath">Chemin contrôlé (ex. / ou /sante)</label>
+                            <ValidationMessage For="() => Analyses.HttpPath" class="text-danger" />
+                        </div>
+                        <div class="form-floating mb-3">
+                            <InputText @bind-Value="Analyses.ExpectedKeyword" id="Analyses.ExpectedKeyword" class="form-control" placeholder=" " autocomplete="off" />
+                            <label for="Analyses.ExpectedKeyword">Contenu attendu dans la page (facultatif)</label>
+                            <ValidationMessage For="() => Analyses.ExpectedKeyword" class="text-danger" />
+                        </div>
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Analyses.HttpExcluded" id="Analyses.HttpExcluded" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.HttpExcluded">Ne pas surveiller le site web de ce domaine</label>
+                        </div>
                         <button type="submit" class="btn btn-primary">Enregistrer les analyses</button>
                     </EditForm>
                 </div>
@@ -132,6 +147,9 @@
                 ExcludeWhois = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.RegistrationWhois),
                 DkimSelectors = string.Join(", ", analyses.DkimSelectors ?? []),
                 IgnoreAddressChanges = analyses.IgnoreAddressChanges,
+                HttpPath = analyses.HttpPath,
+                ExpectedKeyword = analyses.ExpectedKeyword,
+                HttpExcluded = analyses.HttpExcluded,
             };
         }
 
@@ -162,7 +180,9 @@
             | (Analyses.ExcludeLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0)
             | (Analyses.ExcludeAuthoritative ? AnalysisOptions.DnsAuthoritative : 0)
             | (Analyses.ExcludeWhois ? AnalysisOptions.RegistrationWhois : 0);
-        var values = new DomainAnalysisValues(Analyses.TlsMode, excluded, Analyses.Selectors, Analyses.IgnoreAddressChanges);
+        var values = new DomainAnalysisValues(
+            Analyses.TlsMode, excluded, Analyses.Selectors, Analyses.IgnoreAddressChanges, Analyses.NormalizedPath, Analyses.ExpectedKeyword,
+            Analyses.HttpExcluded);
         if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, values, HttpContext.RequestAborted))
         {
             NavigationManager.NotFound();
@@ -189,6 +209,16 @@
 
         public bool IgnoreAddressChanges { get; set; }
 
+        [StringLength(MonitoredDomain.HttpPathMaxLength)]
+        public string? HttpPath { get; set; } = "/";
+
+        [StringLength(MonitoredDomain.ExpectedKeywordMaxLength)]
+        public string? ExpectedKeyword { get; set; }
+
+        public bool HttpExcluded { get; set; }
+
+        public string NormalizedPath => string.IsNullOrWhiteSpace(HttpPath) ? "/" : HttpPath.Trim();
+
         public string[] Selectors =>
             [.. (DkimSelectors ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToLowerInvariant()).Distinct()];
 
@@ -199,6 +229,12 @@
                 yield return new ValidationResult(
                     $"Indiquez au plus {MonitoredDomain.MaxDkimSelectors} sélecteurs DKIM composés de lettres, chiffres, tirets, points ou soulignés.",
                     [nameof(DkimSelectors)]);
+            }
+
+            if (!MonitoredDomain.IsValidHttpPath(NormalizedPath))
+            {
+                yield return new ValidationResult(
+                    "Le chemin doit commencer par / et ne contenir ni espace ni fragment (#).", [nameof(HttpPath)]);
             }
         }
     }

@@ -67,6 +67,13 @@
                     <button type="submit" class="btn btn-outline-primary">Vérifier le nom de domaine</button>
                 </form>
             }
+            @if (enabledKinds.HasFlag(CheckKinds.Http))
+            {
+                <form method="post" @formname="check-http" @onsubmit="() => CheckAsync(CheckKinds.Http)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn btn-outline-primary">Vérifier le site web</button>
+                </form>
+            }
             <a class="btn btn-link" href="domains/@Id/edit">Modifier le domaine</a>
         </div>
     </AuthorizeView>
@@ -142,6 +149,10 @@
 
     <DomainRegistrationStatus Snapshot="detail.RegistrationHistory.FirstOrDefault()" RegistrableDomain="@detail.Domain.RegistrableDomain" Now="now" />
     <DomainDnsHistory History="detail.DnsHistory" Ssl="detail.LatestSsl" />
+    @if (detail.HttpHistory.Count > 0)
+    {
+        <HttpCheckDetails History="detail.HttpHistory" />
+    }
 }
 
 @code {
@@ -208,12 +219,11 @@
         NavigationManager.NavigateTo($"domains/{Id}?checked={(int)kinds}");
     }
 
-    private static string Describe(CheckKinds kinds) => kinds == CheckKinds.All
-        ? "SSL/TLS, DNS et nom de domaine"
-        : string.Join(", ", new[]
-        {
-            kinds.HasFlag(CheckKinds.Ssl) ? "SSL/TLS" : null,
-            kinds.HasFlag(CheckKinds.Dns) ? "DNS" : null,
-            kinds.HasFlag(CheckKinds.Registration) ? "nom de domaine" : null,
-        }.OfType<string>());
+    private static string Describe(CheckKinds kinds) => string.Join(", ", new[]
+    {
+        kinds.HasFlag(CheckKinds.Ssl) ? "SSL/TLS" : null,
+        kinds.HasFlag(CheckKinds.Dns) ? "DNS" : null,
+        kinds.HasFlag(CheckKinds.Registration) ? "nom de domaine" : null,
+        kinds.HasFlag(CheckKinds.Http) ? "site web" : null,
+    }.OfType<string>());
 }

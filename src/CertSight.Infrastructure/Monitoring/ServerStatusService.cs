@@ -84,6 +84,7 @@ public sealed class ServerStatusService(
                 new("Contrôles SSL enregistrés", await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM \"SslCertificateSnapshots\""), cancellationToken)),
                 new("Contrôles DNS enregistrés", await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM \"DnsRecordSnapshots\""), cancellationToken)),
                 new("Contrôles de nom de domaine enregistrés", await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM \"DomainRegistrationSnapshots\""), cancellationToken)),
+                new("Contrôles de site web enregistrés", await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM \"HttpCheckSnapshots\""), cancellationToken)),
                 new("Alertes", await ScalarAsync(dbContext.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM \"Alerts\""), cancellationToken)),
             ];
         }

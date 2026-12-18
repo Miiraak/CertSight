@@ -13,7 +13,7 @@ public sealed class DomainMonitor : ITenantOwned
         Id = Guid.CreateVersion7();
         MspAccountId = Validate.Id(mspAccountId);
         MonitoredDomainId = Validate.Id(monitoredDomainId);
-        if (kind is not (CheckKinds.Ssl or CheckKinds.Dns or CheckKinds.Registration))
+        if (kind is not (CheckKinds.Ssl or CheckKinds.Dns or CheckKinds.Registration or CheckKinds.Http))
         {
             throw new ArgumentOutOfRangeException(nameof(kind));
         }

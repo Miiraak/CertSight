@@ -132,7 +132,7 @@ public sealed partial class DueCheckScheduler(
                 """)
             .IgnoreQueryFilters()
             .ToListAsync(cancellationToken);
-        if (monitors.Count != 3)
+        if (monitors.Count == 0)
         {
             return null;
         }

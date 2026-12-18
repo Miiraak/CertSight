@@ -65,17 +65,20 @@ public sealed class DomainPagesTests
         (await FormClient.RegisterAsync(adminOfB, "Fabrikam", "admin@fabrikam.ch", TestUsers.Password, cancellationToken)).Dispose();
 
         using var invalid = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
-            [new("Analyses.TlsMode", "Direct"), new("Analyses.DkimSelectors", "bad selector!")], cancellationToken);
+            [new("Analyses.TlsMode", "Direct"), new("Analyses.DkimSelectors", "bad selector!"), new("Analyses.HttpPath", "health")], cancellationToken);
         using var saved = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
             [new("Analyses.TlsMode", "SmtpStartTls"), new("Analyses.ExcludeLegacyProtocols", "true"), new("Analyses.ExcludeAuthoritative", "true"),
-                new("Analyses.ExcludeWhois", "true"),
+                new("Analyses.ExcludeWhois", "true"), new("Analyses.HttpPath", "/health"), new("Analyses.ExpectedKeyword", "Bienvenue"),
+                new("Analyses.HttpExcluded", "true"),
                 new("Analyses.DkimSelectors", "Selector1, google"), new("Analyses.IgnoreAddressChanges", "true")], cancellationToken);
         var editPage = await GetPageAsync(operatorClient, $"/domains/{domainId}/edit?analysesSaved=true", cancellationToken);
         using var hijack = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainId}/edit", "edit-analyses",
             [new("Analyses.TlsMode", "Direct")], cancellationToken, tokenPath: "/domains/new");
 
         Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
-        Assert.Contains("sélecteurs DKIM composés de lettres", await ReadAsync(invalid, cancellationToken), StringComparison.Ordinal);
+        var invalidPage = await ReadAsync(invalid, cancellationToken);
+        Assert.Contains("sélecteurs DKIM composés de lettres", invalidPage, StringComparison.Ordinal);
+        Assert.Contains("Le chemin doit commencer par /", invalidPage, StringComparison.Ordinal);
         Assert.Equal($"/domains/{domainId}/edit", FormClient.RedirectPath(saved));
         Assert.Contains("Analyses enregistrées.", editPage, StringComparison.Ordinal);
         Assert.Matches("<option value=\"SmtpStartTls\" selected", editPage);
@@ -86,6 +89,7 @@ public sealed class DomainPagesTests
             (TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols | AnalysisOptions.DnsAuthoritative | AnalysisOptions.RegistrationWhois, true),
             (domain.TlsMode, domain.ExcludedAnalyses, domain.IgnoreAddressChanges));
         Assert.Equal(["selector1", "google"], domain.DkimSelectors);
+        Assert.Equal(("/health", "Bienvenue", true), (domain.HttpPath, domain.ExpectedKeyword, domain.HttpExcluded));
         Assert.Contains("value=\"selector1, google\"", editPage, StringComparison.Ordinal);
     }
 
@@ -138,6 +142,16 @@ public sealed class DomainPagesTests
             context.DomainRegistrationSnapshots.AddRange(previous, new DomainRegistrationSnapshot(domain, now, new(
                 true, null, "Other SA", Statuses: ["client hold"], NameServers: ["ns1.client-a1.ch"], Source: RegistrationSource.Whois,
                 TransferLocked: false), previous));
+            context.HttpCheckSnapshots.Add(new HttpCheckSnapshot(domain, now, new HttpCheckResult(true, null)
+            {
+                StatusCode = 200,
+                ResponseTimeMs = 245,
+                FinalUrl = "https://www.client-a1.ch/accueil",
+                Redirects = [new HttpRedirect(301, "https://www.client-a1.ch/accueil")],
+                HttpsRedirect = false,
+                Headers = new("max-age=31536000", ContentTypeOptions: "nosniff"),
+                KeywordFound = false,
+            }));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -145,6 +159,11 @@ public sealed class DomainPagesTests
 
         Assert.Contains("Réponse partielle : TXT non lus.", detail, StringComparison.Ordinal);
         Assert.Contains("(WHOIS)", detail, StringComparison.Ordinal);
+        Assert.Contains("200 en 245 ms", detail, StringComparison.Ordinal);
+        Assert.Contains("301 → https://www.client-a1.ch/accueil", detail, StringComparison.Ordinal);
+        Assert.Contains("<dd class=\"col-sm-9\">Non redirigé</dd>", detail, StringComparison.Ordinal);
+        Assert.Contains("À améliorer : CSP absente", detail, StringComparison.Ordinal);
+        Assert.Contains("<dt class=\"col-sm-3\">Contenu attendu</dt><dd class=\"col-sm-9\">Absent</dd>", detail, StringComparison.Ordinal);
         Assert.Contains("Statut critique : suspendu par le bureau d'enregistrement (clientHold)", detail, StringComparison.Ordinal);
         Assert.Matches("Other SA\\s*<span class=\"badge text-bg-warning ms-1\">Modifié</span>", detail);
         Assert.Matches("ns1.client-a1.ch\\s*<span class=\"badge text-bg-warning ms-1\">Modifiés</span>", detail);
@@ -350,7 +369,7 @@ public sealed class DomainPagesTests
         Assert.Contains(domains, domain => domain is { Hostname: "api.xn--bcher-kva.ch", Port: 443 });
         Assert.Contains("déjà présents", await SubmitAsync(Valid, apply: true), StringComparison.Ordinal);
         await using var tenantDb = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
-        Assert.Equal(6, await tenantDb.DomainMonitors.CountAsync(cancellationToken));
+        Assert.Equal(8, await tenantDb.DomainMonitors.CountAsync(cancellationToken));
     }
 
     [Fact]

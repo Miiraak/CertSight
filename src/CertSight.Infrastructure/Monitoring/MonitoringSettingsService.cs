@@ -7,10 +7,12 @@ using Microsoft.Extensions.Logging;
 namespace CertSight.Infrastructure.Monitoring;
 
 public sealed record MonitoringSettingsValues(
-    int CheckIntervalMinutes, bool SslEnabled, bool DnsEnabled, bool RegistrationEnabled, AnalysisOptions Analyses = AnalysisOptions.None)
+    int CheckIntervalMinutes, bool SslEnabled, bool DnsEnabled, bool RegistrationEnabled, AnalysisOptions Analyses = AnalysisOptions.None,
+    bool HttpEnabled = false)
 {
     public CheckKinds EnabledKinds =>
-        (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0);
+        (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0)
+        | (HttpEnabled ? CheckKinds.Http : 0);
 }
 
 public sealed record MonitoringFeatureValues(bool NotificationsEnabled, TimeSpan? RetentionPeriodOverride);
@@ -24,7 +26,9 @@ public sealed partial class MonitoringSettingsService(
     {
         var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken)
             ?? new MonitoringSettings(RequireAccount());
-        return new(settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses);
+        return new(
+            settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses,
+            settings.HttpEnabled);
     }
 
     public async Task<MonitoringFeatureValues> GetFeaturesAsync(CancellationToken cancellationToken)
@@ -63,7 +67,8 @@ public sealed partial class MonitoringSettingsService(
             dbContext.MonitoringSettings.Add(settings);
         }
 
-        settings.Change(values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled, values.Analyses);
+        settings.Change(
+            values.CheckIntervalMinutes, values.SslEnabled, values.DnsEnabled, values.RegistrationEnabled, values.Analyses, values.HttpEnabled);
         var monitors = await dbContext.DomainMonitors.FromSqlInterpolated($"""
             SELECT * FROM "DomainMonitors"
             WHERE "MspAccountId" = {accountId}
@@ -78,6 +83,9 @@ public sealed partial class MonitoringSettingsService(
         var registrationChecks = await dbContext.DomainRegistrationSnapshots.GroupBy(s => s.MonitoredDomainId)
             .Select(g => new { DomainId = g.Key, CheckedAt = g.Max(s => s.CheckedAt) })
             .ToDictionaryAsync(x => x.DomainId, x => x.CheckedAt, cancellationToken);
+        var httpChecks = await dbContext.HttpCheckSnapshots.GroupBy(s => s.MonitoredDomainId)
+            .Select(g => new { DomainId = g.Key, CheckedAt = g.Max(s => s.CheckedAt) })
+            .ToDictionaryAsync(x => x.DomainId, x => x.CheckedAt, cancellationToken);
         var now = timeProvider.GetUtcNow();
         foreach (var monitor in monitors)
         {
@@ -87,6 +95,7 @@ public sealed partial class MonitoringSettingsService(
                 CheckKinds.Ssl => sslChecks,
                 CheckKinds.Dns => dnsChecks,
                 CheckKinds.Registration => registrationChecks,
+                CheckKinds.Http => httpChecks,
                 _ => throw new InvalidOperationException("Unsupported monitor kind."),
             };
             monitor.ScheduleAt(checks.TryGetValue(monitor.MonitoredDomainId, out var checkedAt)

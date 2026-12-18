@@ -77,6 +77,30 @@ internal sealed class DomainRegistrationSnapshotConfiguration : IEntityTypeConfi
     }
 }
 
+internal sealed class HttpCheckSnapshotConfiguration : IEntityTypeConfiguration<HttpCheckSnapshot>
+{
+    public void Configure(EntityTypeBuilder<HttpCheckSnapshot> builder)
+    {
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Error).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
+        builder.Property(s => s.FinalUrl).HasMaxLength(HttpRedirect.LocationMaxLength);
+        builder.Property(s => s.StrictTransportSecurity).HasMaxLength(HttpCheckSnapshot.HeaderMaxLength);
+        builder.Property(s => s.ContentSecurityPolicy).HasMaxLength(HttpCheckSnapshot.HeaderMaxLength);
+        builder.Property(s => s.ContentTypeOptions).HasMaxLength(HttpCheckSnapshot.HeaderMaxLength);
+        builder.Property(s => s.ReferrerPolicy).HasMaxLength(HttpCheckSnapshot.HeaderMaxLength);
+        builder.Property(s => s.FrameOptions).HasMaxLength(HttpCheckSnapshot.HeaderMaxLength);
+        builder.OwnsMany(s => s.Redirects, redirects => redirects.ToJson());
+
+        builder.HasIndex(s => new { s.MonitoredDomainId, s.CheckedAt });
+
+        builder.HasOne<MonitoredDomain>()
+            .WithMany()
+            .HasForeignKey(s => new { s.MspAccountId, s.MonitoredDomainId })
+            .HasPrincipalKey(d => new { d.MspAccountId, d.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 internal sealed class MonitoringSettingsConfiguration : IEntityTypeConfiguration<MonitoringSettings>
 {
     public void Configure(EntityTypeBuilder<MonitoringSettings> builder)

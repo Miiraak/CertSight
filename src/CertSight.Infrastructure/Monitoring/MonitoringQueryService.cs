@@ -10,7 +10,8 @@ public sealed record DomainMonitoringDetail(
     IReadOnlyList<SslCertificateSnapshot> SslHistory,
     IReadOnlyList<DnsRecordSnapshot> DnsHistory,
     IReadOnlyList<DomainRegistrationSnapshot> RegistrationHistory,
-    bool CheckPending);
+    bool CheckPending,
+    IReadOnlyList<HttpCheckSnapshot> HttpHistory);
 
 public sealed record DashboardRegistration(
     Guid DomainId, string RegistrableDomain, string OrganizationName, DateTimeOffset ExpiresAt, int DaysRemaining, ExpirationSeverity Severity,
@@ -125,9 +126,15 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
             .OrderByDescending(s => s.CheckedAt)
             .Take(HistorySize)
             .ToListAsync(cancellationToken);
+        var http = await dbContext.HttpCheckSnapshots
+            .AsNoTracking()
+            .Where(s => s.MonitoredDomainId == domainId)
+            .OrderByDescending(s => s.CheckedAt)
+            .Take(HistorySize)
+            .ToListAsync(cancellationToken);
         var pending = await dbContext.MonitoredDomains.AnyAsync(d => d.Id == domainId && d.CheckRequestedAt != null, cancellationToken);
 
-        return new DomainMonitoringDetail(domain, ssl.FirstOrDefault(), ssl, dns, registration, pending);
+        return new DomainMonitoringDetail(domain, ssl.FirstOrDefault(), ssl, dns, registration, pending, http);
     }
 
     public async Task<Dashboard> GetDashboardAsync(CancellationToken cancellationToken, Guid? organizationId = null)

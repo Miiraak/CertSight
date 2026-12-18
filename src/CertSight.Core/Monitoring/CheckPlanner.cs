@@ -2,7 +2,7 @@ namespace CertSight.Core.Monitoring;
 
 /// <summary>When each kind of check of a domain last ran.</summary>
 public sealed record CheckState(
-    DateTimeOffset? LastSslAt, DateTimeOffset? LastDnsAt, DateTimeOffset? LastRegistrationAt, bool CheckRequested);
+    DateTimeOffset? LastSslAt, DateTimeOffset? LastDnsAt, DateTimeOffset? LastRegistrationAt, bool CheckRequested, DateTimeOffset? LastHttpAt = null);
 
 public static class CheckPlanner
 {
@@ -35,6 +35,11 @@ public static class CheckPlanner
             && IsDue(state.LastRegistrationAt, settings.CheckInterval > MinRegistrationInterval ? settings.CheckInterval : MinRegistrationInterval, now))
         {
             kinds |= CheckKinds.Registration;
+        }
+
+        if (settings.HttpEnabled && IsDue(state.LastHttpAt, settings.CheckInterval, now))
+        {
+            kinds |= CheckKinds.Http;
         }
 
         return kinds;
