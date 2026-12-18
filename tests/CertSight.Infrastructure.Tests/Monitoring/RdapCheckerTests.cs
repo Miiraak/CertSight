@@ -71,7 +71,7 @@ public sealed class RdapCheckerTests
             requests.Add(request.RequestUri!.ToString());
             return request.RequestUri.Host == "data.iana.org" ? Json(Bootstrap) : Json(Response);
         }));
-        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
         var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
         await checker.CheckAsync("other.ch", TestContext.Current.CancellationToken);
@@ -90,7 +90,7 @@ public sealed class RdapCheckerTests
             "rdap.nic.ch" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             _ => Json(Response),
         }));
-        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
         var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
 
@@ -102,7 +102,7 @@ public sealed class RdapCheckerTests
     public async Task ReportsTheServerThatCouldNotBeReached()
     {
         using var client = new HttpClient(new RoutingHandler(_ => throw new HttpRequestException("no route")));
-        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
         var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
 
@@ -116,7 +116,7 @@ public sealed class RdapCheckerTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(new MonitoringOptions()));
+        using var handler = DependencyInjection.CreateRdapHandler(new ServerNetworkPolicy(_ => Task.FromResult(false)));
         using var client = new HttpClient(handler);
 
         Assert.False(handler.UseProxy);
@@ -142,8 +142,7 @@ public sealed class RdapCheckerTests
 
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        using var handler = DependencyInjection.CreateRdapHandler(
-            services.GetRequiredService<IOptions<MonitoringOptions>>(), services.GetRequiredService<ServerNetworkPolicy>());
+        using var handler = DependencyInjection.CreateRdapHandler(services.GetRequiredService<ServerNetworkPolicy>());
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -176,8 +175,8 @@ public sealed class RdapCheckerTests
         using var target = new TcpListener(IPAddress.Loopback, 0);
         origin.Start();
         target.Start();
-        var options = new MonitoringOptions { AllowPrivateAddresses = true };
-        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(options));
+        var allowPrivate = true;
+        using var handler = DependencyInjection.CreateRdapHandler(new ServerNetworkPolicy(_ => Task.FromResult(allowPrivate)));
         using var client = new HttpClient(handler);
         var cancellationToken = TestContext.Current.CancellationToken;
         var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
@@ -197,7 +196,7 @@ public sealed class RdapCheckerTests
             {
             }
 
-            options.AllowPrivateAddresses = false;
+            allowPrivate = false;
             var response = $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{targetPort}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             await stream.WriteAsync(Encoding.ASCII.GetBytes(response), cancellationToken);
         }
@@ -208,7 +207,7 @@ public sealed class RdapCheckerTests
     {
         using var origin = new TcpListener(IPAddress.Loopback, 0);
         origin.Start();
-        using var handler = DependencyInjection.CreateRdapHandler(Options.Create(new MonitoringOptions { AllowPrivateAddresses = true }));
+        using var handler = DependencyInjection.CreateRdapHandler(new ServerNetworkPolicy(_ => Task.FromResult(true)));
         using var client = new HttpClient(handler);
         var cancellationToken = TestContext.Current.CancellationToken;
         var port = ((IPEndPoint)origin.LocalEndpoint).Port;
@@ -254,7 +253,7 @@ public sealed class RdapCheckerTests
     private static async Task<CertSight.Core.Monitoring.DomainRegistrationResult> CheckAsync(HttpStatusCode status, string body)
     {
         using var client = new HttpClient(new StubHandler(status, body));
-        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
         return await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
     }
 

@@ -1,0 +1,43 @@
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Monitoring
+@using CertSight.Core.Tenancy
+
+<h2 class="mt-4">Tester l'envoi</h2>
+<p>Le Worker envoie le message en arrière-plan. Actualisez cette page pour connaître son état.</p>
+@if (LastTest is not null)
+{
+    <p>Dernier test : @SmtpDeliveryHistory.StatusText(LastTest.Status, LastTest.LastFailure, LastTest.NextAttemptAt)</p>
+}
+<EditForm Model="TestInput" method="post" OnValidSubmit="SubmitAsync" FormName="test-smtp">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" role="alert" />
+    <div class="mb-3">
+        <label class="form-label" for="TestInput.Recipient">Adresse du destinataire du test</label>
+        <InputText @bind-Value="TestInput.Recipient" id="TestInput.Recipient" type="email" class="form-control" />
+        <ValidationMessage For="() => TestInput.Recipient" class="text-danger" />
+    </div>
+    <button type="submit" class="btn btn-outline-primary">Envoyer un e-mail de test</button>
+</EditForm>
+
+@code {
+    [Parameter]
+    public NotificationMessage? LastTest { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback<string> Send { get; set; }
+
+    [SupplyParameterFromForm(FormName = "test-smtp")]
+    private TestModel TestInput { get; set; } = default!;
+
+    protected override void OnInitialized() => TestInput ??= new();
+
+    private Task SubmitAsync() => Send.InvokeAsync(TestInput.Recipient);
+
+    private sealed class TestModel
+    {
+        [Required(ErrorMessage = "L'adresse du destinataire est obligatoire.")]
+        [EmailAddress(ErrorMessage = "L'adresse du destinataire n'est pas valide.")]
+        [StringLength(EmailAddressValidator.MaxLength, ErrorMessage = "L'adresse est trop longue.")]
+        public string Recipient { get; set; } = "";
+    }
+}

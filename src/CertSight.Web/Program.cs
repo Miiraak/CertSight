@@ -1,3 +1,4 @@
+using System.Net;
 using CertSight.Infrastructure;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Web.Components;
@@ -5,7 +6,6 @@ using CertSight.Web.Components.Account;
 using CertSight.Web.Components.Pages;
 using CertSight.Web.Security;
 using Microsoft.AspNetCore.HttpOverrides;
-using System.Net;
 
 if (args is ["--healthcheck", var healthPath])
 {
@@ -54,6 +54,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapIdentityEndpoints();
 app.MapWorkerStatus();
+app.MapMonitoringExports();
 app.MapCertSightHealth();
 
 await app.RunAsync();

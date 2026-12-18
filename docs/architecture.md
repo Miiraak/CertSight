@@ -162,7 +162,7 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
    - `AppUser` n'est pas filtré, car Identity recherche les utilisateurs tous comptes confondus pour la connexion et l'unicité de l'e-mail, avant qu'un locataire existe. Toute liste d'utilisateurs filtre explicitement sur `ITenantContext.MspAccountId`.
    - `MspAccount`, racine du locataire, n'est lu que par l'identifiant `ITenantContext.MspAccountId`.
 3. **Autorisation.** Les pages et services utilisent des politiques nommées (`RequireMspAdmin`, `RequireMspOperator`, `RequireOrganizationAccess`, `RequireServerAdmin`). Aucune décision d'accès ne repose uniquement sur l'interface.
-4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de la console serveur utilisent du SQL en lecture seule.
+4. **Worker.** Le Worker traite tous les comptes. Pour chaque domaine, il ouvre une portée de requête dans le locataire du domaine (`MspAccountId`) : les contrôles, snapshots et alertes sont donc écrits avec les mêmes filtres que ceux de l'interface. Le Worker est le seul à utiliser `IgnoreQueryFilters()`, uniquement pour sélectionner et verrouiller les moniteurs lors de la planification (un test d'architecture l'interdit dans `Core`, `Infrastructure` et `Web`) ; les compteurs globaux de l'administration serveur utilisent du SQL en lecture seule.
 5. **Administration.** La politique `RequireServerAdmin` exige le rôle `MspAdmin` **et** l'appartenance au plus ancien compte MSP (propriétaire de l'installation). Elle protège l'état et le diagnostic du serveur, les actions Worker et la configuration globale. Les ordres Worker sont enregistrés en base et le Worker les traite ; le Web ne pilote pas de processus ou de service système.
 
 ---
@@ -172,7 +172,9 @@ Les domaines surveillés sont gérés par les opérateurs et administrateurs MSP
 Le Worker (`MonitoringWorker`) exécute deux boucles indépendantes :
 
 - **Battement** : toutes les `HeartbeatInterval` (10 s), il écrit `WorkerHeartbeat.LastSeenAt`, lit les ordres de `WorkerControl` et les applique. Un cycle de contrôle long ne retarde donc jamais le signe de vie.
-- **Cycle** : toutes les `PollInterval` (15 s), il cherche les domaines à contrôler.
+- **Cycle** : toutes les `PollInterval` (15 s), il parcourt les domaines dus par lots d'au plus `MaxParallelChecks`. Un contrôle verrouillé ou en échec ne bloque pas la suite du parcours et reste éligible au cycle suivant.
+
+La rétention parcourt les anciennes données par lots de 500 par locataire, sans supprimer le dernier résultat d'un domaine. Sur `SIGTERM`, le Worker annule le cycle et tente d'enregistrer un dernier signe de vie en libérant les baux en cours. Compose laisse jusqu'à 40 secondes au processus pour s'arrêter.
 
 ```mermaid
 sequenceDiagram

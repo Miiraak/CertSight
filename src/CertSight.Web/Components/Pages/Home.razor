@@ -1,6 +1,5 @@
 @page "/"
 @attribute [Authorize]
-@using System.Globalization
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
 @using CertSight.Core.Tenancy
@@ -11,7 +10,6 @@
 @inject MonitoringQueryService Monitoring
 @inject OrganizationService Organizations
 @inject NavigationManager NavigationManager
-@inject TimeProvider TimeProvider
 
 <PageTitle>Tableau de bord</PageTitle>
 
@@ -42,34 +40,10 @@
         <Tile Title="Organisations" Value="dashboard.OrganizationCount" />
         <Tile Title="Domaines" Value="dashboard.DomainCount" Href="@DomainsUrl" />
         <Tile Title="Alertes ouvertes" Value="dashboard.OpenAlerts" Href="@AlertsUrl" Css="@(dashboard.OpenAlerts > 0 ? "stat-danger" : "stat-success")" />
-        <Tile Title="Certificats valides" Value="Count(SslStatus.Valid)" Href="@DomainsUrl" Css="stat-success" />
+        <Tile Title="Certificats valides" Value="dashboard.StatusCounts[SslStatus.Valid]" Href="@DomainsUrl" Css="stat-success" />
     </div>
 
-    <section class="panel mb-3" aria-labelledby="ssl-distribution-title">
-        <div class="panel-title">
-            <h2 id="ssl-distribution-title">Répartition des certificats SSL</h2>
-            <span class="text-body-secondary small">@total certificat(s) suivi(s)</span>
-        </div>
-        <div class="panel-body">
-            <svg class="status-bar" viewBox="0 0 100 1" preserveAspectRatio="none" role="img" aria-label="@BarDescription()">
-                @foreach (var (segment, start, width) in BarSegments())
-                {
-                    <rect class="@segment.SegmentCss" x="@Format(start)" y="0" width="@Format(width)" height="1" />
-                }
-            </svg>
-            <ul class="legend-list">
-                @foreach (var segment in segments)
-                {
-                    <li>
-                        <span class="status-dot @segment.DotCss" aria-hidden="true"></span>
-                        <span>@segment.Label</span>
-                        <span class="legend-count">@segment.Count</span>
-                        <span class="legend-share">@Share(segment.Count)</span>
-                    </li>
-                }
-            </ul>
-        </div>
-    </section>
+    <CertificateDistribution Counts="dashboard.StatusCounts" />
 
     <div class="row g-3">
         <div class="col-xl-6">
@@ -246,12 +220,8 @@
 }
 
 @code {
-    private sealed record Segment(string Label, int Count, string SegmentCss, string DotCss);
-
     private Dashboard? dashboard;
     private List<Organization> organizations = [];
-    private List<Segment> segments = [];
-    private int total;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -275,43 +245,7 @@
         var loaded = await Monitoring.GetDashboardAsync(HttpContext.RequestAborted, OrganizationId);
         organizations = visible;
         dashboard = loaded;
-        segments =
-        [
-            new("Valides", Count(SslStatus.Valid), "seg-success", "stat-success"),
-            new("Expirent bientôt", Count(SslStatus.Notice) + Count(SslStatus.Warning) + Count(SslStatus.Critical), "seg-warning", "stat-warning"),
-            new("Expirés", Count(SslStatus.Expired), "seg-danger", "stat-danger"),
-            new("Invalides", Count(SslStatus.Invalid), "seg-orange", "stat-orange"),
-            new("Injoignables", Count(SslStatus.Unreachable), "seg-dark", "stat-dark"),
-            new("Non vérifiés", Count(SslStatus.NotChecked), "seg-muted", "stat-muted"),
-        ];
-        total = segments.Sum(s => s.Count);
     }
-
-    private int Count(SslStatus status) => dashboard!.StatusCounts[status];
-
-    private IEnumerable<(Segment Segment, double Start, double Width)> BarSegments()
-    {
-        if (total == 0)
-        {
-            yield break;
-        }
-
-        var start = 0d;
-        foreach (var segment in segments.Where(s => s.Count > 0))
-        {
-            var width = 100d * segment.Count / total;
-            yield return (segment, start, width);
-            start += width;
-        }
-    }
-
-    private string BarDescription() =>
-        "Répartition des certificats SSL : " + string.Join(", ", segments.Select(s => $"{s.Label} {s.Count}"));
-
-    private string Share(int count) =>
-        total == 0 ? "—" : (100d * count / total).ToString("0", CultureInfo.InvariantCulture) + " %";
-
-    private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
     private static string DaysCss(int? days) => days switch
     {

@@ -105,7 +105,7 @@ public static class DependencyInjection
         {
             var options = provider.GetRequiredService<IOptions<MonitoringOptions>>();
             return new RdapChecker(
-                new HttpClient(CreateRdapHandler(options, provider.GetRequiredService<ServerNetworkPolicy>())),
+                new HttpClient(CreateRdapHandler(provider.GetRequiredService<ServerNetworkPolicy>())),
                 options, provider.GetRequiredService<TimeProvider>());
         });
         services.AddScoped<AlertService>();
@@ -125,17 +125,15 @@ public static class DependencyInjection
         return services;
     }
 
-    internal static SocketsHttpHandler CreateRdapHandler(IOptions<MonitoringOptions> options, ServerNetworkPolicy? networkPolicy = null) => new()
+    internal static SocketsHttpHandler CreateRdapHandler(ServerNetworkPolicy networkPolicy) => new()
     {
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 3,
-        PooledConnectionLifetime = networkPolicy is null ? TimeSpan.FromMinutes(10) : TimeSpan.Zero,
+        PooledConnectionLifetime = TimeSpan.Zero,
         UseProxy = false,
         ConnectCallback = async (context, cancellationToken) =>
         {
-            var allowPrivate = networkPolicy is null
-                ? options.Value.AllowPrivateAddresses
-                : await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
+            var allowPrivate = await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
             var address = await NetworkGuard.ResolveAsync(context.DnsEndPoint.Host, allowPrivate, cancellationToken);
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try

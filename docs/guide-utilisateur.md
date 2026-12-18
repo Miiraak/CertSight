@@ -75,7 +75,13 @@ Dans **Organisations → Destinataires**, l'administrateur définit les adresses
 
 Un domaine peut être désactivé (modification du domaine) : il n'est plus contrôlé, mais son historique est conservé.
 
-Dans **Accueil**, **Domaines** ou **Alertes**, choisir une organisation puis **Afficher**, ou **Toutes les organisations** pour retrouver la vue globale du compte. Les utilisateurs clients ne voient que leurs organisations. La liste des domaines se parcourt par pages de 25 et permet de rechercher un nom d'hôte ou une organisation ; la recherche et l'organisation choisie sont conservées lors du changement de page. **Vérifier cette organisation** ne contrôle que ses domaines. Cliquer sur un en-tête de tableau pour trier les résultats de la page affichée dans l'ordre croissant, puis à nouveau pour inverser l'ordre.
+Dans **Accueil**, **Domaines** ou **Alertes**, choisir une organisation puis **Afficher**, ou **Toutes les organisations** pour retrouver la vue globale du compte. Les utilisateurs clients ne voient que leurs organisations. Dans **Domaines**, rechercher un nom d'hôte ou une organisation, filtrer la surveillance ou l'échéance du certificat, puis choisir **Trier par** et cliquer sur **Afficher**. Le tri porte sur tous les résultats, pas seulement sur la page visible. **Domaines** et **Alertes** affichent 25 résultats par page et conservent les filtres lors de la navigation. **Vérifier cette organisation** contrôle tous ses domaines actifs, indépendamment des autres filtres.
+
+Cliquer sur **Exporter les domaines (CSV)** ou **Exporter les alertes (CSV)** pour télécharger les données de l'organisation sélectionnée, ou de toutes les organisations accessibles si aucune n'est sélectionnée. L'export inclut toutes les pages et ne tient pas compte des autres filtres.
+
+Pour ajouter plusieurs domaines, sélectionner **Domaines → Importer**. Coller jusqu'à 100 lignes sans en-tête, par exemple `www.client.ch;Client A` et `api.client.ch:8443;Client A`. Utiliser le nom exact de l'organisation et omettre le port pour utiliser 443. Cliquer sur **Vérifier les lignes**, corriger les erreurs signalées puis confirmer l'import. Rien n'est ajouté si une ligne est invalide ou en double.
+
+Dans la liste, cocher les domaines de la page et choisir **Activer**, **Suspendre**, **Vérifier maintenant** ou **Supprimer**. La vérification des domaines actifs est mise en file pour le Worker. La suppression exige une confirmation et efface aussi l'historique associé.
 
 Dans **Organisations**, l'administrateur peut renseigner la raison sociale, l'identifiant légal, le contact, le site web, l'adresse et des notes. Cliquer sur le nom d'une organisation pour consulter sa fiche ; ces informations sont visibles par les utilisateurs ayant accès à cette organisation.
 

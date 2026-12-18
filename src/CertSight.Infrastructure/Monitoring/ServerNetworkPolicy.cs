@@ -4,9 +4,21 @@ using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Monitoring;
 
-public sealed class ServerNetworkPolicy(IServiceScopeFactory scopeFactory, IOptions<MonitoringOptions> options)
+public sealed class ServerNetworkPolicy
 {
-    public async Task<bool> AllowsPrivateAddressesAsync(CancellationToken cancellationToken)
+    private readonly Func<CancellationToken, Task<bool>> _readPolicy;
+
+    public ServerNetworkPolicy(IServiceScopeFactory scopeFactory, IOptions<MonitoringOptions> options)
+        : this(cancellationToken => ReadAsync(scopeFactory, options, cancellationToken))
+    {
+    }
+
+    internal ServerNetworkPolicy(Func<CancellationToken, Task<bool>> readPolicy) => _readPolicy = readPolicy;
+
+    public Task<bool> AllowsPrivateAddressesAsync(CancellationToken cancellationToken) => _readPolicy(cancellationToken);
+
+    private static async Task<bool> ReadAsync(
+        IServiceScopeFactory scopeFactory, IOptions<MonitoringOptions> options, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ServerSettingsService>()

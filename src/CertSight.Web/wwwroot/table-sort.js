@@ -3,7 +3,7 @@
     const numberPattern = /^-?\d+(?:[.,]\d+)?$/;
 
     function initialize() {
-        for (const table of document.querySelectorAll('table')) {
+        for (const table of document.querySelectorAll('table:not([data-server-sort])')) {
             if (!table.tHead || table.tHead.rows.length !== 1 || table.tBodies.length !== 1) {
                 continue;
             }

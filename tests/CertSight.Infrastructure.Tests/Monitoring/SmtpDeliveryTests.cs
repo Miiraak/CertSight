@@ -244,6 +244,7 @@ public sealed class SmtpDeliveryTests
             .AddLogging()
             .AddOptions()
             .AddSingleton(Options.Create(options))
+            .AddSingleton(new ServerNetworkPolicy(_ => Task.FromResult(options.AllowPrivateAddresses)))
             .AddSingleton(protector)
             .AddSingleton<ISmtpClientFactory>(new TestSmtpClientFactory(createClient))
             .AddScoped<TenantContext>()

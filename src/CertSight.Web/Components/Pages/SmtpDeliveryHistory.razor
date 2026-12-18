@@ -1,0 +1,84 @@
+@using CertSight.Core.Monitoring
+@using CertSight.Infrastructure.Monitoring
+
+<h2 class="mt-4">Derniers envois</h2>
+@if (History.Count == 0)
+{
+    <p>Aucun message pour l'instant.</p>
+}
+else
+{
+    @if (FailedCount > 0)
+    {
+        <form method="post" class="mb-3" @formname="retry-notifications" @onsubmit="Retry">
+            <AntiforgeryToken />
+            <span class="me-2">@FailedCount message(s) en échec.</span>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Réessayer maintenant</button>
+        </form>
+    }
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Créé le</th>
+                    <th scope="col">Origine</th>
+                    <th scope="col">Destinataire</th>
+                    <th scope="col">Objet</th>
+                    <th scope="col">Tentatives</th>
+                    <th scope="col">État</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in History)
+                {
+                    <tr>
+                        <td>@item.CreatedAt.ToLocalTime().ToString("g")</td>
+                        <td>@(item.OrganizationName ?? "Test")</td>
+                        <td>@item.Recipient</td>
+                        <td>@item.Subject</td>
+                        <td>@item.AttemptCount</td>
+                        <td>@StatusText(item.Status, item.LastFailure, item.NextAttemptAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NotificationListItem> History { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public int FailedCount { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback Retry { get; set; }
+
+    internal static string StatusText(NotificationStatus status, NotificationFailure? failure, DateTimeOffset nextAttemptAt) => status switch
+    {
+        NotificationStatus.Sent => "envoyé.",
+        NotificationStatus.Pending => "en attente d'envoi par le Worker.",
+        NotificationStatus.Retrying =>
+            $"échec ({FailureText(failure)}), nouvelle tentative prévue à {nextAttemptAt.ToLocalTime():g}.",
+        NotificationStatus.Abandoned => $"abandonné ({FailureText(failure)}).",
+        _ => "",
+    };
+
+    private static string FailureText(NotificationFailure? failure) => failure switch
+    {
+        NotificationFailure.SmtpNotConfigured => "aucun serveur SMTP configuré",
+        NotificationFailure.HostRejected => "serveur introuvable ou adresse privée refusée",
+        NotificationFailure.ConnectionFailed => "connexion au serveur impossible",
+        NotificationFailure.TlsFailed => "certificat TLS du serveur refusé ou chiffrement incorrect",
+        NotificationFailure.UnsupportedByServer => "chiffrement ou authentification non pris en charge par le serveur",
+        NotificationFailure.AuthenticationFailed => "identifiant ou mot de passe refusé",
+        NotificationFailure.PasswordUnreadable => "mot de passe illisible par le Worker : vérifier le dossier de clés partagé",
+        NotificationFailure.SenderRejected => "adresse de l'expéditeur refusée",
+        NotificationFailure.RecipientRejected => "destinataire refusé par le serveur",
+        NotificationFailure.MessageRejected => "message refusé par le serveur",
+        NotificationFailure.ProtocolError => "réponse inattendue du serveur",
+        NotificationFailure.Timeout => "délai dépassé",
+        _ => "erreur inconnue, voir les journaux du Worker",
+    };
+}

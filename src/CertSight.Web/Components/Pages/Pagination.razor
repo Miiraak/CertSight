@@ -1,0 +1,49 @@
+@typeparam TItem
+@using CertSight.Infrastructure.Monitoring
+
+@if (Result.Items.Count > 0)
+{
+    var offset = (Result.Page - 1) * Result.PageSize;
+    <div class="d-flex justify-content-between align-items-center gap-3 mt-3">
+        <span>Affichage @(offset + 1)–@(offset + Result.Items.Count) sur @Result.TotalCount @ItemsLabel</span>
+        @if (Result.TotalPages > 1)
+        {
+            <nav aria-label="@($"Pagination — {ItemsLabel}")">
+                <ul class="pagination mb-0">
+                    <li class="page-item">
+                        @if (Result.Page > 1)
+                        {
+                            <a class="page-link" href="@PageUrl(Result.Page - 1)">Précédent</a>
+                        }
+                        else
+                        {
+                            <span class="page-link" aria-disabled="true">Précédent</span>
+                        }
+                    </li>
+                    <li class="page-item disabled"><span class="page-link" aria-current="page">@Result.Page / @Result.TotalPages</span></li>
+                    <li class="page-item">
+                        @if (Result.Page < Result.TotalPages)
+                        {
+                            <a class="page-link" href="@PageUrl(Result.Page + 1)">Suivant</a>
+                        }
+                        else
+                        {
+                            <span class="page-link" aria-disabled="true">Suivant</span>
+                        }
+                    </li>
+                </ul>
+            </nav>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public QueryPage<TItem> Result { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public string ItemsLabel { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public Func<int, string> PageUrl { get; set; } = default!;
+}

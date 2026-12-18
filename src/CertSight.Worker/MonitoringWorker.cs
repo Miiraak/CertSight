@@ -48,7 +48,22 @@ public sealed partial class MonitoringWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await RegisterStartAsync(stoppingToken);
-        await Task.WhenAll(BeatLoopAsync(stoppingToken), CycleLoopAsync(stoppingToken));
+        try
+        {
+            await Task.WhenAll(BeatLoopAsync(stoppingToken), CycleLoopAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            try
+            {
+                await heartbeat.BeatAsync(busy: false, cleanup.Token);
+            }
+            catch (Exception ex) when (ex is DbUpdateException or Npgsql.NpgsqlException or OperationCanceledException)
+            {
+                LogHeartbeatFailed(ex);
+            }
+        }
     }
 
     // The Worker starts even when the database is not ready yet: it keeps trying instead of exiting.
@@ -231,7 +246,7 @@ public sealed partial class MonitoringWorker(
     [LoggerMessage(Level = LogLevel.Error, Message = "Registering the Worker start failed; retrying.")]
     private partial void LogStartFailed(Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Restart requested from the server console: stopping the Worker.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Restart requested by the server administrator: stopping the Worker.")]
     private partial void LogRestartRequested();
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Monitoring cycle failed.")]

@@ -108,28 +108,28 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         changes.ForEach(log => log());
     }
 
-    public async Task<List<AlertListItem>> ListAsync(
-        AlertState? state, bool unresolvedOnly, CancellationToken cancellationToken, Guid? organizationId = null)
-    {
-        var query = dbContext.Alerts.AsQueryable();
-        if (state is { } s)
-        {
-            query = query.Where(a => a.State == s);
-        }
-        else if (unresolvedOnly)
-        {
-            query = query.Where(a => a.State != AlertState.Resolved);
-        }
+    public Task<QueryPage<AlertListItem>> ListPageAsync(
+        AlertState? state, int page, int pageSize, Guid? organizationId, CancellationToken cancellationToken) =>
+        QueryPage<AlertListItem>.LoadAsync(ListQuery(state, organizationId), page, pageSize, cancellationToken);
 
-        return await (from a in query
-                      join d in dbContext.MonitoredDomains on a.MonitoredDomainId equals d.Id
-                      join o in dbContext.Organizations on d.OrganizationId equals o.Id
-                      where organizationId == null || d.OrganizationId == organizationId
-                      orderby a.State == AlertState.Resolved, a.Severity descending, a.LastSeenAt descending
-                      select new AlertListItem(
-                          a.Id, d.Id, d.Hostname, o.Name, a.Type, a.Severity, a.State, a.Message, a.FirstSeenAt, a.LastSeenAt, a.ResolvedAt, o.Id))
-            .Take(200)
-            .ToListAsync(cancellationToken);
+    public Task<List<AlertListItem>> ListLatestAsync(int limit, Guid? organizationId, CancellationToken cancellationToken) =>
+        ListQuery(null, organizationId).Take(limit).ToListAsync(cancellationToken);
+
+    public IAsyncEnumerable<AlertListItem> ExportAsync(Guid? organizationId) =>
+        ListQuery(null, organizationId, includeResolved: true).AsAsyncEnumerable();
+
+    private IQueryable<AlertListItem> ListQuery(AlertState? state, Guid? organizationId, bool includeResolved = false)
+    {
+        var query = dbContext.Alerts.AsNoTracking()
+            .Where(a => state == null ? includeResolved || a.State != AlertState.Resolved : a.State == state);
+        return from a in query
+               join d in dbContext.MonitoredDomains on a.MonitoredDomainId equals d.Id
+               join o in dbContext.Organizations on d.OrganizationId equals o.Id
+               where organizationId == null || d.OrganizationId == organizationId
+               orderby a.Severity == AlertSeverity.Critical descending, a.Severity == AlertSeverity.Warning descending,
+                   a.LastSeenAt descending, a.Id
+               select new AlertListItem(
+                   a.Id, d.Id, d.Hostname, o.Name, a.Type, a.Severity, a.State, a.Message, a.FirstSeenAt, a.LastSeenAt, a.ResolvedAt, o.Id);
     }
 
     public Task<int> CountOpenAsync(CancellationToken cancellationToken, Guid? organizationId = null) =>

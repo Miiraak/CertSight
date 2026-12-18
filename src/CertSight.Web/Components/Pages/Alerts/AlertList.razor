@@ -27,6 +27,19 @@
 
 <OrganizationFilter Organizations="organizations" Selected="OrganizationId" Action="alerts" Filter="@Filter" />
 
+<a class="btn btn-outline-secondary mb-3" href="@ExportUrl" download>Exporter les alertes (CSV)</a>
+
+<AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
+    <form id="alert-action" method="post" @formname="alert-action" @onsubmit="HandleAsync">
+        <AntiforgeryToken />
+    </form>
+</AuthorizeView>
+
+@if (invalidAction)
+{
+    <div class="alert alert-warning" role="alert">Choisissez une action pour une seule alerte.</div>
+}
+
 @if (alerts.Count == 0)
 {
     <div class="panel">
@@ -65,17 +78,13 @@ else
                             <AuthorizeView Policy="@AuthorizationPolicies.RequireMspOperator">
                                 @if (alert.State == AlertState.Open)
                                 {
-                                    <form method="post" class="d-inline" @formname="@($"ack-{alert.Id}")" @onsubmit="() => AcknowledgeAsync(alert.Id)">
-                                        <AntiforgeryToken />
-                                        <button type="submit" class="btn btn-sm btn-outline-primary">Prendre en charge</button>
-                                    </form>
+                                    <button type="submit" form="alert-action" name="AcknowledgeId" value="@alert.Id"
+                                            class="btn btn-sm btn-outline-primary">Prendre en charge</button>
                                 }
                                 @if (alert.State != AlertState.Resolved)
                                 {
-                                    <form method="post" class="d-inline" @formname="@($"resolve-{alert.Id}")" @onsubmit="() => ResolveAsync(alert.Id)">
-                                        <AntiforgeryToken />
-                                        <button type="submit" class="btn btn-sm btn-outline-success">Résoudre</button>
-                                    </form>
+                                    <button type="submit" form="alert-action" name="ResolveId" value="@alert.Id"
+                                            class="btn btn-sm btn-outline-success">Résoudre</button>
                                 }
                             </AuthorizeView>
                         </td>
@@ -86,9 +95,14 @@ else
     </div>
 }
 
+<Pagination TItem="AlertListItem" Result="pageResult" ItemsLabel="alertes" PageUrl="@(page => FilterUrl(Filter, page))" />
+
 @code {
-    private List<AlertListItem> alerts = [];
+    private const int PageSize = 25;
+    private QueryPage<AlertListItem> pageResult = new([], 1, PageSize, 0, 0);
+    private IReadOnlyList<AlertListItem> alerts => pageResult.Items;
     private List<Organization> organizations = [];
+    private bool invalidAction;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
@@ -102,17 +116,33 @@ else
     [SupplyParameterFromQuery]
     private Guid? OrganizationId { get; set; }
 
-    private string FilterUrl(string? filter)
+    [SupplyParameterFromQuery(Name = "page")]
+    private string? Page { get; set; }
+
+    [SupplyParameterFromForm(FormName = "alert-action")]
+    private Guid? AcknowledgeId { get; set; }
+
+    [SupplyParameterFromForm(FormName = "alert-action")]
+    private Guid? ResolveId { get; set; }
+
+    private string ExportUrl => OrganizationId is { } id ? $"alerts/export.csv?organizationId={id}" : "alerts/export.csv";
+
+    private string FilterUrl(string? filter, int page = 1)
     {
         var parameters = new List<string>();
         if (filter is not null)
         {
-            parameters.Add($"filter={filter}");
+            parameters.Add($"filter={Uri.EscapeDataString(filter)}");
         }
         if (OrganizationId is { } id)
         {
             parameters.Add($"organizationId={id}");
         }
+        if (page > 1)
+        {
+            parameters.Add($"page={page}");
+        }
+
         return parameters.Count == 0 ? "alerts" : $"alerts?{string.Join("&", parameters)}";
     }
 
@@ -123,11 +153,7 @@ else
         _ => "Ouverte",
     };
 
-    private Task AcknowledgeAsync(Guid id) => HandleAsync(id, Alerts.AcknowledgeAsync);
-
-    private Task ResolveAsync(Guid id) => HandleAsync(id, Alerts.ResolveAsync);
-
-    private async Task HandleAsync(Guid id, Func<Guid, CancellationToken, Task<bool>> action)
+    private async Task HandleAsync()
     {
         var user = (await AuthenticationState).User;
         if (!user.IsInRole(Roles.MspAdmin) && !user.IsInRole(Roles.MspOperator))
@@ -136,7 +162,17 @@ else
             return;
         }
 
-        if (!await action(id, HttpContext.RequestAborted))
+        if (AcknowledgeId.HasValue == ResolveId.HasValue)
+        {
+            invalidAction = true;
+            HttpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        var handled = AcknowledgeId is { } id
+            ? await Alerts.AcknowledgeAsync(id, HttpContext.RequestAborted)
+            : await Alerts.ResolveAsync(ResolveId!.Value, HttpContext.RequestAborted);
+        if (!handled)
         {
             NavigationManager.NotFound();
             return;
@@ -161,8 +197,10 @@ else
             "resolved" => AlertState.Resolved,
             _ => null,
         };
-        var loaded = await Alerts.ListAsync(state, unresolvedOnly: true, HttpContext.RequestAborted, OrganizationId);
+        var loaded = await Alerts.ListPageAsync(
+            state, int.TryParse(Page, System.Globalization.CultureInfo.InvariantCulture, out var page) ? page : 1,
+            PageSize, OrganizationId, HttpContext.RequestAborted);
         organizations = visible;
-        alerts = loaded;
+        pageResult = loaded;
     }
 }

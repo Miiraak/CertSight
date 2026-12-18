@@ -7,7 +7,6 @@ using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Options;
 using MimeKit;
 using MimeKit.Text;
 
@@ -31,14 +30,11 @@ public sealed class SmtpDeliveryException(NotificationFailure failure, Exception
 }
 
 public sealed class SmtpTransport(
-    ISmtpClientFactory clientFactory, IDataProtectionProvider protectionProvider, IOptions<MonitoringOptions> options,
-    ServerNetworkPolicy? networkPolicy = null)
+    ISmtpClientFactory clientFactory, IDataProtectionProvider protectionProvider, ServerNetworkPolicy networkPolicy)
 {
     public async Task SendAsync(SmtpSettings settings, NotificationMessage notification, CancellationToken cancellationToken)
     {
-        var allowPrivate = networkPolicy is null
-            ? options.Value.AllowPrivateAddresses
-            : await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
+        var allowPrivate = await networkPolicy.AllowsPrivateAddressesAsync(cancellationToken);
         IPAddress address;
         try
         {

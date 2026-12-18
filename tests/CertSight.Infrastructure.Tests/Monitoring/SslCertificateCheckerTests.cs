@@ -36,7 +36,8 @@ public sealed class SslCertificateCheckerTests
     [Fact]
     public async Task RefusesPrivateAddressesByDefault()
     {
-        var result = await new SslCertificateChecker(Options.Create(new MonitoringOptions())).CheckAsync("localhost", 443, TestContext.Current.CancellationToken);
+        var checker = new SslCertificateChecker(Options.Create(new MonitoringOptions()), new ServerNetworkPolicy(_ => Task.FromResult(false)));
+        var result = await checker.CheckAsync("localhost", 443, TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
     }
@@ -49,7 +50,7 @@ public sealed class SslCertificateCheckerTests
         listener.Start();
         var server = ServeOnceAsync(listener, certificate);
 
-        var checker = new SslCertificateChecker(Options.Create(new MonitoringOptions { AllowPrivateAddresses = true }));
+        var checker = new SslCertificateChecker(Options.Create(new MonitoringOptions()), new ServerNetworkPolicy(_ => Task.FromResult(true)));
         var result = await checker.CheckAsync("localhost", ((IPEndPoint)listener.LocalEndpoint).Port, TestContext.Current.CancellationToken);
         await server;
 

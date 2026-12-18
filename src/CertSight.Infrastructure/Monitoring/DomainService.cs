@@ -21,8 +21,24 @@ public sealed record DomainOperationResult(DomainOperationStatus Status, Hostnam
 public sealed record DomainListItem(
     Guid Id, Guid OrganizationId, string OrganizationName, string Hostname, int Port, string RegistrableDomain, bool IsEnabled);
 
-public sealed record DomainPageResult(
-    IReadOnlyList<DomainListItem> Items, int Page, int PageSize, int TotalCount, int TotalPages);
+public enum DomainExpiryFilter
+{
+    Any,
+    Expired,
+    WithinThirtyDays,
+    Unknown,
+}
+
+public enum DomainListOrder
+{
+    Organization,
+    Hostname,
+    CertificateExpiry,
+    RegistrationExpiry,
+}
+
+public sealed record DomainListFilter(
+    Guid? OrganizationId, string? Search, bool? IsEnabled, DomainExpiryFilter Expiry, DomainListOrder Order);
 
 /// <summary>
 /// Monitored domains of the current tenant. Reads and changes go through the tenant query filters:
@@ -31,27 +47,25 @@ public sealed record DomainPageResult(
 public sealed partial class DomainService(
     CertSightDbContext dbContext, ITenantContext tenant, IPublicSuffixList publicSuffixList, TimeProvider timeProvider, ILogger<DomainService> logger)
 {
-    public Task<List<DomainListItem>> ListAsync(CancellationToken cancellationToken, Guid? organizationId = null) =>
-        (from d in dbContext.MonitoredDomains
-         join o in dbContext.Organizations on d.OrganizationId equals o.Id
-         where organizationId == null || d.OrganizationId == organizationId
-         orderby o.Name, d.Hostname, d.Port, d.Id
-         select new DomainListItem(d.Id, o.Id, o.Name, d.Hostname, d.Port, d.RegistrableDomain, d.IsEnabled))
-            .ToListAsync(cancellationToken);
-
-    public async Task<DomainPageResult> ListPageAsync(
-        int page, int pageSize, Guid? organizationId, string? search, CancellationToken cancellationToken)
+    public Task<QueryPage<DomainListItem>> ListPageAsync(
+        DomainListFilter filter, int page, int pageSize, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
-        page = Math.Max(page, 1);
-
+        ArgumentNullException.ThrowIfNull(filter);
+        var organizationId = filter.OrganizationId;
+        var isEnabled = filter.IsEnabled;
         var query =
             from d in dbContext.MonitoredDomains.AsNoTracking()
             join o in dbContext.Organizations.AsNoTracking() on d.OrganizationId equals o.Id
-            where organizationId == null || d.OrganizationId == organizationId
-            select new { Domain = d, Organization = o };
+            where (organizationId == null || d.OrganizationId == organizationId) && (isEnabled == null || d.IsEnabled == isEnabled)
+            let certificateExpiry = dbContext.SslCertificateSnapshots.Where(s => s.MonitoredDomainId == d.Id)
+                .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id)
+                .Select(s => s.Succeeded ? s.NotAfter : null).FirstOrDefault()
+            let registrationExpiry = dbContext.DomainRegistrationSnapshots.Where(s => s.MonitoredDomainId == d.Id)
+                .OrderByDescending(s => s.CheckedAt).ThenByDescending(s => s.Id)
+                .Select(s => s.Succeeded ? s.ExpiresAt : null).FirstOrDefault()
+            select new { Domain = d, Organization = o, CertificateExpiry = certificateExpiry, RegistrationExpiry = registrationExpiry };
 
-        var searchTerm = search?.Trim();
+        var searchTerm = filter.Search?.Trim();
         if (!string.IsNullOrEmpty(searchTerm))
         {
             var escapedSearch = searchTerm.Replace("\\", "\\\\", StringComparison.Ordinal)
@@ -63,26 +77,35 @@ public sealed partial class DomainService(
                 || EF.Functions.ILike(domain.Organization.Name, pattern, "\\"));
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
-        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
-        var currentPage = totalPages == 0 ? 1 : Math.Min(page, totalPages);
-        var items = await query
-            .OrderBy(domain => domain.Organization.Name)
+        var now = timeProvider.GetUtcNow();
+        var soon = now.AddDays(ExpirationEvaluator.NoticeDays);
+        query = filter.Expiry switch
+        {
+            DomainExpiryFilter.Expired => query.Where(domain => domain.CertificateExpiry <= now),
+            DomainExpiryFilter.WithinThirtyDays => query.Where(domain => domain.CertificateExpiry > now && domain.CertificateExpiry <= soon),
+            DomainExpiryFilter.Unknown => query.Where(domain => domain.CertificateExpiry == null),
+            _ => query,
+        };
+
+        var ordered = (filter.Order switch
+        {
+            DomainListOrder.Hostname => query.OrderBy(domain => domain.Domain.Hostname),
+            DomainListOrder.CertificateExpiry => query.OrderBy(domain => domain.CertificateExpiry == null).ThenBy(domain => domain.CertificateExpiry),
+            DomainListOrder.RegistrationExpiry => query.OrderBy(domain => domain.RegistrationExpiry == null).ThenBy(domain => domain.RegistrationExpiry),
+            _ => query.OrderBy(domain => domain.Organization.Name),
+        })
             .ThenBy(domain => domain.Domain.Hostname)
             .ThenBy(domain => domain.Domain.Port)
             .ThenBy(domain => domain.Domain.Id)
-            .Skip((currentPage - 1) * pageSize)
-            .Take(pageSize)
             .Select(domain => new DomainListItem(
                 domain.Domain.Id, domain.Organization.Id, domain.Organization.Name, domain.Domain.Hostname,
-                domain.Domain.Port, domain.Domain.RegistrableDomain, domain.Domain.IsEnabled))
-            .ToListAsync(cancellationToken);
+                domain.Domain.Port, domain.Domain.RegistrableDomain, domain.Domain.IsEnabled));
 
-        return new DomainPageResult(items, currentPage, pageSize, totalCount, totalPages);
+        return QueryPage<DomainListItem>.LoadAsync(ordered, page, pageSize, cancellationToken);
     }
 
     public Task<DomainListItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        dbContext.MonitoredDomains
+        dbContext.MonitoredDomains.AsNoTracking()
             .Where(d => d.Id == id)
             .Join(
                 dbContext.Organizations,
@@ -114,16 +137,8 @@ public sealed partial class DomainService(
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await MspAccountLock.AcquireAsync(dbContext, mspAccountId, cancellationToken);
-        var domain = new MonitoredDomain(mspAccountId, organizationId, validation.Hostname!, port, validation.RegistrableDomain!);
-        dbContext.MonitoredDomains.Add(domain);
-        var settings = await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken) ?? new MonitoringSettings(mspAccountId);
-        var now = timeProvider.GetUtcNow();
-        foreach (var kind in new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration })
-        {
-            var monitor = new DomainMonitor(mspAccountId, domain.Id, kind, settings.CheckIntervalMinutes, now);
-            monitor.ApplySettings(settings);
-            dbContext.DomainMonitors.Add(monitor);
-        }
+        var settings = await GetSettingsAsync(mspAccountId, cancellationToken);
+        var domain = AddDomain(settings, organizationId, validation.Hostname!, port, validation.RegistrableDomain!, timeProvider.GetUtcNow());
 
         var result = await SaveAsync(domain, "created", cancellationToken);
         if (result.Status == DomainOperationStatus.Succeeded)
@@ -185,6 +200,24 @@ public sealed partial class DomainService(
         dbContext.MonitoredDomains.AnyAsync(
             d => d.OrganizationId == organizationId && d.Hostname == hostname && d.Port == port && d.Id != exceptId,
             cancellationToken);
+
+    private async Task<MonitoringSettings> GetSettingsAsync(Guid accountId, CancellationToken cancellationToken) =>
+        await dbContext.MonitoringSettings.SingleOrDefaultAsync(cancellationToken) ?? new MonitoringSettings(accountId);
+
+    private MonitoredDomain AddDomain(
+        MonitoringSettings settings, Guid organizationId, string hostname, int port, string registrableDomain, DateTimeOffset now)
+    {
+        var domain = new MonitoredDomain(settings.MspAccountId, organizationId, hostname, port, registrableDomain);
+        dbContext.MonitoredDomains.Add(domain);
+        foreach (var kind in new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration })
+        {
+            var monitor = new DomainMonitor(settings.MspAccountId, domain.Id, kind, settings.CheckIntervalMinutes, now);
+            monitor.ApplySettings(settings);
+            dbContext.DomainMonitors.Add(monitor);
+        }
+
+        return domain;
+    }
 
     private async Task<DomainOperationResult> SaveAsync(MonitoredDomain domain, string change, CancellationToken cancellationToken)
     {

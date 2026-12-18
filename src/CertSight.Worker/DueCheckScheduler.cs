@@ -18,34 +18,51 @@ public sealed partial class DueCheckScheduler(
 
     public async Task<int> RunDueChecksAsync(CancellationToken cancellationToken)
     {
-        List<DomainCandidate> candidates;
         var now = timeProvider.GetUtcNow();
-        await using (var scope = scopeFactory.CreateAsyncScope())
+        var parallelism = Math.Max(1, options.Value.MaxParallelChecks);
+        var completed = 0;
+        Guid? cursor = null;
+        while (true)
         {
-            var db = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
-            candidates = await (from monitor in db.DomainMonitors.IgnoreQueryFilters()
-                                join domain in db.MonitoredDomains.IgnoreQueryFilters()
-                                    on monitor.MonitoredDomainId equals domain.Id
-                                where domain.IsEnabled && monitor.IsEnabled
+            List<DomainCandidate> candidates;
+            await using (var scope = scopeFactory.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<CertSightDbContext>();
+                var due = from monitor in db.DomainMonitors.IgnoreQueryFilters()
+                          join domain in db.MonitoredDomains.IgnoreQueryFilters()
+                              on monitor.MonitoredDomainId equals domain.Id
+                          where domain.IsEnabled && monitor.IsEnabled
                                     && (monitor.LeaseExpiresAt == null || monitor.LeaseExpiresAt <= now)
                                     && (domain.CheckRequestedAt != null || monitor.NextRunAt <= now)
-                                select new DomainCandidate(domain.Id, domain.MspAccountId))
-                .Distinct()
-                .ToListAsync(cancellationToken);
-        }
-
-        var completed = 0;
-        await Parallel.ForEachAsync(
-            candidates,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, options.Value.MaxParallelChecks), CancellationToken = cancellationToken },
-            async (candidate, token) =>
-            {
-                if (await CheckAsync(candidate, token))
+                          select new { domain.Id, domain.MspAccountId };
+                if (cursor is { } lastId)
                 {
-                    Interlocked.Increment(ref completed);
+                    due = due.Where(domain => domain.Id.CompareTo(lastId) > 0);
                 }
-            });
-        return completed;
+
+                candidates = await due.Distinct().OrderBy(domain => domain.Id).Take(parallelism)
+                    .Select(domain => new DomainCandidate(domain.Id, domain.MspAccountId))
+                    .ToListAsync(cancellationToken);
+            }
+
+            if (candidates.Count == 0)
+            {
+                return completed;
+            }
+
+            // Advance even on failed or locked checks; they can be retried on the next cycle without starving later domains.
+            cursor = candidates[^1].DomainId;
+            await Parallel.ForEachAsync(
+                candidates,
+                new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cancellationToken },
+                async (candidate, token) =>
+                {
+                    if (await CheckAsync(candidate, token))
+                    {
+                        Interlocked.Increment(ref completed);
+                    }
+                });
+        }
     }
 
     private async ValueTask<bool> CheckAsync(DomainCandidate candidate, CancellationToken stoppingToken)

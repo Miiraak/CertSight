@@ -1,0 +1,41 @@
+@using System.ComponentModel.DataAnnotations
+@using CertSight.Core.Tenancy
+
+<h2 class="mt-4">Compte MSP</h2>
+<p>Le nom de votre compte MSP apparaît dans les journaux d'administration. Créé le @((Account?.CreatedAt ?? default).ToLocalTime().ToString("d")).</p>
+<div class="row">
+    <div class="col-lg-6">
+        <EditForm Model="AccountInput" method="post" OnValidSubmit="SubmitAsync" FormName="rename-account">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert" />
+            <div class="form-floating mb-3">
+                <InputText @bind-Value="AccountInput.Name" id="AccountInput.Name" class="form-control" placeholder="Nom" />
+                <label for="AccountInput.Name">Nom du compte MSP</label>
+                <ValidationMessage For="() => AccountInput.Name" class="text-danger" />
+            </div>
+            <button type="submit" class="btn btn-outline-primary">Renommer</button>
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public MspAccount? Account { get; set; }
+
+    [Parameter, EditorRequired]
+    public EventCallback<string> Rename { get; set; }
+
+    [SupplyParameterFromForm(FormName = "rename-account")]
+    private AccountModel AccountInput { get; set; } = default!;
+
+    protected override void OnInitialized() => AccountInput ??= new() { Name = Account?.Name ?? "" };
+
+    private Task SubmitAsync() => Rename.InvokeAsync(AccountInput.Name);
+
+    private sealed class AccountModel
+    {
+        [Required(ErrorMessage = "Le nom est obligatoire.")]
+        [StringLength(MspAccount.NameMaxLength, ErrorMessage = "Le nom est trop long.")]
+        public string Name { get; set; } = "";
+    }
+}

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace CertSight.Infrastructure.Monitoring;
 
-public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, ServerNetworkPolicy? networkPolicy = null) : ISslCertificateChecker
+public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, ServerNetworkPolicy networkPolicy) : ISslCertificateChecker
 {
     public async Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken)
     {
@@ -17,9 +17,7 @@ public sealed class SslCertificateChecker(IOptions<MonitoringOptions> options, S
 
         try
         {
-            var allowPrivate = networkPolicy is null
-                ? options.Value.AllowPrivateAddresses
-                : await networkPolicy.AllowsPrivateAddressesAsync(timeout.Token);
+            var allowPrivate = await networkPolicy.AllowsPrivateAddressesAsync(timeout.Token);
             var address = await NetworkGuard.ResolveAsync(hostname, allowPrivate, timeout.Token);
 
             using var client = new TcpClient(address.AddressFamily);

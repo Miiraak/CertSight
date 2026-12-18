@@ -13,6 +13,24 @@ internal static class DomainMessages
         _ => "L'opération a échoué.",
     };
 
+    public static string For(DomainImportError error) => error switch
+    {
+        DomainImportError.Empty => "Collez au moins une ligne à importer.",
+        DomainImportError.LimitExceeded => $"L'import est limité à {DomainService.MaxImportRows} lignes et {DomainService.MaxImportLength} caractères.",
+        _ => "Une organisation ou un domaine a changé pendant l'import. Vérifiez les lignes à nouveau.",
+    };
+
+    public static string For(DomainImportLine line) => line.Error switch
+    {
+        DomainImportLineError.Format => "Saisissez une ligne au format « hôte[:port];organisation ».",
+        DomainImportLineError.Hostname => For(line.HostnameError),
+        DomainImportLineError.Port => "Le port doit être compris entre 1 et 65535.",
+        DomainImportLineError.OrganizationNotFound => "L'organisation est introuvable.",
+        DomainImportLineError.AmbiguousOrganization => "Plusieurs organisations portent ce nom. Renommez-les pour pouvoir identifier la bonne.",
+        DomainImportLineError.Duplicate => "Ce nom d'hôte et ce port sont déjà présents pour cette organisation.",
+        _ => "Prête à importer",
+    };
+
     private static string For(HostnameError? error) => error switch
     {
         HostnameError.Required => "Le nom d'hôte est obligatoire.",

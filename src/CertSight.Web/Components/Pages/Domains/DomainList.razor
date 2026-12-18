@@ -4,12 +4,14 @@
 @using CertSight.Core.Tenancy
 @using CertSight.Infrastructure.Tenancy
 @using CertSight.Web.Components.Pages.Organizations
+@using Microsoft.AspNetCore.WebUtilities
 @inject DomainService Domains
 @inject MonitoringQueryService Monitoring
 @inject ManualCheckService ManualChecks
 @inject OrganizationService Organizations
 @inject NavigationManager NavigationManager
 @inject TimeProvider TimeProvider
+@inject IAuthorizationService Authorization
 
 <PageTitle>Domaines</PageTitle>
 
@@ -24,6 +26,7 @@
                 <AntiforgeryToken />
                 <button type="submit" class="btn btn-outline-primary">@(OrganizationId is null ? "Tout vérifier maintenant" : "Vérifier cette organisation")</button>
             </form>
+            <a class="btn btn-outline-primary" href="domains/import">Importer</a>
             <a class="btn btn-primary" href="domains/new">Nouveau domaine</a>
         </div>
     </AuthorizeView>
@@ -31,7 +34,40 @@
 
 <WorkerStatusBanner />
 
-<OrganizationFilter Organizations="organizations" Selected="OrganizationId" SearchEnabled="true" Search="Search" Action="domains" />
+<OrganizationFilter Organizations="organizations" Selected="OrganizationId" Action="domains">
+    <div class="col-sm-6 col-lg-4">
+        <label for="domain-search" class="form-label">Nom d'hôte ou organisation</label>
+        <input id="domain-search" type="search" name="search" value="@Search" maxlength="100" class="form-control" />
+    </div>
+    <div class="col-sm-6 col-lg-4">
+        <label for="domain-state" class="form-label">Surveillance</label>
+        <select id="domain-state" name="state" class="form-select">
+            <option value="">Tous les états</option>
+            <option value="active" selected="@(State == "active")">Active</option>
+            <option value="paused" selected="@(State == "paused")">Suspendue</option>
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-4">
+        <label for="domain-expiry" class="form-label">Échéance du certificat</label>
+        <select id="domain-expiry" name="expiry" class="form-select">
+            <option value="">Toutes les échéances</option>
+            <option value="expired" selected="@(Expiry == "expired")">Expiré</option>
+            <option value="soon" selected="@(Expiry == "soon")">Dans les 30 jours</option>
+            <option value="unknown" selected="@(Expiry == "unknown")">Inconnue</option>
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-4">
+        <label for="domain-sort" class="form-label">Trier par</label>
+        <select id="domain-sort" name="sort" class="form-select">
+            <option value="">Organisation</option>
+            <option value="hostname" selected="@(Sort == "hostname")">Nom d'hôte</option>
+            <option value="certificate" selected="@(Sort == "certificate")">Échéance du certificat</option>
+            <option value="registration" selected="@(Sort == "registration")">Expiration du nom</option>
+        </select>
+    </div>
+</OrganizationFilter>
+
+<a class="btn btn-outline-secondary mb-3" href="@ExportUrl" download>Exporter les domaines (CSV)</a>
 
 @if (Checked is { } done)
 {
@@ -44,12 +80,21 @@
     </div>
 }
 
+@if (selectionError is not null)
+{
+    <div class="alert alert-warning" role="alert">@selectionError</div>
+}
+@if (selectionSuccess is not null)
+{
+    <div class="alert alert-success" role="status">@selectionSuccess</div>
+}
+
 @if (domains.Count == 0)
 {
     <div class="panel">
         <div class="empty-state">
             <span class="empty-state-title">@EmptyStateTitle</span>
-            @if (string.IsNullOrWhiteSpace(Search))
+            @if (string.IsNullOrWhiteSpace(Search) && string.IsNullOrEmpty(State) && string.IsNullOrEmpty(Expiry))
             {
                 <span>Ajoutez un domaine pour démarrer la surveillance.</span>
             }
@@ -58,10 +103,35 @@
 }
 else
 {
+    @if (canOperate)
+    {
+        <form id="domain-selection" method="post" @formname="domain-selection" @onsubmit="ApplySelectionAsync" class="mb-3">
+            <AntiforgeryToken />
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <label for="domain-operation" class="form-label mb-0">Actions sur les domaines cochés</label>
+                <select id="domain-operation" name="Selection.Action" class="form-select w-auto" required>
+                    <option value="">Choisir une action</option>
+                    <option value="@DomainSelectionAction.Enable">Activer</option>
+                    <option value="@DomainSelectionAction.Disable">Suspendre</option>
+                    <option value="@DomainSelectionAction.Check">Vérifier maintenant</option>
+                    <option value="@DomainSelectionAction.Delete">Supprimer</option>
+                </select>
+                <button type="submit" class="btn btn-outline-primary">Appliquer</button>
+                <label class="form-check">
+                    <input type="checkbox" name="Selection.ConfirmDelete" value="true" class="form-check-input" />
+                    Confirmer la suppression définitive des domaines cochés et de leur historique
+                </label>
+            </div>
+        </form>
+    }
     <div class="table-responsive">
-        <table class="table align-middle">
+        <table class="table align-middle" data-server-sort>
             <thead>
                 <tr>
+                    @if (canOperate)
+                    {
+                        <th scope="col"><span class="visually-hidden">Sélection</span></th>
+                    }
                     <th scope="col">Organisation</th>
                     <th scope="col">Nom d'hôte</th>
                     <th scope="col">Port</th>
@@ -77,13 +147,20 @@ else
                 @foreach (var domain in domains)
                 {
                     <tr>
+                        @if (canOperate)
+                        {
+                            <td>
+                                <input type="checkbox" form="domain-selection" name="Selection.Ids" value="@domain.Id"
+                                       class="form-check-input" aria-label="@($"Sélectionner {domain.Hostname}:{domain.Port} ({domain.OrganizationName})")" />
+                            </td>
+                        }
                         <td><a href="organizations/@domain.OrganizationId">@domain.OrganizationName</a></td>
                         <td><a href="domains/@domain.Id"><HostnameLabel Hostname="@domain.Hostname" /></a></td>
                         <td>@domain.Port</td>
                         <td>@domain.RegistrableDomain</td>
                         <td><SslStatusBadge Status="@StatusOf(domain)" /></td>
                         <td>@DaysOf(domain)</td>
-                        <td data-sort-value="@(registrations.GetValueOrDefault(domain.Id)?.ExpiresAt?.ToString("O") ?? "")">@RegistrationOf(domain)</td>
+                        <td>@RegistrationOf(domain)</td>
                         <td>
                             @if (domain.IsEnabled)
                             {
@@ -107,45 +184,12 @@ else
     </div>
 }
 
-@if (pageResult.TotalCount > 0)
-{
-    <div class="d-flex justify-content-between align-items-center gap-3 mt-3">
-        <span>Affichage @FirstItemNumber–@LastItemNumber sur @pageResult.TotalCount domaines</span>
-        @if (pageResult.TotalPages > 1)
-        {
-            <nav aria-label="Pagination des domaines">
-                <ul class="pagination mb-0">
-                    <li class="page-item">
-                        @if (pageResult.Page > 1)
-                        {
-                            <a class="page-link" href="@PageUrl(pageResult.Page - 1)" aria-label="Page précédente">Précédent</a>
-                        }
-                        else
-                        {
-                            <span class="page-link" aria-disabled="true">Précédent</span>
-                        }
-                    </li>
-                    <li class="page-item disabled"><span class="page-link">@pageResult.Page / @pageResult.TotalPages</span></li>
-                    <li class="page-item">
-                        @if (pageResult.Page < pageResult.TotalPages)
-                        {
-                            <a class="page-link" href="@PageUrl(pageResult.Page + 1)" aria-label="Page suivante">Suivant</a>
-                        }
-                        else
-                        {
-                            <span class="page-link" aria-disabled="true">Suivant</span>
-                        }
-                    </li>
-                </ul>
-            </nav>
-        }
-    </div>
-}
+<Pagination TItem="DomainListItem" Result="pageResult" ItemsLabel="domaines" PageUrl="PageUrl" />
 
 @code {
-    private const int PageSize = 25;
-    private DomainPageResult pageResult = new([], 1, PageSize, 0, 0);
-    private IReadOnlyList<DomainListItem> domains = [];
+    private const int PageSize = DomainService.MaxSelectionSize;
+    private QueryPage<DomainListItem> pageResult = new([], 1, PageSize, 0, 0);
+    private IReadOnlyList<DomainListItem> domains => pageResult.Items;
     private List<Organization> organizations = [];
 
     [CascadingParameter]
@@ -154,6 +198,12 @@ else
     private Dictionary<Guid, SslCertificateSnapshot> latest = [];
     private Dictionary<Guid, DomainRegistrationSnapshot> registrations = [];
     private DateTimeOffset now;
+    private bool canOperate;
+    private string? selectionError;
+    private string? selectionSuccess;
+
+    [SupplyParameterFromForm(FormName = "domain-selection")]
+    private SelectionModel Selection { get; set; } = default!;
 
     [SupplyParameterFromQuery]
     private int? Checked { get; set; }
@@ -165,10 +215,21 @@ else
     private Guid? OrganizationId { get; set; }
 
     [SupplyParameterFromQuery(Name = "page")]
-    private int Page { get; set; } = 1;
+    private string? Page { get; set; }
 
     [SupplyParameterFromQuery(Name = "search")]
     private string? Search { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? State { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Expiry { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Sort { get; set; }
+
+    private string ExportUrl => OrganizationId is { } id ? $"domains/export.csv?organizationId={id}" : "domains/export.csv";
 
     private string RegistrationOf(DomainListItem domain) =>
         registrations.GetValueOrDefault(domain.Id) is { Succeeded: true, ExpiresAt: { } expiresAt }
@@ -177,35 +238,78 @@ else
 
     private async Task CheckAllAsync()
     {
+        if (!canOperate)
+        {
+            NavigationManager.NavigateTo("Account/AccessDenied");
+            return;
+        }
+
         var result = await ManualChecks.CheckAllAsync(HttpContext.RequestAborted, OrganizationId);
-        var organization = OrganizationId is { } id ? $"&organizationId={id}" : "";
-        var search = !string.IsNullOrWhiteSpace(Search) ? $"&search={Uri.EscapeDataString(Search)}" : "";
-        NavigationManager.NavigateTo($"domains?checked={result.Checked}&queued={result.Queued}{organization}{search}");
+        NavigationManager.NavigateTo(QueryHelpers.AddQueryString(PageUrl(1), new Dictionary<string, string?>
+        {
+            ["checked"] = result.Checked.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["queued"] = result.Queued.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        }));
     }
 
-    private string EmptyStateTitle => !string.IsNullOrWhiteSpace(Search)
+    private async Task ApplySelectionAsync()
+    {
+        if (!canOperate)
+        {
+            NavigationManager.NavigateTo("Account/AccessDenied");
+            return;
+        }
+
+        if (Selection.Ids.Length is 0 or > DomainService.MaxSelectionSize)
+        {
+            selectionError = $"Sélectionnez entre 1 et {DomainService.MaxSelectionSize} domaines.";
+            return;
+        }
+
+        if (Selection.Action is not { } action || !Enum.IsDefined(action))
+        {
+            selectionError = "Choisissez une action valide.";
+            return;
+        }
+
+        if (action == DomainSelectionAction.Delete && !Selection.ConfirmDelete)
+        {
+            selectionError = "Confirmez la suppression définitive avant d'appliquer cette action.";
+            return;
+        }
+
+        var result = await Domains.ApplySelectionAsync(Selection.Ids, action, HttpContext.RequestAborted);
+        if (result.NotFound || result.ChecksDisabled || result.Affected == 0)
+        {
+            selectionError = result.NotFound ? "La sélection contient des domaines introuvables ou non accessibles."
+                : result.ChecksDisabled ? "Tous les types de vérification sont désactivés."
+                : "Aucun domaine actif dans la sélection.";
+            return;
+        }
+
+        await LoadPageAsync(organizations);
+        selectionSuccess = action switch
+        {
+            DomainSelectionAction.Check => $"{result.Affected} domaine(s) en file : le Worker les vérifiera à son prochain passage.",
+            DomainSelectionAction.Enable => $"{result.Affected} domaine(s) activé(s).",
+            DomainSelectionAction.Disable => $"{result.Affected} domaine(s) suspendu(s).",
+            _ => $"{result.Affected} domaine(s) supprimé(s).",
+        };
+    }
+
+    private string EmptyStateTitle => !string.IsNullOrWhiteSpace(Search) || !string.IsNullOrEmpty(State) || !string.IsNullOrEmpty(Expiry)
         ? "Aucun domaine ne correspond à la recherche."
         : OrganizationId is null ? "Aucun domaine pour le moment." : "Aucun domaine pour cette organisation.";
 
-    private int FirstItemNumber => (pageResult.Page - 1) * pageResult.PageSize + 1;
-
-    private int LastItemNumber => (pageResult.Page - 1) * pageResult.PageSize + domains.Count;
-
-    private string PageUrl(int page)
+    private string PageUrl(int page) => QueryHelpers.AddQueryString("domains", new Dictionary<string, string?>
     {
-        var query = new List<string> { $"page={page}" };
-        if (OrganizationId is { } organizationId)
-        {
-            query.Add($"organizationId={organizationId}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(Search))
-        {
-            query.Add($"search={Uri.EscapeDataString(Search)}");
-        }
-
-        return $"domains?{string.Join("&", query)}";
-    }
+        ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        ["organizationId"] = OrganizationId?.ToString(),
+        ["search"] = Search,
+        ["state"] = State,
+        ["expiry"] = Expiry,
+        ["sort"] = Sort,
+    });
 
     private SslStatus StatusOf(DomainListItem domain) =>
         SslStatusEvaluator.Evaluate(latest.GetValueOrDefault(domain.Id), now);
@@ -218,6 +322,8 @@ else
     // The tenant query filters limit client users to the domains of their organizations.
     protected override async Task OnInitializedAsync()
     {
+        Selection ??= new();
+        var authorized = await Authorization.AuthorizeAsync(HttpContext.User, AuthorizationPolicies.RequireMspOperator);
         var visible = await Organizations.ListAsync(HttpContext.RequestAborted);
         if (OrganizationId is { } id && visible.All(o => o.Id != id))
         {
@@ -225,14 +331,44 @@ else
             return;
         }
 
-        var loaded = await Domains.ListPageAsync(Page, PageSize, OrganizationId, Search, HttpContext.RequestAborted);
+        await LoadPageAsync(visible);
+        canOperate = authorized.Succeeded;
+    }
+
+    private async Task LoadPageAsync(List<Organization> visible)
+    {
+        var filter = new DomainListFilter(OrganizationId, Search,
+            State switch { "active" => true, "paused" => false, _ => null },
+            Expiry switch
+            {
+                "expired" => DomainExpiryFilter.Expired,
+                "soon" => DomainExpiryFilter.WithinThirtyDays,
+                "unknown" => DomainExpiryFilter.Unknown,
+                _ => DomainExpiryFilter.Any,
+            },
+            Sort switch
+            {
+                "hostname" => DomainListOrder.Hostname,
+                "certificate" => DomainListOrder.CertificateExpiry,
+                "registration" => DomainListOrder.RegistrationExpiry,
+                _ => DomainListOrder.Organization,
+            });
+        var loaded = await Domains.ListPageAsync(filter,
+            int.TryParse(Page, System.Globalization.CultureInfo.InvariantCulture, out var page) ? page : 1,
+            PageSize, HttpContext.RequestAborted);
         var monitoringResults = await Monitoring.LatestForDomainsAsync(
             loaded.Items.Select(domain => domain.Id).ToArray(), HttpContext.RequestAborted);
         now = TimeProvider.GetUtcNow();
         organizations = visible;
-        domains = loaded.Items;
         pageResult = loaded;
         latest = monitoringResults.LatestSsl;
         registrations = monitoringResults.LatestRegistration;
+    }
+
+    private sealed class SelectionModel
+    {
+        public Guid[] Ids { get; set; } = [];
+        public DomainSelectionAction? Action { get; set; }
+        public bool ConfirmDelete { get; set; }
     }
 }
