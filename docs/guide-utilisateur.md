@@ -1,12 +1,12 @@
 # Guide utilisateur — CertSight
 
-Ce guide explique comment utiliser CertSight au quotidien : surveiller SSL/TLS, DNS et nom de domaine, lire les alertes et gérer les comptes depuis le Web. L'administration technique du serveur Windows se fait uniquement dans l'application locale **CertSight Serveur**. Pour installer et vérifier l'application pas à pas, suivre [tester.md](tester.md) ; pour les réglages du Worker, voir [deployment.md §8](deployment.md#8-référence-de-configuration).
+Ce guide explique comment utiliser CertSight au quotidien : surveiller SSL/TLS, DNS et nom de domaine, lire les alertes, gérer les comptes et administrer le serveur depuis le Web. Pour installer l'application, suivre [deployment.md](deployment.md) ; pour vérifier les contrôles, voir [tester.md](tester.md).
 
 - [1. Principe de fonctionnement](#1-principe-de-fonctionnement)
 - [2. Piloter la surveillance](#2-piloter-la-surveillance)
 - [3. Alertes](#3-alertes)
 - [4. Gestion des comptes](#4-gestion-des-comptes)
-- [5. Console serveur](#5-console-serveur)
+- [5. Administration du serveur](#5-administration-du-serveur)
 - [6. Dépannage](#6-dépannage)
 - [7. Limites connues](#7-limites-connues)
 
@@ -19,8 +19,8 @@ Deux processus partagent la même base PostgreSQL :
 | Processus | Rôle |
 |---|---|
 | **CertSight.Web** | Interface : gestion des organisations, domaines et utilisateurs, affichage des résultats, déclenchement de vérifications immédiates |
-| **CertSight.Worker** | Surveillance automatique : contrôle les domaines à échéance, calcule les alertes, applique les ordres de l'application locale |
-| **CertSight Serveur** | Application Windows locale élevée : services, configuration technique, réseau, HTTPS et journaux |
+| **CertSight.Worker** | Surveillance automatique : contrôle les domaines à échéance, calcule les alertes et traite les ordres Web |
+| **PostgreSQL** | Stockage partagé des domaines, résultats, paramètres et ordres du Worker |
 
 Pour chaque domaine actif, trois types de contrôle existent :
 
@@ -87,7 +87,7 @@ La bannière affichée sur l'accueil, la liste des domaines et les paramètres r
 |---|---|---|
 | Rien (pastille verte **Worker actif** avec l'heure du dernier passage sur la page Paramètres) | Le Worker a donné signe de vie récemment et son dernier cycle a réussi | — |
 | **Surveillance automatique inactive** | Le Worker n'a jamais démarré, ou n'a plus donné signe de vie depuis 3 battements (30 secondes au minimum) | Le Worker est relancé |
-| **Surveillance en pause** | Un administrateur du serveur l'a suspendue | La surveillance est reprise |
+| **Surveillance en pause** | L'administrateur du compte propriétaire l'a suspendue dans **Serveur** | La surveillance est reprise |
 | **Le dernier cycle du Worker a échoué** (alerte rouge avec le message d'erreur) | Le Worker tourne mais son dernier cycle a échoué (base indisponible, par exemple) | Un cycle réussit |
 
 Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y compris pendant un cycle long : un cycle lent ne déclenche donc pas de fausse alerte.
@@ -155,27 +155,23 @@ Garde-fous : on ne peut pas agir sur son propre compte (désactivation, rôle, s
 
 ---
 
-## 5. Console serveur
+## 5. Administration du serveur
 
-Le menu Web **État du service** (`/admin/server`) est réservé aux administrateurs du **plus ancien compte MSP** (le propriétaire de l'installation). Il affiche uniquement l'état du Worker, la durée de son dernier cycle, la latence PostgreSQL et la mémoire du Web. La page se rafraîchit automatiquement toutes les 30 secondes.
+La page Web **Serveur** (`/admin/server`) est réservée aux administrateurs MSP du compte créé en premier (propriétaire de l'installation). Elle se rafraîchit automatiquement et présente l'état du Worker, PostgreSQL, les migrations, les vérifications en file, les données et le dernier cycle.
 
-**Diagnostic des modules** (**Lancer le diagnostic**) : teste la base de données, la résolution DNS, TLS et RDAP avec `iana.org`, sans modifier le serveur. Les paramètres métier, les utilisateurs, les organisations, SMTP et l'inscription au service restent dans le Web. L'inscription est réservée au compte propriétaire dans **Paramètres**.
-
-Pour l'administration technique, lancer le raccourci de bureau **CertSight Serveur**, ou `server\CertSight-Serveur.exe`, directement sur le serveur Windows. Accepter l'élévation administrateur Windows. Aucune connexion MSP n'est demandée ; aucun accès distant d'administration n'est ouvert.
-
-| Rubrique locale | Usage |
+| Action | Effet |
 |---|---|
-| **Tableau de bord** | Suivre en temps réel les services, leur processeur et leur mémoire, l'activité du Worker, la latence PostgreSQL et le volume de données |
-| **Services** | Démarrer/arrêter le serveur ou redémarrer séparément le Web et le Worker |
-| **Worker** | Demander un cycle, mettre en pause, reprendre ou purger l'historique selon les règles de rétention |
-| **Réseau** | Consulter, bloquer ou autoriser les adresses privées ; l'activation exige une confirmation de risque |
-| **HTTPS** | Consulter, renouveler et exporter le certificat public local ; arrêter le Web avant le renouvellement, puis le redémarrer |
-| **Configuration** | Modifier les paramètres techniques des services et les adresses d'écoute du Web, services arrêtés |
-| **Journaux** | Lire le résultat des actions et ouvrir les journaux Windows Application |
+| **Lancer un cycle maintenant** | Demande au Worker de lancer un cycle |
+| **Mettre en pause / Reprendre la surveillance** | Suspend ou reprend les contrôles périodiques |
+| **Purger l'historique maintenant** | Demande une purge selon la rétention configurée ; confirmation requise |
+| **Redémarrer le Worker** | Arrête le processus ; Docker Compose relance le conteneur selon sa politique de redémarrage |
+| **Lancer le diagnostic** | Teste PostgreSQL, DNS, TLS sortant et RDAP depuis le serveur |
 
-Fermer la fenêtre locale ne stoppe pas les services. Le Worker doit être démarré pour appliquer les ordres stockés en base (environ 10 secondes). Une pause suspend les contrôles périodiques, mais pas les vérifications manuelles métier.
+Les ordres sont enregistrés dans PostgreSQL et traités par le Worker. En pause, les contrôles périodiques sont suspendus ; les vérifications manuelles restent disponibles. Le Web ne permet pas de démarrer ou d'arrêter les conteneurs ni de modifier la configuration de l'hôte.
 
-La procédure complète et les sauvegardes figurent dans [deployment.md §4.6](deployment.md#46-installeur). Sous Linux, utiliser les commandes locales de déploiement et systemd ; le navigateur n'offre pas de commandes système.
+Dans **Paramètres → Fonctionnalités du serveur**, le propriétaire gère l'ouverture de l'inscription publique et l'autorisation des adresses privées. Cette dernière est désactivée par défaut, demande une confirmation et s'applique à tous les comptes MSP. Ne l'activer que sur un réseau de confiance.
+
+Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont décrits dans [deployment.md](deployment.md).
 
 ---
 
@@ -184,17 +180,16 @@ La procédure complète et les sauvegardes figurent dans [deployment.md §4.6](d
 | Symptôme | Cause probable | Action |
 |---|---|---|
 | Bannière « Surveillance automatique inactive » | Le Worker n'est pas lancé, ou il utilise une autre base que le Web | Lancer le Worker ; vérifier que `ConnectionStrings__CertSight` est identique pour les deux |
-| Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Lancer le diagnostic dans **État du service**, puis consulter les détails dans l'application locale |
+| Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Lancer le diagnostic dans **Serveur**, puis consulter `docker compose logs worker` |
 | Le statut d'un domaine reste « Non vérifié » | Contrôle désactivé dans les paramètres, domaine désactivé ou Worker arrêté | Vérifier les paramètres, puis cliquer sur **Tout vérifier** |
-| Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic dans **État du service** |
+| Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic dans **Serveur** |
 | Un domaine interne est « Injoignable » (adresse privée) | Garde anti-SSRF | Voir [tester.md §7](tester.md#7-tester-un-domaine-interne) |
 | Contrôle du nom de domaine en échec : limite de requêtes | Le serveur RDAP limite le débit | Réessayer plus tard ; le Worker ne l'interroge qu'une fois par 24 h |
 | Pas de date d'expiration du nom de domaine | Certains registres (par ex. `.ch` et `.li`) ne la publient pas par RDAP | Comportement attendu |
 | E-mail de test en attente ou en échec | Worker arrêté, serveur SMTP inaccessible, certificat non reconnu ou paramètres incorrects | Lire la cause affichée dans **Derniers envois** ; vérifier le Worker, le réseau et les paramètres SMTP, puis enregistrer les paramètres ou cliquer sur **Réessayer maintenant** |
-| Cause « mot de passe illisible par le Worker » | Le Worker n'utilise pas le même dossier de clés Data Protection que le Web | Configurer le même `DataProtection:KeysPath` dans les deux services, redémarrer, puis enregistrer à nouveau le mot de passe |
-| Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | `DataProtection:KeysPath` absent de la configuration du Web | Configurer le même chemin absolu dans le Web et le Worker, protéger le dossier puis redémarrer les deux ; [production §8](deployment.md#8-référence-de-configuration), [développement §2.3](development.md#23-configurer-la-chaîne-de-connexion-et-les-clés-partagées) |
-| **CertSight-Serveur.exe** ne trouve pas les services | Web et Worker ne sont pas installés en services Windows | Relancer l'installeur ou `install-services.ps1` (voir [deployment.md §4.4](deployment.md#44-services)) |
-| Le menu **État du service** n'apparaît pas | Le compte n'est pas administrateur du premier compte MSP | Se connecter avec l'administrateur du compte propriétaire |
+| Cause « mot de passe illisible par le Worker » | Le Worker ne monte pas le même volume de clés Data Protection que le Web | Vérifier le volume `certsight-keys` dans Compose, puis enregistrer à nouveau le mot de passe SMTP |
+| Enregistrement SMTP refusé : dossier de clés Data Protection non configuré | Clés absentes ou volume non accessible en écriture | Vérifier le montage `certsight-keys` et les journaux Web ; voir [deployment.md §8](deployment.md#8-référence-de-configuration) |
+| La page **Serveur** n'apparaît pas | Le compte n'est pas administrateur du compte MSP propriétaire | Se connecter avec l'administrateur du premier compte MSP |
 
 ---
 
@@ -203,4 +198,4 @@ La procédure complète et les sauvegardes figurent dans [deployment.md §4.6](d
 - Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi, leur abandon (purgé ensuite par la rétention) ou la suppression de leur organisation.
 - La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
-- Le Worker ne redémarre pas lui-même : le redémarrage repose sur le gestionnaire de services.
+- Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

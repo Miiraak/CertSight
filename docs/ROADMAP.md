@@ -24,7 +24,8 @@ flowchart LR
     S03 --> S04["Sprint 04<br/>Worker & planification"]
     S04 --> S05["Sprint 05<br/>Alertes, SMTP & tableau de bord"]
     S05 --> S06["Sprint 06<br/>Sécurité, tests & packaging"]
-    S06 --> MVP{{"Jalon MVP<br/>v1.0.0"}}
+    S06 --> S07["Sprint 07<br/>Refonte Compose"]
+    S07 --> MVP{{"Jalon MVP<br/>v1.0.0"}}
 ```
 
 | Sprint | Objectif | Version livrée |
@@ -35,7 +36,8 @@ flowchart LR
 | 03 | Surveillance DNS et intégration RDAP | `v0.3.0` |
 | 04 | Service Worker et moteur de planification | `v0.4.0` |
 | 05 | Alertes, notifications SMTP et tableau de bord | `v0.5.0` |
-| 06 | Sécurité, tests, packaging et démonstration | `v1.0.0` — **MVP** |
+| 06 | Sécurité, tests et démonstration | — |
+| 07 | Refonte Docker Compose, fonctionnalités et documentation | `v1.0.0` — **MVP** |
 
 Durée indicative d'un sprint : **2 semaines**.
 
@@ -59,13 +61,13 @@ Le POC correspond à la « première version exploitable » de la conception (§
 
 Limites assumées du POC : contrôles déclenchés manuellement, pas de DNS ni de RDAP, pas d'alertes ni d'e-mails.
 
-### 2.2. Jalon MVP — fin du Sprint 06 (`v1.0.0`)
+### 2.2. Jalon MVP — fin du Sprint 07 (`v1.0.0`)
 
 **But :** disposer d'un produit installable et démontrable auprès de MSP pilotes.
 
 Le MVP est atteint lorsque l'ensemble des critères de réussite technique de la conception (§11) sont remplis :
 
-- [ ] L'application peut être installée et démarrée sur Windows et Linux à partir des artefacts de release.
+- [ ] L'application peut être installée, configurée et mise à jour sur Linux avec Docker Compose à partir des artefacts de release.
 - [x] PostgreSQL est correctement configuré via la procédure documentée.
 - [x] L'authentification fonctionne, avec les rôles Administrateur MSP, Opérateur MSP et Utilisateur client.
 - [x] Un compte MSP peut gérer plusieurs organisations.
@@ -83,15 +85,13 @@ pas la publication d'une version. Les preuves se trouvent dans
 `DomainPagesTests`, `SslCertificateCheckerTests`, `DnsCheckerTests`,
 `RdapCheckerTests`, `MonitoringFlowTests`, `WorkerSchedulingTests`,
 `AlertFlowTests`, `SmtpDeliveryTests` et `TenantQueryFilterTests`.
-Le contrôle des archives est décrit dans [deployment.md §9](deployment.md#9-validation-avant-publication).
-La recette manuelle Windows/Linux (#47) et la release `v1.0.0` (#50) restent
-nécessaires pour déclarer le jalon MVP livré.
+La recette Compose est décrite dans [deployment.md §9](deployment.md#9-validation-avant-publication).
+La validation manuelle sur un hôte Linux (#47) et la release `v1.0.0` (#50)
+restent nécessaires pour déclarer le jalon MVP livré.
 
-Validation automatisée de livraison réussie sur le commit `5179dd0` :
-[exécution CI Windows/Linux](https://github.com/Miiraak/CertSight/actions/runs/46081331303).
-Les deux archives de prévisualisation ont passé les migrations, l'inscription
-HTTPS, l'enregistrement SMTP protégé et le démarrage du Worker ; cette preuve
-ne remplace pas la recette des services et du redémarrage de la machine.
+Les anciens artefacts de livraison ne correspondent plus au modèle retenu.
+La validation automatisée du déploiement de référence est maintenant exécutée
+par la CI Compose ; elle ne remplace pas la recette manuelle sur un hôte Linux.
 
 ---
 
@@ -134,7 +134,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S00-03 | Guide de contribution, politique de sécurité, modèles d'issues et de pull request | ✅ |
 | S00-04 | Workflows GitHub Actions : CI (avec contrôle des dépendances vulnérables), release, documentation ; Dependabot | ✅ |
 | S00-05 | Créer les milestones `Sprint 01` à `Sprint 06` et les issues du Sprint 01 (#2 à #13) | ✅ |
-| S00-06 | Activer les alertes et mises à jour de sécurité Dependabot (voir [development.md](development.md#6-intégration-continue)) | ⬜ |
+| S00-06 | Activer les alertes et mises à jour de sécurité Dependabot (voir [development.md](development.md#4-ci-et-recette-compose)) | ⬜ |
 
 **Critères d'acceptation :** la documentation est publiée sur `main` ; les workflows s'exécutent sans erreur sur un dépôt sans code.
 
@@ -220,7 +220,7 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S04-03 | Boucle de planification du Worker : sélection des contrôles dus avec verrouillage PostgreSQL (`FOR UPDATE SKIP LOCKED` + bail) pour empêcher les exécutions concurrentes |
 | S04-04 | Exécution parallèle bornée, délai maximum par contrôle, isolation des erreurs par domaine |
 | S04-05 | Gestion des échecs : enregistrement de l'erreur, compteur d'échecs consécutifs, nouvelle tentative différée |
-| S04-06 | Hébergement du Worker et du Web en service Windows et systemd (`UseWindowsService`, `UseSystemd`) |
+| S04-06 | Exécution du Worker et du Web comme processus d'arrière-plan .NET |
 | S04-07 | Signal de vie (heartbeat) du Worker affiché dans l'interface web |
 | S04-08 | Politique de rétention de l'historique (durée configurable) |
 | S04-09 | Tests : planification avec horloge simulée ; deux Workers simultanés sur PostgreSQL n'exécutent jamais le même contrôle |
@@ -262,9 +262,9 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 
 ---
 
-### Sprint 06 — Sécurité, tests, packaging et démonstration (`v1.0.0` — MVP)
+### Sprint 06 — Sécurité, tests et démonstration (préparation du MVP)
 
-**Objectif :** rendre le produit installable, sûr et démontrable.
+**Objectif :** rendre le produit sûr, testé et démontrable avant la refonte du déploiement.
 
 | ID | Tâche |
 |---|---|
@@ -272,15 +272,29 @@ Un sprint est terminé lorsque toutes ses tâches sont terminées, que ses crit�
 | S06-02 | Durcissement de l'authentification : verrouillage de compte, politique de mot de passe, cookies sécurisés, antiforgery |
 | S06-03 | Compléter les tests des scénarios principaux ; ajouter la couverture de code à la CI (`Microsoft.Testing.Extensions.CodeCoverage`, option `--coverage`) avec un objectif ≥ 80 % sur `CertSight.Core` |
 | S06-04 | Bundle de migration EF Core (`certsight-migrate`) inclus dans les artefacts de release |
-| S06-05 | Fichiers de déploiement : unités systemd et script d'installation des services Windows (`deploy/`) |
-| S06-06 | Valider [deployment.md](deployment.md) sur une machine Windows et une machine Linux vierges |
+| S06-05 | Premiers artefacts de déploiement, remplacés par Docker Compose au Sprint 07 |
+| S06-06 | Valider [deployment.md](deployment.md) sur un hôte Linux vierge |
 | S06-07 | Journalisation structurée des opérations importantes (contrôles, alertes, connexions, modifications d'administration) |
 | S06-08 | Jeu de données et scénario de démonstration MVP |
-| S06-09 | Version `v1.0.0` |
+| S06-09 | Publication `v1.0.0`, reportée après la refonte du Sprint 07 |
 
-> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). S06-06 dispose d'un contrôle automatisé des archives Linux/Windows dans la CI et d'une [recette de services](deployment.md#9-validation-avant-publication) ; la validation manuelle sur machines vierges (#47) reste à consigner. La version `v1.0.0` et ses artefacts de release (#50, S06-09) ne sont pas encore publiés.
+> **État :** S06-01 à S06-05 et S06-07 sont implémentées ; les constats de la revue de sécurité sont documentés dans [security.md](security.md#34-limites-de-ressources). Le [scénario de démonstration](demo.md) couvre aussi SMTP (S06-08). Les anciens artefacts autonomes sont abandonnés. La validation Compose sur hôte Linux (#47) et la publication de la version `v1.0.0` (#50) sont prévues après le Sprint 07.
 
-**Critères d'acceptation :** les critères du [jalon MVP](#22-jalon-mvp--fin-du-sprint-06-v100).
+**Critères d'acceptation :** les critères de sécurité, de tests et de démonstration ci-dessus ; la livraison produit est validée au jalon MVP du Sprint 07.
+
+### Sprint 07 — Refonte Docker Compose et préparation de la v1.0.0
+
+**Objectif :** livrer une application Linux administrable dans le Web, déployable et exploitable avec Docker Compose, après refonte du code, des analyses et de la documentation.
+
+| Ordre | ID | Issue | Tâche |
+|---|---|---|---|
+| 1 | S07-01 | [#72](https://github.com/Miiraak/CertSight/issues/72) | Refactoriser le projet pour un déploiement Docker Compose entièrement paramétrable ; supprimer les outils de déploiement spécifiques aux services natifs et remettre l'administration serveur dans le Web |
+| 2 | S07-02 | [#73](https://github.com/Miiraak/CertSight/issues/73) | Retirer le certificat auto-signé ; terminer le HTTPS au reverse proxy ou monter les certificats et clés depuis Compose |
+| 3 | S07-03 | [#74](https://github.com/Miiraak/CertSight/issues/74) | Optimiser le code, retirer l'inutile et améliorer les fonctionnalités |
+| 4 | S07-04 | [#75](https://github.com/Miiraak/CertSight/issues/75) | Améliorer les analyses SSL/TLS, DNS, noms de domaine et sites web |
+| 5 | S07-05 | [#76](https://github.com/Miiraak/CertSight/issues/76) | Adapter toute la documentation à la nouvelle version |
+
+**Critères d'acceptation :** la pile Linux démarre et persiste ses données après redémarrage ; ses paramètres sont documentés et configurables ; l'installation, la mise à jour, les sauvegardes et le HTTPS sont validés ; l'administration serveur fonctionne dans le Web ; les analyses et les tests associés sont couverts ; aucun ancien mode de déploiement natif ne subsiste ; la documentation décrit uniquement le fonctionnement livré. La release `v1.0.0` n'est publiée qu'après validation de toutes les issues du Sprint 07.
 
 ---
 

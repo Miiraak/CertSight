@@ -1,0 +1,20 @@
+services:
+  web:
+    environment:
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      Kestrel__Certificates__Default__Path: /run/secrets/tls.crt
+      Kestrel__Certificates__Default__KeyPath: /run/secrets/tls.key
+      Kestrel__Certificates__Default__Password: ${CERTSIGHT_TLS_PASSWORD:-}
+    ports:
+      - "${CERTSIGHT_HTTPS_BIND_ADDRESS:-127.0.0.1}:${CERTSIGHT_HTTPS_PORT:-8443}:8443"
+    secrets:
+      - source: tls_certificate
+        target: tls.crt
+      - source: tls_private_key
+        target: tls.key
+
+secrets:
+  tls_certificate:
+    file: ${CERTSIGHT_TLS_CERT_FILE:?Define CERTSIGHT_TLS_CERT_FILE dans .env}
+  tls_private_key:
+    file: ${CERTSIGHT_TLS_KEY_FILE:?Define CERTSIGHT_TLS_KEY_FILE dans .env}

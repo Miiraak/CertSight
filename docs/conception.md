@@ -4,8 +4,8 @@
 **Nom de travail précédent :** CertWatch  
 **Type de projet :** Application web de supervision et de gestion des certificats, DNS et domaines  
 **Public cible :** MSP (Managed Service Providers), prestataires informatiques et hébergeurs  
-**Modèle de déploiement :** Self-hosted  
-**Statut :** MVP en développement : surveillance SSL/TLS, DNS et noms de domaine, alertes, notifications SMTP, tableau de bord, gestion des comptes et console serveur implémentés
+**Modèle de déploiement :** Self-hosted, images Docker sur Linux via Docker Compose
+**Statut :** Refonte en cours avant la v1.0.0 : surveillance SSL/TLS, DNS et noms de domaine, alertes, notifications SMTP, tableau de bord, gestion des comptes et administration serveur Web implémentés
 
 **Technologies principales :** C#, .NET, Blazor, PostgreSQL
 
@@ -85,7 +85,7 @@ Le projet doit également répondre aux objectifs suivants :
 - Utiliser une architecture modulaire et maintenable.
 - Exploiter l'écosystème .NET et C#.
 - Utiliser PostgreSQL comme système de gestion de base de données.
-- Permettre un déploiement autonome sur Windows et Linux.
+- Permettre un déploiement reproductible et paramétrable sur Linux via Docker Compose.
 - Exécuter les contrôles en arrière-plan, indépendamment de l'interface web.
 - Limiter les dépendances externes au strict nécessaire.
 - Prévoir une architecture évolutive pour de futures fonctionnalités.
@@ -366,23 +366,9 @@ Les résultats sont enregistrés dans PostgreSQL et peuvent ensuite être consul
 
 ## 5.4. Déploiement
 
-CertSight est conçu pour être auto-hébergé.
+CertSight est auto-hébergé et livré sous forme d'images Docker Linux, orchestrées par Docker Compose. La pile comprend PostgreSQL, les migrations, le Web et le Worker ; les données et les clés de protection sont persistées dans des volumes Docker. Le Web est publié derrière un reverse proxy HTTPS.
 
-Les modes de déploiement prévus sont :
-
-**Windows**
-- Application .NET publiée en version autonome.
-- Exécution du Worker en tant que service Windows.
-- Hébergement de l'application web via ASP.NET Core.
-
-**Linux**
-- Application .NET publiée en version autonome.
-- Exécution du Worker via systemd.
-- Hébergement de l'application web via ASP.NET Core.
-
-PostgreSQL constitue le service de stockage partagé.
-
-Docker n'est pas une dépendance obligatoire du projet.
+Le Web et le Worker partagent PostgreSQL et ne communiquent pas directement. Les contrôles sortants sont effectués depuis ces deux conteneurs et passent par la garde anti-SSRF.
 
 ---
 

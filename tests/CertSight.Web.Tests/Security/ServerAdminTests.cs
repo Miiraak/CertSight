@@ -1,8 +1,10 @@
 using System.Net;
 using CertSight.Core.Monitoring;
 using CertSight.Core.Tenancy;
+using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Tests;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CertSight.Web.Tests.Security;
 
@@ -42,7 +44,7 @@ public sealed class ServerAdminTests
     }
 
     [Fact]
-    public async Task ServiceStatusShowsOnlySummaryAndDiagnostics()
+    public async Task ServerConsoleOrdersReachTheWorker()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
@@ -51,16 +53,63 @@ public sealed class ServerAdminTests
         (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
 
         var page = WebUtility.HtmlDecode(await owner.GetStringAsync("/admin/server", cancellationToken));
+        using var pause = await FormClient.SubmitAsync(owner, "/admin/server", "worker-pause", [], cancellationToken);
+        var paused = WebUtility.HtmlDecode(await owner.GetStringAsync("/", cancellationToken));
+        using var cycle = await FormClient.SubmitAsync(owner, "/admin/server", "worker-cycle", [], cancellationToken);
+        using var restart = await FormClient.SubmitAsync(owner, "/admin/server", "worker-restart", [], cancellationToken);
+        using var pruneWithoutConfirmation = await FormClient.SubmitAsync(owner, "/admin/server", "worker-prune", [], cancellationToken);
+        using var prune = await FormClient.SubmitAsync(owner, "/admin/server", "worker-prune",
+            [new("ConfirmPrune", "true")], cancellationToken);
         using var diagnostics = await FormClient.SubmitAsync(owner, "/admin/server", "server-diagnostics", [], cancellationToken);
 
         Assert.Contains("Jamais démarré", page, StringComparison.Ordinal);
         Assert.Contains("data-server-auto-refresh", page, StringComparison.Ordinal);
         Assert.DoesNotContain("http-equiv=\"refresh\"", page, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Mémoire du Web", page, StringComparison.Ordinal);
-        Assert.Contains("CertSight-Serveur.exe", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("Migrations", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("Hôte / version", page, StringComparison.Ordinal);
+        Assert.Equal("/admin/server", FormClient.RedirectPath(pause));
+        Assert.Contains("Surveillance automatique", paused, StringComparison.Ordinal);
+        Assert.Contains("Confirmez la purge", WebUtility.HtmlDecode(await pruneWithoutConfirmation.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        await using var context = database.CreateContext();
+        var control = await context.WorkerControls.SingleAsync(cancellationToken);
+        Assert.True(control.IsPaused);
+        Assert.NotNull(control.CycleRequestedAt);
+        Assert.NotNull(control.RestartRequestedAt);
+        Assert.NotNull(control.PruneRequestedAt);
         Assert.Contains("Base de données", WebUtility.HtmlDecode(await diagnostics.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
+        using var resume = await FormClient.SubmitAsync(owner, "/admin/server", "worker-resume", [], cancellationToken);
+        Assert.Equal("/admin/server", FormClient.RedirectPath(resume));
+        await context.Entry(control).ReloadAsync(cancellationToken);
+        Assert.False(control.IsPaused);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstWorkerOrdersAreAllRecorded()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
+        await using var factory = new CertSightWebApplicationFactory(database.ConnectionString);
+        using var owner = factory.CreateHttpsClient();
+        (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
+
+        var responses = await Task.WhenAll(
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-pause", [], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-cycle", [], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-prune",
+                [new("ConfirmPrune", "true")], cancellationToken),
+            FormClient.SubmitAsync(owner, "/admin/server", "worker-restart", [], cancellationToken));
+        foreach (var response in responses)
+        {
+            using (response)
+            {
+                Assert.Equal("/admin/server", FormClient.RedirectPath(response));
+            }
+        }
+
+        await using var context = database.CreateContext();
+        var control = await context.WorkerControls.SingleAsync(cancellationToken);
+        Assert.True(control.IsPaused);
+        Assert.NotNull(control.CycleRequestedAt);
+        Assert.NotNull(control.PruneRequestedAt);
+        Assert.NotNull(control.RestartRequestedAt);
     }
 
     [Fact]
@@ -121,7 +170,7 @@ public sealed class ServerAdminTests
     }
 
     [Fact]
-    public async Task OtherMspCannotChangeServiceRegistration()
+    public async Task PrivateNetworkOptionRequiresOwnerAndExplicitConfirmation()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateMigratedAsync(cancellationToken);
@@ -131,13 +180,25 @@ public sealed class ServerAdminTests
         (await FormClient.RegisterAsync(owner, "Owner MSP", "owner@owner.ch", TestUsers.Password, cancellationToken)).Dispose();
         (await FormClient.RegisterAsync(otherMsp, "Other MSP", "admin@other.ch", TestUsers.Password, cancellationToken)).Dispose();
 
+        var policy = factory.Services.GetRequiredService<ServerNetworkPolicy>();
         var otherSettings = await otherMsp.GetStringAsync("/settings", cancellationToken);
-        using var forbidden = await FormClient.SubmitAsync(otherMsp, "/settings", "registration-disable", [], cancellationToken);
+        using var noConfirmation = await FormClient.SubmitAsync(owner, "/settings", "network-private-enable", [], cancellationToken);
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var forbidden = await FormClient.SubmitAsync(otherMsp, "/settings", "network-private-enable",
+            [new("ConfirmPrivateAccess", "true")], cancellationToken);
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var enabled = await FormClient.SubmitAsync(owner, "/settings", "network-private-enable",
+            [new("ConfirmPrivateAccess", "true")], cancellationToken);
+        Assert.True(await policy.AllowsPrivateAddressesAsync(cancellationToken));
+        using var disabled = await FormClient.SubmitAsync(owner, "/settings", "network-private-disable", [], cancellationToken);
 
-        Assert.DoesNotContain("registration-disable", otherSettings, StringComparison.Ordinal);
+        Assert.DoesNotContain("Accès aux réseaux privés", otherSettings, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, noConfirmation.StatusCode);
+        Assert.Contains("Confirmez le risque", WebUtility.HtmlDecode(await noConfirmation.Content.ReadAsStringAsync(cancellationToken)), StringComparison.Ordinal);
         Assert.InRange((int)forbidden.StatusCode, 400, 499);
-        using var registration = await owner.GetAsync("/Account/Register", cancellationToken);
-        Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
+        Assert.Equal("/settings", FormClient.RedirectPath(enabled));
+        Assert.Equal("/settings", FormClient.RedirectPath(disabled));
+        Assert.False(await policy.AllowsPrivateAddressesAsync(cancellationToken));
     }
 
     [Fact]

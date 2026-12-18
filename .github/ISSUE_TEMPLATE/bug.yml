@@ -18,9 +18,8 @@ body:
     attributes:
       label: Plateforme
       options:
-        - Linux
-        - Windows
-        - Développement local
+        - Linux (Docker Compose)
+        - Développement local (Linux)
     validations:
       required: true
   - type: textarea

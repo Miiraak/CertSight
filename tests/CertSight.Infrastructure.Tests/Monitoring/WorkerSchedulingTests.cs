@@ -236,7 +236,7 @@ public sealed class WorkerSchedulingTests
 
     private static MonitoringWorker CreateWorker(
         IServiceScopeFactory factory, WorkerHeartbeatService heartbeat, DueCheckScheduler scheduler, IOptions<MonitoringOptions> options) =>
-        new(factory, heartbeat, new FakeApplicationLifetime(), new FakeHostLifetime(), scheduler,
+        new(factory, heartbeat, new FakeApplicationLifetime(), scheduler,
             new NotificationScheduler(factory, options, TimeProvider.System, NullLogger<NotificationScheduler>.Instance), options,
             TimeProvider.System, NullLogger<MonitoringWorker>.Instance);
 
@@ -281,9 +281,4 @@ public sealed class WorkerSchedulingTests
         public void StopApplication() { }
     }
 
-    private sealed class FakeHostLifetime : IHostLifetime
-    {
-        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
 }

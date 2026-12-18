@@ -34,7 +34,7 @@ public sealed record ServerOverview(
     DateTimeOffset WebStartedAt);
 
 /// <summary>
-/// Health of the server modules, for the server console. Counts span every MSP account (they are installation figures, no tenant
+/// Health of the server modules, for the server administration page. Counts span every MSP account (they are installation figures, no tenant
 /// data), hence the plain SQL: tenant query filters would hide them. Callers must be restricted to server administrators.
 /// </summary>
 public sealed class ServerStatusService(

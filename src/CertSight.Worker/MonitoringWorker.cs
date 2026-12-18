@@ -4,7 +4,6 @@ using CertSight.Infrastructure.Monitoring;
 using CertSight.Infrastructure.Persistence;
 using CertSight.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 
 namespace CertSight.Worker;
@@ -12,14 +11,13 @@ namespace CertSight.Worker;
 /// <summary>
 /// Runs scheduled domain checks and reports the Worker's status.
 /// The only place that bypasses the tenant query filters (docs/security.md §2): each check then runs in the tenant of its domain.
-/// Two loops run side by side: the beat loop reports that the Worker is alive and applies the orders of the server console
+/// Two loops run side by side: the beat loop reports that the Worker is alive and applies the orders of the server administrator
 /// (pause, restart, run now, purge), so a long check cycle never makes the Worker look stopped; the cycle loop runs the checks.
 /// </summary>
 public sealed partial class MonitoringWorker(
     IServiceScopeFactory scopeFactory,
     WorkerHeartbeatService heartbeat,
     IHostApplicationLifetime lifetime,
-    IHostLifetime hostLifetime,
     DueCheckScheduler scheduler,
     NotificationScheduler notifications,
     IOptions<MonitoringOptions> options,
@@ -27,8 +25,6 @@ public sealed partial class MonitoringWorker(
     ILogger<MonitoringWorker> logger)
     : BackgroundService
 {
-    private const int RestartExitCode = 1;
-
     private static readonly TimeSpan _pruneInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan _startRetryDelay = TimeSpan.FromSeconds(5);
 
@@ -105,12 +101,6 @@ public sealed partial class MonitoringWorker(
         {
             _handledRestart = orders.RestartRequestedAt;
             LogRestartRequested();
-            if (OperatingSystem.IsWindows() && hostLifetime is WindowsServiceLifetime service)
-            {
-                // A non-zero exit code makes the service manager apply its recovery actions (deploy/windows/install-services.ps1).
-                service.ExitCode = RestartExitCode;
-            }
-
             lifetime.StopApplication();
             return;
         }

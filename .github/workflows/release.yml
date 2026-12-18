@@ -1,6 +1,5 @@
 name: Release
 
-# Manual-only release: docs/development.md §6, CONTRIBUTING.md §3.
 on:
   workflow_dispatch:
     inputs:
@@ -23,39 +22,38 @@ env:
 
 jobs:
   prepare:
-    name: Vérification de la version
+    name: Validate version
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
       tag: ${{ steps.check.outputs.tag }}
     steps:
-      - name: Valider la branche, la version et l'absence du tag
+      - name: Validate branch, version and tag
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Lancer la release depuis la branche main (reçu : $GITHUB_REF)."
+            echo "::error::Release must run from main (received: $GITHUB_REF)."
             exit 1
           fi
           version="${VERSION#v}"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Version invalide : « $VERSION ». Format attendu : X.Y.Z ou X.Y.Z-suffixe."
+            echo "::error::Invalid version: $VERSION."
             exit 1
           fi
           tag="v$version"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
-            echo "::error::Le tag $tag existe déjà."
+            echo "::error::Tag $tag already exists."
             exit 1
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "::error::La release $tag existe déjà."
+            echo "::error::Release $tag already exists."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Publication de $tag depuis $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: CI
@@ -63,71 +61,56 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: Publication (${{ matrix.rid }})
+    name: Publish container images
     needs: [prepare, ci]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            rid: linux-x64
-          - os: windows-latest
-            rid: win-x64
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     env:
-      RID: ${{ matrix.rid }}
       VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Prepare Buildx
+        run: docker buildx create --use
 
-      - name: Créer les artefacts autonomes avec documentation
-        run: bash .github/scripts/package.sh "$VERSION" "$RID"
+      - name: Authenticate to GHCR
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: certsight-${{ matrix.rid }}
-          path: artifacts/package/${{ matrix.rid }}/dist/*
-          if-no-files-found: error
-          retention-days: 7
+      - name: Build and publish multi-architecture images
+        run: |
+          major_minor="${VERSION%.*}"
+          for target in web worker migrate; do
+            image="ghcr.io/miiraak/certsight-$target"
+            tags=(--tag "$image:$VERSION" --tag "$image:$major_minor")
+            if [[ "$VERSION" != *-* ]]; then
+              tags+=(--tag "$image:latest")
+            fi
+            docker buildx build \
+              --platform linux/amd64,linux/arm64 \
+              --target "$target" \
+              --build-arg "VERSION=$VERSION" \
+              --build-arg "REVISION=$GITHUB_SHA" \
+              --cache-from "type=gha,scope=certsight-$target" \
+              --cache-to "type=gha,mode=max,scope=certsight-$target" \
+              --provenance=true \
+              --sbom=true \
+              "${tags[@]}" \
+              --push .
+          done
 
-  release:
-    name: Release GitHub
-    needs: [prepare, publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.prepare.outputs.tag }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: certsight-*
-          path: dist
-          merge-multiple: true
-
-      - name: Calculer les sommes de contrôle
-        working-directory: dist
-        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
-
-      - name: Créer le tag et la release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create GitHub release
         run: |
           flags=()
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" dist/* \
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" compose.yaml compose.secrets.yaml compose.tls.yaml .env.example \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "CertSight $TAG" \
             --generate-notes \
             "${flags[@]}"
-          echo "Release publiée : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

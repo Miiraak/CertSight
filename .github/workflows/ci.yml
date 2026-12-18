@@ -24,31 +24,10 @@ defaults:
     shell: bash
 
 jobs:
-  detect:
-    name: Détection de la solution
-    runs-on: ubuntu-latest
-    outputs:
-      solution: ${{ steps.find.outputs.solution }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Rechercher la solution à la racine
-        id: find
-        run: |
-          solution="$(find . -maxdepth 1 -type f \( -name '*.slnx' -o -name '*.sln' \) | sort | head -n 1)"
-          if [ -z "$solution" ]; then
-            echo "::notice title=CI::Aucune solution .NET à la racine du dépôt : jobs .NET ignorés."
-          fi
-          echo "solution=${solution#./}" >> "$GITHUB_OUTPUT"
-
   linux:
-    name: Linux — dépendances, format, build, tests
-    needs: detect
-    if: needs.detect.outputs.solution != ''
+    name: Linux — build, tests and Compose smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18
@@ -64,8 +43,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      SOLUTION: ${{ needs.detect.outputs.solution }}
       ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight;Username=certsight;Password=certsight
+      POSTGRES_PASSWORD: certsight-ci-password
+      CERTSIGHT_PROXY_NETWORK: certsight-ci-proxy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,249 +55,124 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Restaurer
-        run: dotnet restore "$SOLUTION"
+      - name: Restore
+        run: dotnet restore CertSight.slnx
 
-      # La commande renvoie toujours 0 : le résultat JSON détermine l'échec.
-      - name: Vérifier les dépendances vulnérables
+      - name: Check vulnerable dependencies
         run: |
-          dotnet list "$SOLUTION" package --vulnerable --include-transitive --format json > vulnerable.json
+          dotnet list CertSight.slnx package --vulnerable --include-transitive --format json > vulnerable.json
           query='[.projects[].frameworks[]? | (.topLevelPackages // []) + (.transitivePackages // []) | .[]]'
           count="$(jq "$query | length" vulnerable.json)"
           if [ "$count" -gt 0 ]; then
-            jq -r "$query | .[] | \"::error title=Dépendance vulnérable::\(.id) \(.resolvedVersion) (\([.vulnerabilities[].severity] | join(\", \")))\"" vulnerable.json
+            jq -r "$query | .[] | \"::error title=Vulnerable dependency::\(.id) \(.resolvedVersion) (\([.vulnerabilities[].severity] | join(\", \")))\"" vulnerable.json
             exit 1
           fi
-          echo "Aucune dépendance vulnérable."
+          echo "No vulnerable dependencies found."
 
-      - name: Vérifier le formatage
-        run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
+      - name: Verify formatting
+        run: dotnet format CertSight.slnx --verify-no-changes --no-restore
 
-      - name: Compiler
-        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+      - name: Build
+        run: dotnet build CertSight.slnx --configuration Release --no-restore
 
-      # Code de sortie 8 : un projet de tests ne contient encore aucun test.
-      - name: Tester (unitaires et intégration)
+      - name: Run unit and integration tests
         run: >-
-          dotnet test --solution "$SOLUTION" --configuration Release --no-build
+          dotnet test --solution CertSight.slnx --configuration Release --no-build
           --ignore-exit-code 8
           --results-directory TestResults
           --report-xunit-trx
           --coverage
           --coverage-output-format cobertura
 
-      # Fusionne les rapports des projets de tests ; objectif de docs/ROADMAP.md (S06-03).
-      - name: Vérifier la couverture de code
+      - name: Check code coverage
         run: python3 .github/scripts/check-coverage.py TestResults CertSight.Core=80 CertSight.Infrastructure=0 CertSight.Web=0
 
-      - name: Construire et valider l'archive Linux
+      - name: Prepare Buildx
+        run: docker buildx create --use
+
+      - name: Build Compose images
         env:
-          ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight_smoke_linux;Username=certsight;Password=certsight
+          VERSION: 1.0.0-ci
+          REVISION: ${{ github.sha }}
         run: |
-          bash .github/scripts/package.sh 1.0.0-ci linux-x64
-          PGPASSWORD=certsight psql -h localhost -U certsight -d postgres -c 'CREATE DATABASE certsight_smoke_linux'
-          dotnet dev-certs https --export-path "$RUNNER_TEMP/certsight-smoke.pfx" --password certsight-smoke
-          python3 .github/scripts/smoke-test.py \
-            artifacts/package/linux-x64/dist/certsight-1.0.0-ci-linux-x64.tar.gz \
-            "$RUNNER_TEMP/certsight-smoke.pfx"
+          for target in web worker migrate; do
+            docker buildx build \
+              --target "$target" \
+              --build-arg "VERSION=$VERSION" \
+              --build-arg "REVISION=$REVISION" \
+              --cache-from "type=gha,scope=certsight-$target" \
+              --cache-to "type=gha,mode=max,scope=certsight-$target" \
+              --tag "certsight-$target:ci" \
+              --load .
+          done
 
-      - name: Publier l'archive Linux validée
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: preview-linux-x64
-          path: artifacts/package/linux-x64/dist/*
-          if-no-files-found: error
-          retention-days: 7
+      - name: Scan image vulnerabilities
+        run: |
+          for image in certsight-web:ci certsight-worker:ci certsight-migrate:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.58.2 image --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$image"
+          done
 
-      - name: Publier les résultats de tests
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Run Compose smoke test
+        env:
+          CERTSIGHT_HTTP_PORT: 18080
+        run: |
+          docker network create "$CERTSIGHT_PROXY_NETWORK"
+          docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml up -d --wait --wait-timeout 180
+          CERTSIGHT_SMOKE_URL=http://127.0.0.1:18080 python3 .github/scripts/compose-smoke-test.py
+          docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml up -d --wait --wait-timeout 180
+
+      - name: Verify mounted PEM HTTPS
+        env:
+          CERTSIGHT_HTTPS_PORT: 18443
+        run: |
+          tls_dir="$(mktemp -d)"
+          trap 'rm -f "$tls_dir/key.pem" "$tls_dir/cert.pem"; rmdir "$tls_dir"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$tls_dir/key.pem" \
+            -out "$tls_dir/cert.pem" \
+            -subj "/CN=certsight-ci.local" \
+            -addext "subjectAltName=DNS:certsight-ci.local"
+          chmod 644 "$tls_dir/key.pem" "$tls_dir/cert.pem"
+          export CERTSIGHT_TLS_CERT_FILE="$tls_dir/cert.pem"
+          export CERTSIGHT_TLS_KEY_FILE="$tls_dir/key.pem"
+          docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml -f compose.tls.yaml config --quiet
+          docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml -f compose.tls.yaml up -d --wait --wait-timeout 180
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --cacert "$tls_dir/cert.pem" \
+            --resolve "certsight-ci.local:$CERTSIGHT_HTTPS_PORT:127.0.0.1" \
+            "https://certsight-ci.local:$CERTSIGHT_HTTPS_PORT/healthz/ready")"
+          test "$status" = "204"
+
+      - name: Publish test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-linux
           path: TestResults
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
-  windows:
-    name: Windows — build, tests, archive et installeur
-    needs: detect
-    if: needs.detect.outputs.solution != ''
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      SOLUTION: ${{ needs.detect.outputs.solution }}
-      ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=root
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Publish Compose logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml logs --no-color > compose-failure.log
 
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
-
-      - name: Restaurer
-        run: dotnet restore "$SOLUTION"
-
-      - name: Compiler
-        run: dotnet build "$SOLUTION" --configuration Release --no-restore
-
-      - name: Démarrer PostgreSQL fourni par le runner Windows
-        id: postgres
-        shell: pwsh
-        run: |
-          "logs=$env:PGDATA\log" >> $env:GITHUB_OUTPUT
-          $service = Get-Service -Name 'postgresql-x64-*' | Select-Object -First 1
-          if (-not $service) { throw 'PostgreSQL absent du runner Windows.' }
-          Set-Service -Name $service.Name -StartupType Manual
-          Start-Service -Name $service.Name
-          $env:PGPASSWORD = 'root'
-          $ready = $false
-          for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'SELECT 1'
-            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
-            Start-Sleep -Seconds 2
-          }
-          if (-not $ready) { throw 'PostgreSQL ne répond pas après 60 secondes.' }
-          & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'CREATE DATABASE certsight_smoke_windows'
-          if ($LASTEXITCODE -ne 0) { throw 'Création de la base de validation impossible.' }
-
-      - name: Tester (unitaires et intégration)
-        run: >-
-          dotnet test --solution "$SOLUTION" --configuration Release --no-build
-          --ignore-exit-code 8
-          --results-directory TestResults
-          --report-xunit-trx
-
-      - name: Construire et valider l'archive Windows
-        env:
-          ConnectionStrings__CertSight: Host=localhost;Port=5432;Database=certsight_smoke_windows;Username=postgres;Password=root
-        run: |
-          bash .github/scripts/package.sh 1.0.0-ci win-x64
-          dotnet dev-certs https --export-path "$RUNNER_TEMP/certsight-smoke.pfx" --password certsight-smoke
-          python .github/scripts/smoke-test.py \
-            artifacts/package/win-x64/dist/certsight-1.0.0-ci-win-x64.zip \
-            "$RUNNER_TEMP/certsight-smoke.pfx"
-
-      # Installation silencieuse réelle : services Windows, HTTPS, mise à jour, désinstallation (docs/deployment.md §4.6).
-      - name: Valider l'installeur Windows
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:PGPASSWORD = 'root'
-          & "$env:PGBIN\psql.exe" -h localhost -U postgres -d postgres -c 'CREATE DATABASE certsight_installer_windows'
-          if ($LASTEXITCODE -ne 0) { throw 'Création de la base de validation impossible.' }
-          $setup = (Resolve-Path 'artifacts/package/win-x64/dist/certsight-1.0.0-ci-win-x64-setup.exe').Path
-          $installDir = 'C:\CertSight CI'
-          $url = 'https://127.0.0.1:5443'
-          function Invoke-Setup([string[]] $Arguments, [string] $Log) {
-            $common = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$env:RUNNER_TEMP\$Log`"", "/DIR=`"$installDir`"", "/URLS=$url"
-            $process = Start-Process -FilePath $setup -ArgumentList ($common + $Arguments) -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw "Installeur : code $($process.ExitCode), voir $Log." }
-          }
-          function Assert-Running {
-            Start-Sleep -Seconds 15
-            foreach ($name in 'CertSightWeb', 'CertSightWorker') {
-              $service = Get-Service -Name $name
-              if ($service.Status -ne 'Running' -or $service.StartType -ne 'Automatic') { throw "$name : $($service.Status), $($service.StartType)." }
-            }
-            for ($attempt = 0; $attempt -lt 30; $attempt++) {
-              try { $response = Invoke-WebRequest -Uri "$url/" -SkipCertificateCheck -TimeoutSec 5; if ($response.StatusCode -eq 200) { return } } catch { }
-              Start-Sleep -Seconds 2
-            }
-            throw "CertSight Web ne répond pas sur $url."
-          }
-          function Assert-WorkerHeartbeat {
-            for ($attempt = 0; $attempt -lt 30; $attempt++) {
-              $count = & "$env:PGBIN\psql.exe" -h localhost -U postgres -d certsight_installer_windows -tAc 'SELECT count(*) FROM "WorkerHeartbeats"'
-              if ($LASTEXITCODE -eq 0 -and [int]$count -gt 0) { return }
-              Start-Sleep -Seconds 2
-            }
-            throw 'Le service Worker n''a enregistré aucun signe de vie.'
-          }
-          Invoke-Setup @('/DBHOST=localhost', '/DBPORT=5432', '/DBNAME=certsight_installer_windows', '/DBUSER=postgres',
-            '/DBPASSWORD=root', "/CERTPATH=`"$env:RUNNER_TEMP\certsight-smoke.pfx`"", '/CERTPASSWORD=certsight-smoke') 'setup-install.log'
-          Assert-Running
-          Assert-WorkerHeartbeat
-          $desktop = "$installDir\server\CertSight-Serveur.exe"
-          if (-not (Test-Path -LiteralPath $desktop)) { throw 'Application locale absente.' }
-          $shortcut = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'CertSight Serveur.lnk'
-          if (-not (Test-Path -LiteralPath $shortcut)) { throw 'Raccourci bureau absent.' }
-          $console = Start-Process -FilePath $desktop -PassThru
-          try {
-            if (-not $console.WaitForInputIdle(30000)) { throw 'Console locale non initialisée.' }
-            $ready = $false
-            for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
-              $console.Refresh()
-              if ($console.MainWindowHandle -ne 0 -and $console.Responding -and
-                  $console.MainWindowTitle -eq 'CertSight Serveur — Administration locale') {
-                $ready = $true
-                break
-              }
-              Start-Sleep -Seconds 1
-            }
-            if (-not $ready) {
-              throw 'Fenêtre de la console locale indisponible.'
-            }
-          }
-          finally {
-            if (-not $console.HasExited) {
-              for ($attempt = 0; $attempt -lt 30 -and -not $console.HasExited; $attempt++) {
-                $console.Refresh()
-                if (-not $console.CloseMainWindow()) {
-                  Write-Host 'Demande de fermeture refusée : fenêtre absente ou désactivée.'
-                }
-                if ($console.WaitForExit(1000)) { break }
-              }
-              if (-not $console.HasExited) { Stop-Process -Id $console.Id; throw 'Fermeture de la console locale impossible.' }
-            }
-          }
-          $workerKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSightWorker'
-          $localConfiguration = @((Get-ItemProperty $workerKey).Environment |
-            Where-Object { $_ -notlike 'Monitoring__MaxParallelChecks=*' }) + 'Monitoring__MaxParallelChecks=3'
-          Set-ItemProperty $workerKey -Name Environment -Value $localConfiguration
-          # Mise à jour sans mot de passe : la configuration existante est conservée.
-          Invoke-Setup @() 'setup-upgrade.log'
-          Assert-Running
-          if ('Monitoring__MaxParallelChecks=3' -notin (Get-ItemProperty $workerKey).Environment) {
-            throw 'La mise à jour a perdu la configuration technique locale.'
-          }
-          $process = Start-Process -FilePath "$installDir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Désinstalleur : code $($process.ExitCode)." }
-          for ($attempt = 0; $attempt -lt 30 -and (Get-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue); $attempt++) { Start-Sleep -Seconds 2 }
-          if (Get-Service -Name CertSightWeb, CertSightWorker -ErrorAction SilentlyContinue) { throw 'Services encore présents après désinstallation.' }
-
-      - name: Publier les journaux de l'installeur en cas d'échec
+      - name: Upload Compose logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-logs-windows
-          path: ${{ runner.temp }}/setup-*.log
+          name: compose-failure-logs
+          path: compose-failure.log
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 5
 
-      - name: Publier l'archive Windows validée
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: preview-win-x64
-          path: artifacts/package/win-x64/dist/*
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Publier les journaux PostgreSQL en cas d'échec
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: postgres-logs-windows
-          path: ${{ steps.postgres.outputs.logs }}/*
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Publier les résultats de tests
+      - name: Stop Compose
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-windows
-          path: TestResults
-          if-no-files-found: ignore
-          retention-days: 14
+        run: |
+          docker compose --env-file .env.example -f compose.yaml -f compose.ci.yaml down --volumes
+          if docker network inspect "$CERTSIGHT_PROXY_NETWORK" >/dev/null 2>&1; then
+            docker network rm "$CERTSIGHT_PROXY_NETWORK"
+          fi
