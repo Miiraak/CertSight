@@ -6,6 +6,8 @@ public sealed class MonitoredDomain : ITenantOwned
 {
     public const int DefaultPort = 443;
     public const int HostnameMaxLength = HostnameValidator.MaxLength;
+    public const int MaxDkimSelectors = 10;
+    public const int DkimSelectorMaxLength = 63;
 
     public MonitoredDomain(Guid mspAccountId, Guid organizationId, string hostname, int port, string registrableDomain)
     {
@@ -16,6 +18,7 @@ public sealed class MonitoredDomain : ITenantOwned
         Port = ValidatePort(port);
         RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
         IsEnabled = true;
+        DkimSelectors = [];
     }
 
     public Guid Id { get; private set; }
@@ -39,6 +42,12 @@ public sealed class MonitoredDomain : ITenantOwned
     /// <summary>Optional analyses of the account that are not run for this domain.</summary>
     public AnalysisOptions ExcludedAnalyses { get; private set; }
 
+    /// <summary>DKIM selectors checked under <c>selector._domainkey</c> of the registrable domain.</summary>
+    public string[] DkimSelectors { get; private set; }
+
+    /// <summary>A and AAAA changes are not reported (CDN or load balancer rotating its addresses).</summary>
+    public bool IgnoreAddressChanges { get; private set; }
+
     /// <summary>Set when a user asks for an immediate check; the Worker runs it and clears the request.</summary>
     public DateTimeOffset? CheckRequestedAt { get; private set; }
 
@@ -53,19 +62,35 @@ public sealed class MonitoredDomain : ITenantOwned
         RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
     }
 
-    public void ChangeAnalyses(TlsMode tlsMode, AnalysisOptions excludedAnalyses)
+    public void ChangeAnalyses(
+        TlsMode tlsMode, AnalysisOptions excludedAnalyses, IEnumerable<string>? dkimSelectors = null, bool ignoreAddressChanges = false)
     {
         if (!Enum.IsDefined(tlsMode))
         {
             throw new ArgumentOutOfRangeException(nameof(tlsMode));
         }
 
+        var selectors = (dkimSelectors ?? []).Select(s => s.Trim().ToLowerInvariant()).Where(s => s.Length > 0).Distinct().ToArray();
+        if (selectors.Length > MaxDkimSelectors || !selectors.All(IsValidDkimSelector))
+        {
+            throw new ArgumentException("Invalid DKIM selectors.", nameof(dkimSelectors));
+        }
+
         TlsMode = tlsMode;
         ExcludedAnalyses = excludedAnalyses & AnalysisOptions.All;
+        DkimSelectors = selectors;
+        IgnoreAddressChanges = ignoreAddressChanges;
     }
 
+    /// <summary>One or more DNS labels (letters, digits, hyphens, underscores), as used by DKIM selectors.</summary>
+    public static bool IsValidDkimSelector(string selector) =>
+        selector.Length is > 0 and <= DkimSelectorMaxLength
+        && selector.Split('.').All(label => label.Length > 0 && label.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'));
+
+    public DnsCheckOptions DnsOptions(AnalysisOptions accountAnalyses) => new(accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.Dns, DkimSelectors);
+
     /// <summary>Options of a check: the analyses enabled for the account minus those excluded for this domain.</summary>
-    public SslCheckOptions SslOptions(AnalysisOptions accountAnalyses) => new(TlsMode, accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.All);
+    public SslCheckOptions SslOptions(AnalysisOptions accountAnalyses) => new(TlsMode, accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.Ssl);
 
     public void Enable() => IsEnabled = true;
 

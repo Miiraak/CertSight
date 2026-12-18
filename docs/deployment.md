@@ -193,7 +193,7 @@ Les paramètres sont définis dans `.env` et transmis aux conteneurs par Compose
 | `Monitoring__PollInterval` | `00:00:15` | Intervalle de planification du Worker |
 | `Monitoring__HeartbeatInterval` | `00:00:10` | Intervalle de signe de vie et délai de prise en compte des ordres |
 | `Monitoring__CheckTimeout` | `00:00:15` | Délai maximal d'un contrôle ou d'une tentative SMTP |
-| `Monitoring__DnsServers__0` | `127.0.0.11` | Adresse du résolveur DNS intégré à Docker ; remplacer par l'adresse IP d'un résolveur personnalisé |
+| `Monitoring__DnsServers__0` | `127.0.0.11` | Adresse du résolveur DNS intégré à Docker ; remplacer par l'adresse IP d'un résolveur personnalisé. Un résolveur validant DNSSEC est nécessaire pour valider les zones signées |
 | `Monitoring__RdapBootstrapUrl` | `https://data.iana.org/rdap/dns.json` | Fichier IANA de correspondance des extensions RDAP |
 | `Monitoring__RdapBaseUrl` | `https://rdap.org/domain/` | Serveur RDAP de repli |
 | `Monitoring__RetentionPeriod` | `90.00:00:00` | Rétention par défaut ; `00:00:00` signifie illimitée |

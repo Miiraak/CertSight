@@ -27,7 +27,7 @@ Pour chaque domaine actif, trois types de contrôle existent :
 | Contrôle | Ce qui est vérifié | Cadence |
 |---|---|---|
 | **SSL/TLS** | Connexion au nom d'hôte et au port du domaine : sujet, émetteur, dates de validité, empreinte SHA-256, noms alternatifs, chaîne de certification, correspondance avec le nom d'hôte | Intervalle du compte (6 h par défaut) |
-| **DNS** | Enregistrements `A`, `AAAA`, `CNAME`, `MX` et `NS` du nom d'hôte, interrogés en parallèle ; comparaison avec le contrôle précédent | Intervalle du compte (6 h par défaut) |
+| **DNS** | Enregistrements `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT` et `CAA` du nom d'hôte, `SOA` et `DS` de la zone, interrogés en parallèle ; comparaison avec le contrôle précédent | Intervalle du compte (6 h par défaut) |
 | **Nom de domaine** | Registrar, création, date d'expiration et statuts du domaine enregistré (RDAP) | Intervalle du compte, mais au plus une fois par 24 h |
 
 Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP (mis en cache 10 minutes).
@@ -52,10 +52,16 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Surveiller l'enregistrement du nom de domaine (RDAP) | activé / désactivé | activé |
 | Contrôler le certificat sur toutes les adresses IPv4 et IPv6 du nom | activé / désactivé | désactivé |
 | Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés | activé / désactivé | désactivé |
+| Interroger directement les serveurs DNS faisant autorité | activé / désactivé | désactivé |
 | Notifications d'alerte par e-mail | activées / désactivées | activées |
 | Purge automatique de l'historique | configuration du serveur / durée personnalisée / désactivée | configuration du serveur |
 
-Les deux analyses optionnelles ouvrent des connexions supplémentaires vers les serveurs contrôlés ; elles sont donc désactivées par défaut. Dans **Domaines → Modifier → Analyses**, un domaine peut les exclure et choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587.
+Les analyses optionnelles ouvrent des connexions supplémentaires vers les serveurs contrôlés ; elles sont donc désactivées par défaut. Dans **Domaines → Modifier → Analyses**, un domaine peut :
+
+- les exclure ;
+- choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587 ;
+- indiquer jusqu'à 10 sélecteurs DKIM à vérifier (par exemple `selector1, google`) ;
+- ignorer les changements d'adresses A et AAAA, utile derrière un CDN ou un répartiteur de charge.
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 
@@ -113,6 +119,8 @@ Le Worker écrit un signe de vie toutes les 10 secondes (`HeartbeatInterval`), y
 | **Injoignable** | Aucun certificat obtenu : nom introuvable, connexion refusée, délai dépassé, adresse refusée par la garde anti-SSRF |
 | **Non vérifié** | Aucun contrôle effectué pour l'instant |
 
+La section **Analyse DNS** du détail d'un domaine affiche les types non lus lors du dernier contrôle, la série SOA, l'état DNSSEC, la politique CAA et sa compatibilité avec l'autorité du certificat. Elle affiche aussi les enregistrements SPF, DMARC, DKIM, MTA-STS et TLS-RPT du domaine enregistré, et, si l'analyse est active, la série SOA de chaque serveur faisant autorité.
+
 La section **Analyse TLS** du détail d'un domaine indique le protocole et la suite négociés, les protocoles obsolètes encore acceptés (si l'analyse est active), la clé, la signature, la présence de preuves Certificate Transparency (SCT) et la chaîne de certification. L'intermédiaire qui expire avant le certificat est surligné. Si toutes les adresses sont contrôlées, le tableau **Adresses contrôlées** signale celles qui échouent ou présentent un autre certificat.
 
 ---
@@ -138,6 +146,11 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Intermédiaire expirant avant le certificat | Un certificat intermédiaire expire avant le certificat du serveur | Avertissement, Critique à 7 jours |
 | Autorité émettrice changée | Le certificat renouvelé provient d'une autre autorité (organisation de l'émetteur différente) | Avertissement |
 | Adresses incohérentes | Avec le contrôle de toutes les adresses, une adresse échoue ou présente un autre certificat | Avertissement |
+| Sécurité de la messagerie | Domaine qui reçoit du courrier sans SPF ou DMARC, SPF invalide, « +all » ou plus de 10 requêtes, DMARC `p=none`, sélecteur DKIM introuvable, révoqué ou de moins de 1024 bits, MTA-STS ou TLS-RPT invalide | Avertissement |
+| Politique CAA incompatible | La politique CAA n'autorise pas l'autorité du certificat actuel : son renouvellement sera refusé | Avertissement |
+| CNAME pendant | Le CNAME de l'hôte pointe vers un nom inexistant (risque de prise de contrôle du sous-domaine) | Critique |
+| Délégation incohérente | Un serveur faisant autorité ne répond pas, répond sans autorité ou annonce une autre série SOA | Avertissement |
+| DNSSEC rompu | Zone signée rejetée par le résolveur validant | Critique |
 
 **Rétention.** Chaque heure, le Worker applique la durée choisie dans **Paramètres** ou, à défaut, `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
 
@@ -214,5 +227,9 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 - Les notifications sont livrées au moins une fois : une panne après acceptation SMTP peut produire un doublon ; les messages en attente sont conservés jusqu'à leur envoi, leur abandon (purgé ensuite par la rétention) ou la suppression de leur organisation.
 - La révocation des certificats (CRL, OCSP) n'est pas vérifiée : un certificat révoqué mais valide par ailleurs (par exemple `revoked.badssl.com`) n'est pas détecté. Ces vérifications et le téléchargement des intermédiaires manquants (AIA) ouvriraient des connexions hors de la garde anti-SSRF ; ils sont désactivés.
 - Seuls les SCT intégrés au certificat sont comptés ; ceux transmis par l'extension TLS ou l'agrafage OCSP ne sont pas lus.
+- Après la mise à jour, le premier contrôle DNS de chaque domaine sert de nouvelle référence : il ne déclenche pas d'alerte « Modification DNS », car les contrôles précédents lisaient moins de types d'enregistrements.
+- DNSSEC n'est validé que si le résolveur configuré valide les signatures (bit AD) ; sinon l'état affiché est « le résolveur utilisé ne valide pas les signatures ». Le résolveur intégré à Docker relaie celui de l'hôte.
+- La politique MTA-STS publiée en HTTPS n'est pas téléchargée : seul l'enregistrement `_mta-sts` est vérifié. Les enregistrements SRV ne sont pas lus.
+- La compatibilité CAA n'est vérifiée que pour les principales autorités publiques (Let's Encrypt, DigiCert, Sectigo, GlobalSign, Google Trust Services, Amazon…). Pour une autre autorité, aucune alerte CAA n'est produite.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

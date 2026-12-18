@@ -83,7 +83,8 @@ public static class SslAnalysis
         previousIssuer is not null && issuer is not null
         && !string.Equals(Authority(previousIssuer), Authority(issuer), StringComparison.OrdinalIgnoreCase);
 
-    private static string Authority(string issuer)
+    /// <summary>Organization (<c>O=</c>) of an issuer name, or the whole name when it has none.</summary>
+    public static string Authority(string issuer)
     {
         try
         {

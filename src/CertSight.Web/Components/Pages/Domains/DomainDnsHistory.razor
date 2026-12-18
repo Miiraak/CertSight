@@ -17,7 +17,7 @@
             }
             else if (dns.Records.Length == 0)
             {
-                <p>Aucun enregistrement A, AAAA, CNAME, MX ou NS.</p>
+                <p>Aucun enregistrement.</p>
             }
             else
             {
@@ -30,6 +30,11 @@
                         }
                     </tbody>
                 </table>
+            }
+
+            @if (dns.Succeeded)
+            {
+                <DnsAnalysisDetails Snapshot="dns" Ssl="Ssl" />
             }
 
             <h3>Modifications DNS</h3>
@@ -57,4 +62,8 @@
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<DnsRecordSnapshot> History { get; set; } = default!;
+
+    /// <summary>Latest certificate, compared with the CAA policy.</summary>
+    [Parameter]
+    public SslCertificateSnapshot? Ssl { get; set; }
 }

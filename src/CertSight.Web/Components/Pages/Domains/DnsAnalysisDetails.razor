@@ -1,0 +1,139 @@
+@using CertSight.Core.Monitoring
+
+@* DNS analysis of a successful check (docs/guide-utilisateur.md). *@
+<h3>Analyse DNS</h3>
+@if (Snapshot.FailedTypes.Length > 0)
+{
+    <div class="alert alert-warning" role="alert">
+        Réponse partielle : @string.Join(", ", Snapshot.FailedTypes.Select(t => t == "MAIL" ? "messagerie" : t)) non lus.
+        Les enregistrements précédents de ces types sont conservés.
+    </div>
+}
+@if (Snapshot.DanglingCnameTarget is { } target)
+{
+    <div class="alert alert-danger" role="alert">CNAME pendant : la cible <code>@target</code> n'existe pas.</div>
+}
+<dl class="row">
+    <dt class="col-sm-3">Série SOA</dt>
+    <dd class="col-sm-9">@(Snapshot.SoaSerial?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "Non disponible")</dd>
+    <dt class="col-sm-3">DNSSEC</dt>
+    <dd class="col-sm-9">@DnssecText(Snapshot.Dnssec)</dd>
+    <dt class="col-sm-3">Politique CAA</dt>
+    <dd class="col-sm-9">
+        @if (caa.Count == 0)
+        {
+            <span>Aucune : toute autorité peut émettre un certificat</span>
+        }
+        else
+        {
+            <span>@string.Join(", ", caa)</span>
+        }
+        @if (caaMismatch is not null)
+        {
+            <div class="text-danger">@caaMismatch</div>
+        }
+    </dd>
+</dl>
+
+@if (Snapshot.Mail is { } mail)
+{
+    <h4 class="h6">Sécurité de la messagerie</h4>
+    <dl class="row">
+        <dt class="col-sm-3">SPF</dt>
+        <dd class="col-sm-9">
+            @if (mail.SpfRecords.Length == 0)
+            {
+                <span>Absent</span>
+            }
+            else
+            {
+                @foreach (var spf in mail.SpfRecords)
+                {
+                    <code class="d-block">@spf</code>
+                }
+                @if (mail.SpfLookups is { } lookups)
+                {
+                    <span>@lookups requête(s) DNS sur @DnsAnalysis.MaxSpfLookups</span>
+                }
+            }
+        </dd>
+        <dt class="col-sm-3">DMARC</dt>
+        <dd class="col-sm-9">@Code(mail.Dmarc)</dd>
+        <dt class="col-sm-3">DKIM</dt>
+        <dd class="col-sm-9">
+            @if (mail.Dkim.Count == 0)
+            {
+                <span>Aucun sélecteur configuré pour ce domaine</span>
+            }
+            @foreach (var key in mail.Dkim)
+            {
+                <span class="d-block"><code>@key.Selector</code> : @(!key.Found ? "introuvable" : key.Revoked ? "révoquée" : key.KeyBits is { } bits ? $"clé RSA {bits} bits" : "présente")</span>
+            }
+        </dd>
+        <dt class="col-sm-3">MTA-STS</dt>
+        <dd class="col-sm-9">@Code(mail.MtaSts)</dd>
+        <dt class="col-sm-3">TLS-RPT</dt>
+        <dd class="col-sm-9">@Code(mail.TlsRpt)</dd>
+    </dl>
+    @if (mailIssues.Count > 0)
+    {
+        <div class="alert alert-warning" role="alert">
+            <ul class="mb-0">
+                @foreach (var issue in mailIssues)
+                {
+                    <li>@issue</li>
+                }
+            </ul>
+        </div>
+    }
+}
+
+@if (Snapshot.NameServers.Count > 0)
+{
+    <h4 class="h6">Serveurs faisant autorité</h4>
+    <table class="table table-sm">
+        <thead><tr><th>Serveur</th><th>Adresse</th><th>Série SOA</th></tr></thead>
+        <tbody>
+            @foreach (var server in Snapshot.NameServers)
+            {
+                <tr class="@(server.Error is null ? null : "table-warning")">
+                    <td>@server.Name</td>
+                    <td><code>@(server.Address ?? "—")</code></td>
+                    <td>@(server.Error ?? server.Serial?.ToString(System.Globalization.CultureInfo.InvariantCulture))</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<string> caa = [];
+    private string? caaMismatch;
+    private IReadOnlyList<string> mailIssues = [];
+
+    [Parameter, EditorRequired]
+    public DnsRecordSnapshot Snapshot { get; set; } = default!;
+
+    [Parameter]
+    public SslCertificateSnapshot? Ssl { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        caa = [.. Snapshot.Records.Where(r => r.StartsWith("CAA ", StringComparison.Ordinal)).Select(r => r[4..])];
+        caaMismatch = DnsAnalysis.CaaMismatch(Snapshot, Ssl);
+        mailIssues = DnsAnalysis.MailIssues(Snapshot.Mail);
+    }
+
+    private static RenderFragment Code(string? value) => value is null
+        ? @<span>Absent</span>
+        : @<code>@value</code>;
+
+    private static string DnssecText(DnssecStatus status) => status switch
+    {
+        DnssecStatus.NotSigned => "Délégation non signée",
+        DnssecStatus.Valid => "Signée et validée par le résolveur",
+        DnssecStatus.Unverified => "Signée ; le résolveur utilisé ne valide pas les signatures",
+        DnssecStatus.Broken => "Signée mais rejetée par le résolveur validant",
+        _ => "Non disponible",
+    };
+}

@@ -64,19 +64,28 @@ public sealed class DomainPagesTests
         using var adminOfB = scenario.Factory.CreateHttpsClient();
         (await FormClient.RegisterAsync(adminOfB, "Fabrikam", "admin@fabrikam.ch", TestUsers.Password, cancellationToken)).Dispose();
 
+        using var invalid = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
+            [new("Analyses.TlsMode", "Direct"), new("Analyses.DkimSelectors", "bad selector!")], cancellationToken);
         using var saved = await FormClient.SubmitAsync(operatorClient, $"/domains/{domainId}/edit", "edit-analyses",
-            [new("Analyses.TlsMode", "SmtpStartTls"), new("Analyses.ExcludeLegacyProtocols", "true")], cancellationToken);
+            [new("Analyses.TlsMode", "SmtpStartTls"), new("Analyses.ExcludeLegacyProtocols", "true"), new("Analyses.ExcludeAuthoritative", "true"),
+                new("Analyses.DkimSelectors", "Selector1, google"), new("Analyses.IgnoreAddressChanges", "true")], cancellationToken);
         var editPage = await GetPageAsync(operatorClient, $"/domains/{domainId}/edit?analysesSaved=true", cancellationToken);
         using var hijack = await FormClient.SubmitAsync(adminOfB, $"/domains/{domainId}/edit", "edit-analyses",
             [new("Analyses.TlsMode", "Direct")], cancellationToken, tokenPath: "/domains/new");
 
+        Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
+        Assert.Contains("sélecteurs DKIM composés de lettres", await ReadAsync(invalid, cancellationToken), StringComparison.Ordinal);
         Assert.Equal($"/domains/{domainId}/edit", FormClient.RedirectPath(saved));
         Assert.Contains("Analyses enregistrées.", editPage, StringComparison.Ordinal);
         Assert.Matches("<option value=\"SmtpStartTls\" selected", editPage);
         Assert.InRange((int)hijack.StatusCode, 400, 499);
         await using var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId));
         var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
-        Assert.Equal((TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols), (domain.TlsMode, domain.ExcludedAnalyses));
+        Assert.Equal(
+            (TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols | AnalysisOptions.DnsAuthoritative, true),
+            (domain.TlsMode, domain.ExcludedAnalyses, domain.IgnoreAddressChanges));
+        Assert.Equal(["selector1", "google"], domain.DkimSelectors);
+        Assert.Contains("value=\"selector1, google\"", editPage, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -91,7 +100,7 @@ public sealed class DomainPagesTests
         {
             var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
             context.SslCertificateSnapshots.Add(new SslCertificateSnapshot(domain, now, new SslCheckResult(
-                true, null, "CN=www.client-a1.ch", "CN=Old CA", now.AddDays(-1), now.AddDays(60), "AAA", ["www.client-a1.ch"], true, null, true)
+                true, null, "CN=www.client-a1.ch", "CN=Sectigo RSA DV, O=Sectigo Limited, C=GB", now.AddDays(-1), now.AddDays(60), "AAA", ["www.client-a1.ch"], true, null, true)
             {
                 TlsProtocol = "TLS 1.2",
                 CipherSuite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
@@ -106,8 +115,30 @@ public sealed class DomainPagesTests
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        await using (var context = scenario.Database.CreateContext(SystemTenant(scenario.AccountId)))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(cancellationToken);
+            context.DnsRecordSnapshots.Add(new DnsRecordSnapshot(domain, now, new DnsCheckResult(true, "TXT: délai dépassé.", [new("CAA", "0 issue letsencrypt.org")])
+            {
+                FailedTypes = ["TXT"],
+                SoaSerial = 2026010101,
+                Dnssec = DnssecStatus.Unverified,
+                DanglingCnameTarget = "gone.example",
+                Mail = new MailSecurity(true, ["v=spf1 +all"], 1, "v=DMARC1; p=none", null, null, [new DkimKey("sel1", false, false, null)]),
+                NameServers = [new("ns1.client-a1.ch", "93.184.216.34", 2026010101, null)],
+            }, null, null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         var detail = await GetPageAsync(scenario.Admin, $"/domains/{domainId}", cancellationToken);
 
+        Assert.Contains("Réponse partielle : TXT non lus.", detail, StringComparison.Ordinal);
+        Assert.Contains("2026010101", detail, StringComparison.Ordinal);
+        Assert.Contains("le résolveur utilisé ne valide pas les signatures", detail, StringComparison.Ordinal);
+        Assert.Contains("gone.example", detail, StringComparison.Ordinal);
+        Assert.Contains("certificat actuel (Sectigo Limited)", detail, StringComparison.Ordinal);
+        Assert.Contains("p=none", detail, StringComparison.Ordinal);
+        Assert.Contains("ns1.client-a1.ch", detail, StringComparison.Ordinal);
         Assert.Contains("TLS 1.2 — TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", detail, StringComparison.Ordinal);
         Assert.Contains("Acceptés : TLS 1.0", detail, StringComparison.Ordinal);
         Assert.Contains("clé RSA de 1024 bits", detail, StringComparison.Ordinal);
@@ -778,7 +809,7 @@ public sealed class DomainPagesTests
 
     private sealed class FakeDnsChecker : IDnsChecker
     {
-        public Task<DnsCheckResult> CheckAsync(string hostname, CancellationToken cancellationToken) =>
+        public Task<DnsCheckResult> CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, [new("A", "192.0.2.1")]));
     }
 

@@ -316,7 +316,7 @@ public sealed class WorkerSchedulingTests
             return SslCheckResult.Failure("test");
         }
 
-        public Task<DnsCheckResult> CheckAsync(string hostname, CancellationToken cancellationToken) =>
+        public Task<DnsCheckResult> CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, []));
 
         Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, CancellationToken cancellationToken)

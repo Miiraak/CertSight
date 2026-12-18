@@ -41,7 +41,9 @@ public sealed partial class DomainCheckRunner(
                 () => sslChecker.CheckAsync(domain.Hostname, domain.Port, sslOptions, cancellationToken), SslCheckResult.Failure, cancellationToken)
             : null;
         var dns = kinds.HasFlag(CheckKinds.Dns)
-            ? GuardAsync(() => dnsChecker.CheckAsync(domain.Hostname, cancellationToken), DnsCheckResult.Failure, cancellationToken)
+            ? GuardAsync(
+                () => dnsChecker.CheckAsync(domain.Hostname, domain.RegistrableDomain, domain.DnsOptions(analyses), cancellationToken),
+                DnsCheckResult.Failure, cancellationToken)
             : null;
         var registration = kinds.HasFlag(CheckKinds.Registration)
             ? GuardAsync(

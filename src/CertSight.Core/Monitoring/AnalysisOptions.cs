@@ -15,7 +15,12 @@ public enum AnalysisOptions
     /// <summary>Tests whether the server still accepts TLS 1.0 and TLS 1.1 (two extra handshakes).</summary>
     SslLegacyProtocols = 2,
 
-    All = SslAllAddresses | SslLegacyProtocols,
+    /// <summary>Queries every authoritative server of the zone directly (SOA serial, lame delegation).</summary>
+    DnsAuthoritative = 4,
+
+    Ssl = SslAllAddresses | SslLegacyProtocols,
+    Dns = DnsAuthoritative,
+    All = Ssl | Dns,
 }
 
 /// <summary>How the TLS session is opened on the monitored port.</summary>

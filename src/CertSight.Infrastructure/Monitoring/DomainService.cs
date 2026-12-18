@@ -16,7 +16,8 @@ public enum DomainOperationStatus
     Duplicate,
 }
 
-public sealed record DomainAnalysisValues(TlsMode TlsMode, AnalysisOptions ExcludedAnalyses);
+public sealed record DomainAnalysisValues(
+    TlsMode TlsMode, AnalysisOptions ExcludedAnalyses, IReadOnlyList<string>? DkimSelectors = null, bool IgnoreAddressChanges = false);
 
 public sealed record DomainOperationResult(DomainOperationStatus Status, HostnameError? HostnameError = null);
 
@@ -187,7 +188,7 @@ public sealed partial class DomainService(
     public Task<DomainAnalysisValues?> GetAnalysesAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.MonitoredDomains.AsNoTracking()
             .Where(d => d.Id == id)
-            .Select(d => new DomainAnalysisValues(d.TlsMode, d.ExcludedAnalyses))
+            .Select(d => new DomainAnalysisValues(d.TlsMode, d.ExcludedAnalyses, d.DkimSelectors, d.IgnoreAddressChanges))
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
@@ -200,7 +201,7 @@ public sealed partial class DomainService(
             return false;
         }
 
-        domain.ChangeAnalyses(values.TlsMode, values.ExcludedAnalyses);
+        domain.ChangeAnalyses(values.TlsMode, values.ExcludedAnalyses, values.DkimSelectors, values.IgnoreAddressChanges);
         await dbContext.SaveChangesAsync(cancellationToken);
         LogAnalysesChanged(logger, domain.Id, values.TlsMode, values.ExcludedAnalyses, tenant.UserId, domain.MspAccountId);
         return true;

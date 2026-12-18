@@ -74,7 +74,8 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         await using (var context = _database.CreateContext(tenantA))
         {
             var domains = new DomainService(context, tenantA, new PublicSuffixList(), TimeProvider.System, NullLogger<DomainService>.Instance);
-            Assert.True(await domains.UpdateAnalysesAsync(_domainA1.Id, new(TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols), cancellationToken));
+            Assert.True(await domains.UpdateAnalysesAsync(
+                _domainA1.Id, new(TlsMode.SmtpStartTls, AnalysisOptions.SslLegacyProtocols, ["sel1"]), cancellationToken));
         }
 
         var tenantB = Tenant(_accountB);
@@ -86,10 +87,12 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         }
 
         var now = DateTimeOffset.UtcNow;
-        await RunAsync(_domainA1, now, CheckKinds.Ssl);
+        await RunAsync(_domainA1, now, CheckKinds.Ssl | CheckKinds.Dns);
         Assert.Equal(new SslCheckOptions(TlsMode.SmtpStartTls, AnalysisOptions.SslAllAddresses), _ssl.LastOptions);
+        Assert.Equal(AnalysisOptions.DnsAuthoritative, _dns.LastOptions!.Analyses);
+        Assert.Equal(["sel1"], _dns.LastOptions.DkimSelectors!);
         await RunAsync(_domainA2, now, CheckKinds.Ssl);
-        Assert.Equal(new SslCheckOptions(TlsMode.Direct, AnalysisOptions.All), _ssl.LastOptions);
+        Assert.Equal(new SslCheckOptions(TlsMode.Direct, AnalysisOptions.Ssl), _ssl.LastOptions);
 
         _ssl.Result = Certificate("RENEWED", now.AddDays(80)) with { Issuer = "CN=Sectigo RSA DV, O=Sectigo Limited, C=GB" };
         await RunAsync(_domainA1, now.AddHours(1), CheckKinds.Ssl);
@@ -316,8 +319,13 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     {
         public IReadOnlyList<DnsRecord> Records { get; set; } = [new("A", "192.0.2.1")];
 
-        public Task<DnsCheckResult> CheckAsync(string hostname, CancellationToken cancellationToken) =>
-            Task.FromResult(new DnsCheckResult(true, null, Records));
+        public DnsCheckOptions? LastOptions { get; private set; }
+
+        public Task<DnsCheckResult> CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken)
+        {
+            LastOptions = checkOptions;
+            return Task.FromResult(new DnsCheckResult(true, null, Records));
+        }
     }
 
     private sealed class FakeRegistration : IDomainRegistrationChecker

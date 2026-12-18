@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,10 +22,11 @@ public sealed class DnsCheckerTests
 
         try
         {
-            var result = await CreateChecker(server).CheckAsync("test.invalid", deadline.Token);
+            var result = await CreateChecker(server).CheckAsync("test.invalid", "test.invalid", DnsCheckOptions.Default, deadline.Token);
 
             Assert.True(result.Succeeded, result.Error);
-            Assert.Equal([1, 2, 5, 15, 28], types.Order());
+            Assert.Empty(result.FailedTypes);
+            Assert.Equal([1, 2, 5, 6, 15, 16, 28, 43, 257], types.Distinct().Order());
             var record = Assert.Single(result.Records);
             Assert.Equal("A", record.Type);
             Assert.Equal("192.0.2.1", record.Value);
@@ -39,7 +41,7 @@ public sealed class DnsCheckerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task IncompleteResponseFailsWithoutReturningPartialRecords(bool timeout)
+    public async Task FailedTypeIsReportedWithoutFailingTheOtherTypes(bool timeout)
     {
         using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -48,11 +50,34 @@ public sealed class DnsCheckerTests
 
         try
         {
-            var result = await CreateChecker(server).CheckAsync("test.invalid", deadline.Token);
+            var result = await CreateChecker(server).CheckAsync("test.invalid", "test.invalid", DnsCheckOptions.Default, deadline.Token);
+
+            Assert.True(result.Succeeded);
+            Assert.Equal(["AAAA"], result.FailedTypes);
+            Assert.Equal("A", Assert.Single(result.Records).Type);
+            Assert.Contains("AAAA", result.Error, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await deadline.CancelAsync();
+            await serving;
+        }
+    }
+
+    [Fact]
+    public async Task CheckFailsWhenNoRecordTypeCanBeRead()
+    {
+        using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var serving = ServeAsync(server, new ConcurrentBag<int>(), -1, deadline.Token);
+
+        try
+        {
+            var result = await CreateChecker(server).CheckAsync("test.invalid", "test.invalid", DnsCheckOptions.Default, deadline.Token);
 
             Assert.False(result.Succeeded);
             Assert.Empty(result.Records);
-            Assert.Contains("AAAA", result.Error, StringComparison.Ordinal);
             Assert.Contains("Monitoring:DnsServers", result.Error, StringComparison.Ordinal);
         }
         finally
@@ -90,11 +115,13 @@ public sealed class DnsCheckerTests
             .AddInMemoryCollection(server is null ? [] : new Dictionary<string, string?> { ["Monitoring:DnsServers:0"] = server })
             .Build()).BuildServiceProvider();
 
-    private static DnsChecker CreateChecker(UdpClient server) => new(Options.Create(new MonitoringOptions
-    {
-        DnsServers = [server.Client.LocalEndPoint!.ToString()!],
-        CheckTimeout = TimeSpan.FromSeconds(3),
-    }));
+    private static DnsChecker CreateChecker(UdpClient server) => new(
+        Options.Create(new MonitoringOptions
+        {
+            DnsServers = [server.Client.LocalEndPoint!.ToString()!],
+            CheckTimeout = TimeSpan.FromSeconds(3),
+        }),
+        new ServerNetworkPolicy(_ => Task.FromResult(false)));
 
     private static async Task ServeAsync(
         UdpClient server, ConcurrentBag<int> types, int? failingType, CancellationToken cancellationToken, bool dropFailingType = false)
@@ -120,7 +147,7 @@ public sealed class DnsCheckerTests
                 }
 
                 response[2] = 0x81;
-                response[3] = type == failingType ? (byte)0x82 : (byte)0x80;
+                response[3] = type == failingType || failingType == -1 ? (byte)0x82 : (byte)0x80;
                 response[10] = 0;
                 response[11] = 0;
                 if (type == 1)

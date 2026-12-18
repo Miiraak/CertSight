@@ -88,6 +88,11 @@ public static class AlertEvaluator
             conditions.Add(new(AlertType.DnsChanged, AlertSeverity.Info, "Modification DNS : " + string.Join(" ; ", dns.Changes) + "."));
         }
 
+        if (signals.Dns is { Succeeded: true } latestDns)
+        {
+            AddDnsConditions(conditions, latestDns, signals.Ssl);
+        }
+
         if (signals.Registration is { Succeeded: true, ExpiresAt: { } expiresAt }
             && ExpirationSeverityToAlert(ExpirationEvaluator.Evaluate(expiresAt, now)) is { } registrationSeverity)
         {
@@ -114,6 +119,38 @@ public static class AlertEvaluator
         }
 
         return conditions;
+    }
+
+    private static void AddDnsConditions(List<AlertCondition> conditions, DnsRecordSnapshot dns, SslCertificateSnapshot? ssl)
+    {
+        if (dns.DanglingCnameTarget is { } target)
+        {
+            conditions.Add(new(
+                AlertType.DnsDanglingCname, AlertSeverity.Critical,
+                $"Le CNAME pointe vers {target}, qui n'existe pas : un tiers pourrait prendre le contrôle du sous-domaine."));
+        }
+
+        if (dns.Dnssec == DnssecStatus.Broken)
+        {
+            conditions.Add(new(
+                AlertType.DnssecBroken, AlertSeverity.Critical,
+                "La délégation est signée (DNSSEC) mais le résolveur validant rejette la zone : le domaine est injoignable pour ces résolveurs."));
+        }
+
+        if (DnsAnalysis.MailIssues(dns.Mail) is { Count: > 0 } mail)
+        {
+            conditions.Add(new(AlertType.DnsMailSecurity, AlertSeverity.Warning, "Sécurité de la messagerie : " + string.Join(" ; ", mail) + "."));
+        }
+
+        if (DnsAnalysis.CaaMismatch(dns, ssl) is { } caa)
+        {
+            conditions.Add(new(AlertType.DnsCaaMismatch, AlertSeverity.Warning, caa));
+        }
+
+        if (DnsAnalysis.DelegationIssues(dns) is { Count: > 0 } delegation)
+        {
+            conditions.Add(new(AlertType.DnsDelegation, AlertSeverity.Warning, "Serveurs faisant autorité : " + string.Join(" ; ", delegation) + "."));
+        }
     }
 
     private static AlertSeverity? ExpirationSeverityToAlert(ExpirationSeverity severity) => severity switch
