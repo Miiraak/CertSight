@@ -22,7 +22,7 @@ Deux processus partagent la même base PostgreSQL :
 | **CertSight.Worker** | Surveillance automatique : contrôle les domaines à échéance, calcule les alertes et traite les ordres Web |
 | **PostgreSQL** | Stockage partagé des domaines, résultats, paramètres et ordres du Worker |
 
-Pour chaque domaine actif, trois types de contrôle existent :
+Pour chaque domaine actif, quatre types de contrôle existent :
 
 | Contrôle | Ce qui est vérifié | Cadence |
 |---|---|---|
@@ -31,7 +31,7 @@ Pour chaque domaine actif, trois types de contrôle existent :
 | **Nom de domaine** | Registrar, création, date d'expiration, statuts et serveurs de noms du domaine enregistré (RDAP, ou WHOIS en option) | Intervalle du compte, mais au plus une fois par 24 h |
 | **Site web** (désactivé par défaut) | Code HTTP, temps de réponse, redirections, redirection HTTP vers HTTPS, en-têtes de sécurité et contenu attendu de la page | Intervalle du compte (6 h par défaut) |
 
-Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP : un contrôle réutilise pendant une heure le résultat d'un autre domaine du compte ayant le même domaine enregistré.
+Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle du nom de domaine porte sur ce domaine ; les contrôles SSL/TLS, DNS et site web portent sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP : un contrôle réutilise pendant une heure le résultat d'un autre domaine du compte ayant le même domaine enregistré.
 
 Le fonctionnement détaillé du Worker est décrit dans [architecture.md §6](architecture.md#6-moteur-de-supervision). En bref, il passe en revue les domaines toutes les 15 secondes (`PollInterval`) et ne lance que les contrôles arrivés à échéance, jusqu'à 8 à la fois. Chaque contrôle a un délai maximum (15 secondes par défaut, `CheckTimeout`) : un domaine lent ou injoignable ne retarde pas les autres. Un échec est enregistré comme résultat « échec » avec son message d'erreur.
 
@@ -222,7 +222,7 @@ Garde-fous : on ne peut pas agir sur son propre compte (désactivation, rôle, s
 
 ## 5. Administration du serveur
 
-La page Web **Serveur** (`/admin/server`) est réservée aux administrateurs MSP du compte créé en premier (propriétaire de l'installation). Elle se rafraîchit automatiquement et présente l'état du Worker, PostgreSQL, les migrations, les vérifications en file, les données et le dernier cycle.
+Le menu **État du service** ouvre la page **Serveur** (`/admin/server`), réservée aux administrateurs MSP du compte créé en premier (propriétaire de l'installation). Elle se rafraîchit automatiquement et présente l'état du Worker, PostgreSQL, les migrations, les vérifications en file, les données et le dernier cycle.
 
 | Action | Effet |
 |---|---|
@@ -244,7 +244,7 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 
 | Symptôme | Cause probable | Action |
 |---|---|---|
-| Bannière « Surveillance automatique inactive » | Le Worker n'est pas lancé, ou il utilise une autre base que le Web | Lancer le Worker ; vérifier que `ConnectionStrings__CertSight` est identique pour les deux |
+| Bannière « Surveillance automatique inactive » | Le conteneur Worker est arrêté, en échec, ou n'appartient pas au même projet Compose que le Web | Vérifier `docker compose ps -a` et `docker compose logs worker`, puis `docker compose up -d --wait` |
 | Bannière « Dernier cycle en échec » | Base de données indisponible ou erreur répétée | Lancer le diagnostic dans **Serveur**, puis consulter `docker compose logs worker` |
 | Le statut d'un domaine reste « Non vérifié » | Contrôle désactivé dans les paramètres, domaine désactivé ou Worker arrêté | Vérifier les paramètres, puis cliquer sur **Tout vérifier** |
 | Tout est « Injoignable » | Pas d'accès Internet sortant, pare-feu ou DNS | Lancer le diagnostic dans **Serveur** |
@@ -270,5 +270,5 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 - WHOIS n'a pas de format normalisé : seuls les champs courants sont lus et une date ambiguë (`01/02/2027`) reste « Non disponible ». Les changements entre un résultat RDAP et un résultat WHOIS ne sont pas comparés.
 - Le contrôle du site web lit au plus 256 Kio de la page pour chercher le contenu attendu ; le texte est comparé tel quel, sans exécuter de script ni décoder les entités HTML. Un certificat refusé fait échouer le contrôle.
 - La compatibilité CAA n'est vérifiée que pour les principales autorités publiques (Let's Encrypt, DigiCert, Sectigo, GlobalSign, Google Trust Services, Amazon…). Pour une autre autorité, aucune alerte CAA n'est produite.
-- Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
+- Avec plusieurs Workers, la page **Serveur** affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

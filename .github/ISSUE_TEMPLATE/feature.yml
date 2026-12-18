@@ -20,6 +20,7 @@ body:
         - Sprint 04 — Worker et planification
         - Sprint 05 — Alertes, SMTP et tableau de bord
         - Sprint 06 — Sécurité, tests et packaging (MVP)
+        - Sprint 07 — Docker Compose et refonte
         - Après le MVP
     validations:
       required: true

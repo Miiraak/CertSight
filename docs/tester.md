@@ -1,37 +1,45 @@
 # Tester CertSight — marche à suivre
 
-Cette procédure vérifie l'installation de développement, les contrôles SSL/TLS, DNS et nom de domaine, les alertes, le Worker et l'administration Web. Elle requiert Docker Compose, le SDK .NET 10 et un accès Internet depuis le poste.
+Cette recette vérifie une installation Docker Compose : création du compte, contrôles SSL/TLS, DNS, nom de domaine et site web, note globale, alertes, Worker et administration Web. Elle requiert un hôte Linux préparé selon [deployment.md](deployment.md) et un accès Internet sortant depuis les conteneurs. Les résultats des domaines publics dépendent de ces services externes.
 
-- [1. Préparer l'environnement](#1-préparer-lenvironnement)
-- [2. Démarrer l'application](#2-démarrer-lapplication)
-- [3. Créer le compte et l'organisation](#3-créer-le-compte-et-lorganisation)
-- [4. Ajouter les domaines de démonstration](#4-ajouter-les-domaines-de-démonstration)
-- [5. Vérifier les résultats](#5-vérifier-les-résultats)
+- [1. Installer la pile](#1-installer-la-pile)
+- [2. Créer le compte et l'organisation](#2-créer-le-compte-et-lorganisation)
+- [3. Ajouter les domaines de démonstration](#3-ajouter-les-domaines-de-démonstration)
+- [4. Vérifier les résultats](#4-vérifier-les-résultats)
+- [5. Vérifier le site web, la note et les seuils](#5-vérifier-le-site-web-la-note-et-les-seuils)
 - [6. Vérifier le Worker et l'administration Web](#6-vérifier-le-worker-et-ladministration-web)
-- [7. Lancer les tests automatisés](#7-lancer-les-tests-automatisés)
+- [7. Tester un domaine interne](#7-tester-un-domaine-interne)
+- [8. Lancer les tests automatisés](#8-lancer-les-tests-automatisés)
 
-## 1. Préparer l'environnement
+## 1. Installer la pile
 
-Cloner le dépôt, restaurer les outils, démarrer PostgreSQL et configurer les secrets de développement en suivant [development.md §2](development.md#2-mise-en-place). Vérifier que les deux processus Web et Worker utilisent la même base et les mêmes clés Data Protection.
-
-## 2. Démarrer l'application
-
-Dans deux terminaux, lancer :
+Suivre [deployment.md](deployment.md) §2 à §4 : `.env`, démarrage avec `docker compose up -d --wait`, puis Nginx Proxy Manager avec le support WebSocket. Vérifier que tous les services sont sains et que `migrate` s'est terminé avec le code 0 :
 
 ```bash
-dotnet run --project src/CertSight.Web
-dotnet run --project src/CertSight.Worker
+docker compose ps -a
 ```
 
-Le Web écoute sur `http://localhost:5136`. Ouvrir `/Account/Register` et créer le premier compte MSP. Le Worker doit rester actif pour exécuter les contrôles automatiques.
+Pour recetter une version non publiée, construire d'abord les images locales comme indiqué dans [development.md §4](development.md#4-ci-et-recette-compose), puis ajouter `-f compose.yaml -f compose.ci.yaml` à chaque commande Compose.
 
-## 3. Créer le compte et l'organisation
+## 2. Créer le compte et l'organisation
 
-Dans le Web, créer le compte propriétaire, puis aller dans **Organisations → Nouvelle organisation** et créer une organisation de test appelée « Démo ».
+1. Ouvrir l'URL HTTPS de CertSight, créer le compte propriétaire, puis se connecter. La page doit réagir sans rechargement complet : c'est le signe que la connexion WebSocket passe par le proxy.
+2. Dans **Organisations → Nouvelle organisation**, créer une organisation de test appelée « Démo ».
 
-## 4. Ajouter les domaines de démonstration
+## 3. Ajouter les domaines de démonstration
 
-Les services de [badssl.com](https://badssl.com) fournissent des certificats volontairement invalides pour tester les statuts. Pour chaque nom du tableau, choisir l'organisation « Démo », saisir le port `443` et ajouter le domaine.
+Les services de [badssl.com](https://badssl.com) présentent des certificats volontairement défectueux. Dans **Domaines → Importer**, coller les lignes suivantes, cliquer sur **Vérifier les lignes**, puis confirmer l'import :
+
+```text
+badssl.com;Démo
+expired.badssl.com;Démo
+wrong.host.badssl.com;Démo
+self-signed.badssl.com;Démo
+untrusted-root.badssl.com;Démo
+incomplete-chain.badssl.com;Démo
+tls-v1-0.badssl.com:1010;Démo
+unknown.nothere.no;Démo
+```
 
 | Nom d'hôte | Situation simulée | Résultat SSL attendu |
 |---|---|---|
@@ -40,29 +48,50 @@ Les services de [badssl.com](https://badssl.com) fournissent des certificats vol
 | `wrong.host.badssl.com` | Nom d'hôte non couvert | Invalide |
 | `self-signed.badssl.com` | Certificat auto-signé | Invalide |
 | `untrusted-root.badssl.com` | Autorité racine inconnue | Invalide |
+| `incomplete-chain.badssl.com` | Intermédiaire non envoyé par le serveur (pas de téléchargement AIA) | Invalide |
+| `tls-v1-0.badssl.com` (port 1010) | Serveur limité à TLS 1.0 | Configuration TLS faible ou Injoignable, selon les protocoles autorisés par l'image |
 | `unknown.nothere.no` | Domaine inexistant | Injoignable |
 
-## 5. Vérifier les résultats
+## 4. Vérifier les résultats
 
-1. Dans **Domaines**, cliquer sur **Tout vérifier maintenant**.
-2. Ouvrir la page de chaque domaine et vérifier les résultats SSL/TLS, DNS et RDAP.
-3. Vérifier que `badssl.com` retourne des enregistrements DNS et des informations RDAP. `unknown.nothere.no` doit afficher un échec DNS/RDAP ou zéro enregistrement selon la réponse du résolveur.
-4. Relancer le contrôle d'un domaine en erreur jusqu'à trois fois pour vérifier l'alerte d'échecs répétés.
-5. Vérifier que l'expiration du certificat ou un changement DNS affiche une alerte dans **Alertes**, et que l'état se met à jour après un nouveau contrôle.
+1. Dans **Domaines**, cliquer sur **Tout vérifier maintenant**, puis utiliser la recherche, les filtres et le tri de la liste.
+2. Ouvrir la page de chaque domaine. Vérifier la section **Analyse TLS** (protocole, suite, clé, chaîne), la section **Analyse DNS** (types lus, SOA, DNSSEC, CAA, messagerie) et la section **Enregistrement du nom de domaine** (source, bureau d'enregistrement, statuts, serveurs de noms).
+3. `unknown.nothere.no` doit afficher un échec DNS ou nom de domaine, sans date estimée.
+4. Relancer **Tout vérifier** sur un domaine en erreur jusqu'à trois fois : l'alerte « Échecs répétés » apparaît dans **Alertes**. La prendre en charge, puis la résoudre.
+5. Cliquer sur **Exporter les domaines (CSV)** et ouvrir le fichier.
 
-Les détails des contrôles et les statuts sont décrits dans le [guide utilisateur](guide-utilisateur.md#2-piloter-la-surveillance).
+Les statuts, analyses et alertes sont décrits dans le [guide utilisateur](guide-utilisateur.md#2-piloter-la-surveillance).
+
+## 5. Vérifier le site web, la note et les seuils
+
+1. Dans **Paramètres**, cocher **Surveiller le site web** et enregistrer.
+2. Sur `badssl.com`, cliquer sur **Vérifier le site web** : la section **Site web** affiche le code, le temps de réponse, les redirections et les en-têtes de sécurité.
+3. Dans **Modifier le domaine → Analyses**, saisir un contenu attendu absent de la page (par exemple `texte-absent-certsight`), enregistrer, puis vérifier de nouveau le site : l'alerte « Contenu attendu absent » apparaît. Vider le champ, enregistrer et vérifier : l'alerte se résout.
+4. Vérifier la colonne **Note** de la liste, le panneau **Note globale** et la section **Évolution** du détail, puis la **Répartition des notes** de l'accueil.
+5. Dans **Paramètres**, saisir des seuils non ordonnés (par exemple 30 / 30 / 7) : l'enregistrement est refusé. Rétablir 30 / 14 / 7 et 3 échecs.
 
 ## 6. Vérifier le Worker et l'administration Web
 
-1. Ajouter un nouveau domaine sans demander de contrôle immédiat. Le Worker doit le traiter au prochain passage (15 secondes au plus).
-2. Dans **Serveur** (`/admin/server`), vérifier l'état du Worker, la base, les migrations et la file de vérification ; lancer un diagnostic.
-3. Demander un cycle, mettre le Worker en pause, puis reprendre la surveillance. Les actions doivent apparaître dans le Web et être appliquées par le Worker.
-4. Dans **Paramètres → Fonctionnalités du serveur**, vérifier l'inscription publique et l'accès aux réseaux privés. L'autorisation des adresses privées demande une confirmation ; la désactiver après le test.
-5. Sur une pile Compose, demander le redémarrage du Worker et vérifier que sa politique de redémarrage le relance. En développement local avec `dotnet run`, ne pas demander de redémarrage : l'arrêt du processus doit être suivi d'un redémarrage manuel dans le terminal.
+1. Ajouter un domaine sans demander de contrôle immédiat. Le Worker le traite au prochain passage (15 secondes au plus).
+2. Ouvrir le menu **État du service** (page **Serveur**) : vérifier l'état du Worker, de la base, des migrations et de la file de vérification, puis lancer un diagnostic.
+3. Demander un cycle, mettre la surveillance en pause, puis la reprendre. Les actions sont appliquées par le Worker en quelques secondes.
+4. Cliquer sur **Redémarrer le Worker**, puis vérifier avec `docker compose ps` que le conteneur `worker` est relancé et redevient sain.
+5. Dans **Paramètres → Fonctionnalités du serveur**, vérifier la création de comptes MSP et l'accès aux réseaux privés.
 
-## 7. Lancer les tests automatisés
+## 7. Tester un domaine interne
 
-Voir [development.md §3](development.md#3-tests) pour les prérequis PostgreSQL et les traits d'intégration.
+Par défaut, la garde anti-SSRF refuse les adresses privées : un nom interne apparaît **Injoignable** avec un message d'adresse refusée. Pour superviser un serveur interne sur un réseau de confiance :
+
+1. Se connecter avec l'administrateur du compte propriétaire.
+2. Dans **Paramètres → Fonctionnalités du serveur**, cocher **Je comprends le risque d'accès aux réseaux internes.**, puis cliquer sur **Autoriser les adresses privées**.
+3. Ajouter le nom interne (résolu par le DNS de l'hôte ou par `Monitoring__DnsServers__0`) et cliquer sur **Tout vérifier**.
+4. Après le test, cliquer sur **Bloquer les adresses privées**.
+
+Ce réglage s'applique à tous les comptes MSP de l'installation ; voir [security.md §3.2](security.md#32-validation-des-adresses-après-résolution).
+
+## 8. Lancer les tests automatisés
+
+Depuis un clone du dépôt, voir [development.md §3](development.md#3-tests) pour les prérequis PostgreSQL et [development.md §4](development.md#4-ci-et-recette-compose) pour la recette Compose automatisée.
 
 ```bash
 # Tous les tests (PostgreSQL requis)

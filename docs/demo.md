@@ -4,7 +4,7 @@ Ce scénario utilise uniquement des noms publics ou réservés et ne contient ni
 
 ## Préparation
 
-1. Installer et démarrer PostgreSQL, le Web et le Worker selon [deployment.md](deployment.md). Créer le premier compte MSP et se connecter avec son administrateur.
+1. Installer la pile Docker Compose selon [deployment.md](deployment.md). Créer le premier compte MSP et se connecter avec son administrateur. Dans **Paramètres**, cocher **Surveiller le site web** et enregistrer.
 2. Dans **Organisations**, créer `Démo Alpha` et `Démo Bêta`.
 3. Dans **Domaines**, ajouter les données suivantes, avec le port `443` :
 
@@ -20,9 +20,9 @@ Ce scénario utilise uniquement des noms publics ou réservés et ne contient ni
 ## Scénario
 
 1. Ouvrir **Domaines**, puis **Tout vérifier maintenant**. Vérifier que les trois domaines figurent dans la liste et que `service.invalid` devient **Injoignable**. Les deux autres résultats dépendent de la disponibilité du réseau et des services publics.
-2. Ouvrir le détail de `example.com`. Consulter les sections SSL/TLS, DNS et Enregistrement ; si le registre ne fournit pas de date d'expiration, l'interface indique **Non disponible**.
+2. Ouvrir le détail de `example.com`. Consulter la **Note globale** et les points retirés, puis les sections SSL/TLS, DNS, Enregistrement et Site web ; si le registre ne fournit pas de date d'expiration, l'interface indique **Non disponible**. Après plusieurs contrôles, la section **Évolution** trace les jours restants et le temps de réponse.
 3. Sur `service.invalid`, lancer **Tout vérifier** deux fois de plus. Dans **Alertes**, constater l'alerte d'échecs répétés, puis la prendre en charge. La liste ne contient qu'une alerte non résolue de ce type pour ce domaine. Vérifier la réception d'un e-mail d'ouverture dans la boîte de test ; les contrôles suivants sans escalade ne produisent pas de nouvel e-mail.
 4. Dans **Utilisateurs**, créer un utilisateur client de démonstration rattaché uniquement à `Démo Alpha`. Se connecter avec ce compte et changer son mot de passe initial : il voit les domaines et les alertes de `Démo Alpha`, mais pas `iana.org` de `Démo Bêta`.
-5. Se reconnecter en administrateur et consulter la bannière du Worker et le tableau de bord. Le Worker doit être actif ; les derniers résultats et les alertes sont affichés.
+5. Se reconnecter en administrateur et consulter la bannière du Worker et le tableau de bord. Le Worker doit être actif ; les derniers résultats, la répartition des notes et les alertes sont affichés. Ouvrir **État du service** pour montrer l'administration du serveur dans le Web.
 
 Les domaines et utilisateurs de démonstration peuvent ensuite être supprimés depuis l'interface.

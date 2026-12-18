@@ -15,13 +15,13 @@ Chaque sujet a **un seul document de référence** ; les autres y renvoient. Tou
 
 | Document | Sujet de référence | Contenu |
 |---|---|---|
-| [tester.md](tester.md) | Marche à suivre pour tester | Installation locale, domaines de démonstration (`badssl.com`, `unknown.nothere.no`), Worker, domaine interne |
-| [demo.md](demo.md) | Scénario de démonstration MVP | Jeu de données, notifications SMTP, alertes et isolation des clients |
-| [guide-utilisateur.md](guide-utilisateur.md) | Utilisation | Principe de surveillance, paramètres, vérifications immédiates, statuts, alertes, comptes, console serveur, dépannage |
-| [deployment.md](deployment.md) | Installation et configuration | Docker Compose sur Linux, reverse proxy, sauvegardes, **référence de toutes les clés de configuration** (§8) |
-| [architecture.md](architecture.md) | Conception technique | Solution, modèle de données, multi-clients, moteur du Worker, décisions techniques |
-| [security.md](security.md) | Sécurité | Isolation des clients, garde anti-SSRF, secrets, revue de sécurité |
-| [development.md](development.md) | Développement | Environnement, tests, migrations, intégration continue |
+| [tester.md](tester.md) | Recette d'une installation | Pile Docker Compose, domaines de démonstration (`badssl.com`, `unknown.nothere.no`), analyses SSL/TLS, DNS, nom de domaine et site web, Worker, domaine interne |
+| [demo.md](demo.md) | Scénario de démonstration MVP | Jeu de données, notifications SMTP, alertes, note globale et isolation des clients |
+| [guide-utilisateur.md](guide-utilisateur.md) | Utilisation | Principe de surveillance, paramètres et seuils, vérifications immédiates, statuts, note globale, alertes, comptes, administration du serveur dans le Web, dépannage |
+| [deployment.md](deployment.md) | Docker Compose, HTTPS, configuration | Installation sur Linux, Nginx Proxy Manager ou certificat monté, mise à jour, sauvegardes, **référence de toutes les clés de configuration** (§8) |
+| [architecture.md](architecture.md) | Conception technique | Conteneurs, solution, modèle de données, multi-clients, moteur du Worker, alertes, décisions techniques |
+| [security.md](security.md) | Sécurité | Isolation des clients, garde anti-SSRF, secrets, authentification, durcissement des conteneurs |
+| [development.md](development.md) | Développement | Environnement, tests, construction des images, recette Compose, intégration continue |
 | [ROADMAP.md](ROADMAP.md) | Planification | Jalons POC et MVP, sprints, tâches, Definition of Done |
 | [conception.md](conception.md) | Cahier de conception | Contexte, objectifs, fonctionnalités, architecture générale, modèle commercial |
 
