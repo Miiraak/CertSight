@@ -12,6 +12,7 @@ internal sealed class MonitoredDomainConfiguration : IEntityTypeConfiguration<Mo
         builder.Property(d => d.Id).ValueGeneratedNever();
         builder.Property(d => d.Hostname).HasMaxLength(MonitoredDomain.HostnameMaxLength);
         builder.Property(d => d.RegistrableDomain).HasMaxLength(MonitoredDomain.HostnameMaxLength);
+        builder.Property(d => d.TlsMode).HasConversion<string>().HasMaxLength(20);
 
         // Target of tenant-consistent composite foreign keys (MspAccountId, MonitoredDomainId).
         builder.HasAlternateKey(d => new { d.MspAccountId, d.Id });

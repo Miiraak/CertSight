@@ -45,7 +45,7 @@ Les connexions SSL/TLS, RDAP et SMTP passent par la garde réseau dans `Infrastr
 
 ### 3.2. Validation des adresses après résolution
 
-Pour SSL/TLS, RDAP et SMTP, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. Le nom d'hôte d'origine reste utilisé pour TLS. Chaque nouvelle connexion RDAP, y compris après redirection, est validée ; RDAP n'utilise pas de proxy HTTP système, qui contournerait cette vérification. Si toutes les adresses sont privées ou réservées, la connexion est refusée.
+Pour SSL/TLS, RDAP et SMTP, le nom d'hôte est résolu, seules les adresses publiques sont retenues (IPv4 de préférence ; toutes les adresses retenues si l'analyse « toutes les adresses » est activée), puis la connexion est établie **sur l'adresse validée** (et non par une nouvelle résolution) afin d'empêcher le DNS rebinding. Le nom d'hôte d'origine reste utilisé pour TLS. Chaque nouvelle connexion RDAP, y compris après redirection, est validée ; RDAP n'utilise pas de proxy HTTP système, qui contournerait cette vérification. Si toutes les adresses sont privées ou réservées, la connexion est refusée.
 
 Plages bloquées par défaut (`Monitoring:AllowPrivateAddresses = false`) :
 
@@ -70,14 +70,16 @@ L'autorisation des adresses privées et réservées est désactivée par défaut
 
 ### 3.3. Ports et protocoles
 
-- Contrôles SSL/TLS : le port est celui saisi pour le domaine (1 à 65535) ; aucune liste de ports autorisés n'est appliquée aujourd'hui. Aucune donnée n'est envoyée sur la connexion : seule la poignée de main TLS est réalisée pour lire le certificat.
+- Contrôles SSL/TLS : le port est celui saisi pour le domaine (1 à 65535) ; aucune liste de ports autorisés n'est appliquée aujourd'hui. Aucune donnée applicative n'est envoyée : seule la poignée de main TLS est réalisée pour lire le certificat. En mode SMTP STARTTLS, le contrôle envoie seulement `EHLO certsight.invalid` puis `STARTTLS` ; les lignes de réponse sont bornées à 1000 caractères et 50 lignes.
+- Chaîne de certificats : elle est construite sans télécharger les certificats manquants (AIA) et sans vérification de révocation en ligne (OCSP, CRL). Ces téléchargements ouvriraient des connexions HTTP hors de la garde ; une chaîne incomplète est donc signalée comme invalide.
+- Analyses optionnelles, désactivées par défaut : le contrôle de toutes les adresses ouvre une connexion par adresse retenue par la garde (16 au plus) ; le test des protocoles obsolètes ouvre deux connexions vers l'adresse déjà validée et n'envoie qu'un `ClientHello` TLS 1.0 puis TLS 1.1, sans terminer l'échange de clés.
 - DNS : les requêtes partent vers les résolveurs système ou ceux définis par l'exploitant dans `Monitoring:DnsServers` (adresses IP, port 53 par défaut). Le domaine surveillé ne choisit pas le résolveur ; la collecte des enregistrements n'établit aucune connexion vers les adresses contenues dans les réponses.
 - RDAP : HTTPS vers les serveurs listés dans le fichier d'amorçage IANA, avec le serveur de repli `Monitoring:RdapBaseUrl` ; au plus 3 redirections. Les URL d'amorçage et de repli doivent être HTTPS et sans identifiants.
 - SMTP : connexion à l'adresse résolue et validée par la garde ; STARTTLS, TLS dès la connexion ou absence de chiffrement selon le paramètre choisi. En mode chiffré, le certificat du serveur est validé. Un compte ne peut demander qu'un e-mail de test par minute, et un message en échec est abandonné après 10 tentatives. Seule la cause d'un échec est conservée, jamais la réponse du serveur.
 
 ### 3.4. Limites de ressources
 
-- Délai maximum par contrôle (`Monitoring:CheckTimeout`) et délai global par domaine.
+- Délai maximum par contrôle (`Monitoring:CheckTimeout`) et délai global par domaine. Les connexions supplémentaires d'un contrôle SSL/TLS (adresses multiples, protocoles obsolètes, STARTTLS) partagent ce même délai.
 - Nombre maximum de domaines contrôlés simultanément (`Monitoring:MaxParallelChecks`), partagé par toutes les demandes dans chaque processus Web ou Worker. Les types d'un domaine et les requêtes DNS restent parallèles ; la limite n'est donc pas un nombre exact de connexions, ni une limite globale entre processus. Les envois SMTP ont une limite séparée par Worker.
 - « Tout vérifier maintenant » contrôle au plus 20 domaines dans la requête ; les suivants sont mis en file pour le Worker.
 - Un contrôle qui dépasse son délai est enregistré en échec : il ne bloque ni les autres domaines ni le Worker.

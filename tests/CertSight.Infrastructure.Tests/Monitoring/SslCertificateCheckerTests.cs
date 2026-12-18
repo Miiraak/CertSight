@@ -37,7 +37,7 @@ public sealed class SslCertificateCheckerTests
     public async Task RefusesPrivateAddressesByDefault()
     {
         var checker = new SslCertificateChecker(Options.Create(new MonitoringOptions()), new ServerNetworkPolicy(_ => Task.FromResult(false)));
-        var result = await checker.CheckAsync("localhost", 443, TestContext.Current.CancellationToken);
+        var result = await checker.CheckAsync("localhost", 443, SslCheckOptions.Default, TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
     }
@@ -51,7 +51,7 @@ public sealed class SslCertificateCheckerTests
         var server = ServeOnceAsync(listener, certificate);
 
         var checker = new SslCertificateChecker(Options.Create(new MonitoringOptions()), new ServerNetworkPolicy(_ => Task.FromResult(true)));
-        var result = await checker.CheckAsync("localhost", ((IPEndPoint)listener.LocalEndpoint).Port, TestContext.Current.CancellationToken);
+        var result = await checker.CheckAsync("localhost", ((IPEndPoint)listener.LocalEndpoint).Port, SslCheckOptions.Default, TestContext.Current.CancellationToken);
         await server;
 
         Assert.True(result.Succeeded);
@@ -83,19 +83,19 @@ public sealed class SslCertificateCheckerTests
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        var blocked = await checker.CheckAsync("localhost", port, cancellationToken);
+        var blocked = await checker.CheckAsync("localhost", port, SslCheckOptions.Default, cancellationToken);
         Assert.False(blocked.Succeeded);
         Assert.Contains("adresse privée", blocked.Error, StringComparison.Ordinal);
         Assert.False(listener.Pending());
 
         await settings.SetAllowPrivateAddressesAsync(true, null, cancellationToken);
         var server = ServeOnceAsync(listener, certificate);
-        var allowed = await checker.CheckAsync("localhost", port, cancellationToken);
+        var allowed = await checker.CheckAsync("localhost", port, SslCheckOptions.Default, cancellationToken);
         await server;
         Assert.True(allowed.Succeeded);
 
         await settings.SetAllowPrivateAddressesAsync(false, null, cancellationToken);
-        var blockedAgain = await checker.CheckAsync("localhost", port, cancellationToken);
+        var blockedAgain = await checker.CheckAsync("localhost", port, SslCheckOptions.Default, cancellationToken);
         Assert.False(blockedAgain.Succeeded);
         Assert.Contains("adresse privée", blockedAgain.Error, StringComparison.Ordinal);
         Assert.False(listener.Pending());

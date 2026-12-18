@@ -308,7 +308,7 @@ public sealed class WorkerSchedulingTests
         public int SslCalls => Volatile.Read(ref _sslCalls);
         public int RegistrationCalls => Volatile.Read(ref _registrationCalls);
 
-        public async Task<SslCheckResult> CheckAsync(string hostname, int port, CancellationToken cancellationToken)
+        public async Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _sslCalls);
             Started.TrySetResult();

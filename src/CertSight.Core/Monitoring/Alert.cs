@@ -10,6 +10,10 @@ public enum AlertType
     DnsChanged,
     DomainExpiration,
     RepeatedFailures,
+    SslWeakConfiguration,
+    SslIntermediateExpiration,
+    SslIssuerChanged,
+    SslEndpointMismatch,
 }
 
 /// <summary>Ordered from least to most severe.</summary>

@@ -107,7 +107,7 @@ public sealed class ServerStatusService(
         });
         var tls = ProbeAsync("Connexions TLS sortantes (SSL/TLS)", async token =>
         {
-            var result = await sslChecker.CheckAsync(ProbeDomain, 443, token);
+            var result = await sslChecker.CheckAsync(ProbeDomain, 443, SslCheckOptions.Default, token);
             return (result.Succeeded, result.Succeeded ? $"Certificat de {ProbeDomain} lu (expire le {result.NotAfter:dd.MM.yyyy})." : result.Error);
         });
         var rdap = ProbeAsync("Registre RDAP (noms de domaine)", async token =>

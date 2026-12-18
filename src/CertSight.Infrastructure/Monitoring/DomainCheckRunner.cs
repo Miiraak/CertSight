@@ -32,9 +32,13 @@ public sealed partial class DomainCheckRunner(
             return false;
         }
 
+        var analyses = await dbContext.MonitoringSettings.AsNoTracking().Select(s => s.Analyses).SingleOrDefaultAsync(cancellationToken);
+        var sslOptions = domain.SslOptions(analyses);
+
         // The network calls of the selected kinds run concurrently; results are then stored one after the other.
         var ssl = kinds.HasFlag(CheckKinds.Ssl)
-            ? GuardAsync(() => sslChecker.CheckAsync(domain.Hostname, domain.Port, cancellationToken), SslCheckResult.Failure, cancellationToken)
+            ? GuardAsync(
+                () => sslChecker.CheckAsync(domain.Hostname, domain.Port, sslOptions, cancellationToken), SslCheckResult.Failure, cancellationToken)
             : null;
         var dns = kinds.HasFlag(CheckKinds.Dns)
             ? GuardAsync(() => dnsChecker.CheckAsync(domain.Hostname, cancellationToken), DnsCheckResult.Failure, cancellationToken)
@@ -94,10 +98,11 @@ public sealed partial class DomainCheckRunner(
         var previous = await dbContext.SslCertificateSnapshots
             .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
             .OrderByDescending(s => s.CheckedAt)
-            .Select(s => s.Thumbprint)
+            .Select(s => new { s.Thumbprint, s.Issuer })
             .FirstOrDefaultAsync(cancellationToken);
+        var changed = result.Succeeded && previous is not null && previous.Thumbprint != result.Thumbprint;
         dbContext.SslCertificateSnapshots.Add(new SslCertificateSnapshot(
-            domain, timeProvider.GetUtcNow(), result, result.Succeeded && previous is not null && previous != result.Thumbprint));
+            domain, timeProvider.GetUtcNow(), result, changed, changed && SslAnalysis.IsAnotherAuthority(previous!.Issuer, result.Issuer)));
     }
 
     private async Task StoreDnsAsync(MonitoredDomain domain, DnsCheckResult result, CancellationToken cancellationToken)

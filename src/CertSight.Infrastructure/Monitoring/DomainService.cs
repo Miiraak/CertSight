@@ -16,6 +16,8 @@ public enum DomainOperationStatus
     Duplicate,
 }
 
+public sealed record DomainAnalysisValues(TlsMode TlsMode, AnalysisOptions ExcludedAnalyses);
+
 public sealed record DomainOperationResult(DomainOperationStatus Status, HostnameError? HostnameError = null);
 
 public sealed record DomainListItem(
@@ -181,6 +183,29 @@ public sealed partial class DomainService(
         return await SaveAsync(domain, isEnabled ? "updated (enabled)" : "updated (disabled)", cancellationToken);
     }
 
+    /// <returns><see langword="null"/> if the domain is not visible to the current tenant.</returns>
+    public Task<DomainAnalysisValues?> GetAnalysesAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.MonitoredDomains.AsNoTracking()
+            .Where(d => d.Id == id)
+            .Select(d => new DomainAnalysisValues(d.TlsMode, d.ExcludedAnalyses))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
+    public async Task<bool> UpdateAnalysesAsync(Guid id, DomainAnalysisValues values, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var domain = await dbContext.MonitoredDomains.SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
+        if (domain is null)
+        {
+            return false;
+        }
+
+        domain.ChangeAnalyses(values.TlsMode, values.ExcludedAnalyses);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        LogAnalysesChanged(logger, domain.Id, values.TlsMode, values.ExcludedAnalyses, tenant.UserId, domain.MspAccountId);
+        return true;
+    }
+
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -234,6 +259,11 @@ public sealed partial class DomainService(
             return new(DomainOperationStatus.Duplicate);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Domain {DomainId} analyses changed (TLS {TlsMode}, excluded {ExcludedAnalyses}) by {ActorId} in MSP account {MspAccountId}.")]
+    private static partial void LogAnalysesChanged(
+        ILogger logger, Guid domainId, TlsMode tlsMode, AnalysisOptions excludedAnalyses, Guid? actorId, Guid mspAccountId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Domain {DomainId} {Change} by {ActorId} in MSP account {MspAccountId}.")]
     private static partial void LogChanged(ILogger logger, Guid domainId, string change, Guid? actorId, Guid mspAccountId);

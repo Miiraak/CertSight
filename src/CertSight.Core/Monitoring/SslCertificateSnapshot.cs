@@ -6,13 +6,18 @@ public sealed class SslCertificateSnapshot : ITenantOwned
 {
     public const int TextMaxLength = 1000;
     public const int ThumbprintLength = 64;
+    public const int ShortTextMaxLength = 100;
+    public const int MaxChainLength = 10;
+    public const int MaxEndpoints = 16;
 
     private SslCertificateSnapshot()
     {
         SubjectAlternativeNames = [];
+        Chain = [];
+        Endpoints = [];
     }
 
-    public SslCertificateSnapshot(MonitoredDomain domain, DateTimeOffset checkedAt, SslCheckResult result, bool certificateChanged)
+    public SslCertificateSnapshot(MonitoredDomain domain, DateTimeOffset checkedAt, SslCheckResult result, bool certificateChanged, bool issuerChanged = false)
     {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(result);
@@ -33,6 +38,17 @@ public sealed class SslCertificateSnapshot : ITenantOwned
         ChainStatus = Truncate(result.ChainStatus);
         HostnameMatches = result.HostnameMatches;
         CertificateChanged = certificateChanged;
+        IssuerChanged = issuerChanged;
+        TlsProtocol = result.TlsProtocol;
+        CipherSuite = Truncate(result.CipherSuite, ShortTextMaxLength);
+        KeyAlgorithm = Truncate(result.KeyAlgorithm, ShortTextMaxLength);
+        KeySize = result.KeySize;
+        SignatureAlgorithm = Truncate(result.SignatureAlgorithm, ShortTextMaxLength);
+        SelfSigned = result.SelfSigned;
+        SctCount = result.SctCount;
+        Chain = [.. result.Chain.Take(MaxChainLength)];
+        Endpoints = [.. result.Endpoints.Take(MaxEndpoints)];
+        LegacyProtocols = result.LegacyProtocols is null ? null : [.. result.LegacyProtocols];
     }
 
     public Guid Id { get; private set; }
@@ -70,6 +86,30 @@ public sealed class SslCertificateSnapshot : ITenantOwned
     /// <summary>The fingerprint differs from the previous successful check.</summary>
     public bool CertificateChanged { get; private set; }
 
-    private static string? Truncate(string? value) =>
-        value is { Length: > TextMaxLength } ? value[..TextMaxLength] : value;
+    /// <summary>The issuing authority differs from the previous successful check (not a simple renewal).</summary>
+    public bool IssuerChanged { get; private set; }
+
+    public string? TlsProtocol { get; private set; }
+
+    public string? CipherSuite { get; private set; }
+
+    public string? KeyAlgorithm { get; private set; }
+
+    public int? KeySize { get; private set; }
+
+    public string? SignatureAlgorithm { get; private set; }
+
+    public bool SelfSigned { get; private set; }
+
+    public int SctCount { get; private set; }
+
+    public List<CertificateChainElement> Chain { get; private set; }
+
+    public List<TlsEndpointResult> Endpoints { get; private set; }
+
+    /// <summary>Obsolete protocols still accepted; <see langword="null"/> when not tested.</summary>
+    public string[]? LegacyProtocols { get; private set; }
+
+    private static string? Truncate(string? value, int maxLength = TextMaxLength) =>
+        value is { Length: var length } && length > maxLength ? value[..maxLength] : value;
 }

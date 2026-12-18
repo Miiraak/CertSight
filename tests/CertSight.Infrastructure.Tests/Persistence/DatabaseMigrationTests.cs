@@ -22,8 +22,8 @@ public sealed class DatabaseMigrationTests
 
         await context.Database.MigrateAsync(cancellationToken);
 
-        Assert.Equal([InitialSchema], context.Database.GetMigrations());
-        Assert.Equal([InitialSchema], await context.Database.GetAppliedMigrationsAsync(cancellationToken));
+        Assert.Equal(InitialSchema, context.Database.GetMigrations().First());
+        Assert.Equal(context.Database.GetMigrations(), await context.Database.GetAppliedMigrationsAsync(cancellationToken));
     }
 
     [Fact]
@@ -32,22 +32,29 @@ public sealed class DatabaseMigrationTests
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var fresh = await TestDatabase.CreateMigratedAsync(cancellationToken);
         await using var beta = await CreateBetaDatabaseAsync(cancellationToken);
-        var account = new MspAccount("MSP", DateTimeOffset.UtcNow);
-        var organization = new Organization(account.Id, "Client");
-        var domain = new MonitoredDomain(account.Id, organization.Id, "www.client.ch", 443, "client.ch");
-        await using (var context = beta.CreateContext())
-        {
-            context.AddRange(account, organization, domain);
-            await context.SaveChangesAsync(cancellationToken);
-        }
+        var accountId = Guid.CreateVersion7();
+        var domainId = Guid.CreateVersion7();
+        await ExecuteAsync(beta, $"""
+            INSERT INTO "MspAccounts" ("Id", "Name", "CreatedAt") VALUES ('{accountId}', 'MSP', now());
+            INSERT INTO "Organizations" ("Id", "MspAccountId", "Name") VALUES ('{domainId}', '{accountId}', 'Client');
+            INSERT INTO "MonitoredDomains" ("Id", "MspAccountId", "OrganizationId", "Hostname", "Port", "RegistrableDomain", "IsEnabled")
+            VALUES ('{domainId}', '{accountId}', '{domainId}', 'www.client.ch', 443, 'client.ch', true);
+            INSERT INTO "SslCertificateSnapshots" ("Id", "MspAccountId", "MonitoredDomainId", "CheckedAt", "Succeeded",
+                "SubjectAlternativeNames", "ChainValid", "HostnameMatches", "CertificateChanged")
+            VALUES ('{Guid.CreateVersion7()}', '{accountId}', '{domainId}', now(), true, ARRAY[]::text[], true, true, false);
+            """, cancellationToken);
 
         await RunScriptAsync(beta, "upgrade-from-beta.sql", cancellationToken);
         await RunScriptAsync(beta, "upgrade-from-beta.sql", cancellationToken);
-        await using var upgraded = beta.CreateContext(TestTenant.For(account.Id, Guid.NewGuid(), Roles.MspAdmin));
+        await using var upgraded = beta.CreateContext(TestTenant.For(accountId, Guid.NewGuid(), Roles.MspAdmin));
         await upgraded.Database.MigrateAsync(cancellationToken);
 
-        Assert.Equal([InitialSchema], await upgraded.Database.GetAppliedMigrationsAsync(cancellationToken));
-        Assert.Equal(domain.Id, (await upgraded.MonitoredDomains.SingleAsync(cancellationToken)).Id);
+        Assert.Equal(upgraded.Database.GetMigrations(), await upgraded.Database.GetAppliedMigrationsAsync(cancellationToken));
+        var domain = await upgraded.MonitoredDomains.SingleAsync(cancellationToken);
+        Assert.Equal((domainId, TlsMode.Direct), (domain.Id, domain.TlsMode));
+        var snapshot = await upgraded.SslCertificateSnapshots.SingleAsync(cancellationToken);
+        Assert.Empty(snapshot.Chain);
+        Assert.Empty(snapshot.Endpoints);
         Assert.Equal(await SchemaAsync(fresh, cancellationToken), await SchemaAsync(beta, cancellationToken));
     }
 

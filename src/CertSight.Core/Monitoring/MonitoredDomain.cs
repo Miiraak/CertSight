@@ -34,6 +34,11 @@ public sealed class MonitoredDomain : ITenantOwned
 
     public bool IsEnabled { get; private set; }
 
+    public TlsMode TlsMode { get; private set; }
+
+    /// <summary>Optional analyses of the account that are not run for this domain.</summary>
+    public AnalysisOptions ExcludedAnalyses { get; private set; }
+
     /// <summary>Set when a user asks for an immediate check; the Worker runs it and clears the request.</summary>
     public DateTimeOffset? CheckRequestedAt { get; private set; }
 
@@ -47,6 +52,20 @@ public sealed class MonitoredDomain : ITenantOwned
         Port = ValidatePort(port);
         RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
     }
+
+    public void ChangeAnalyses(TlsMode tlsMode, AnalysisOptions excludedAnalyses)
+    {
+        if (!Enum.IsDefined(tlsMode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(tlsMode));
+        }
+
+        TlsMode = tlsMode;
+        ExcludedAnalyses = excludedAnalyses & AnalysisOptions.All;
+    }
+
+    /// <summary>Options of a check: the analyses enabled for the account minus those excluded for this domain.</summary>
+    public SslCheckOptions SslOptions(AnalysisOptions accountAnalyses) => new(TlsMode, accountAnalyses & ~ExcludedAnalyses & AnalysisOptions.All);
 
     public void Enable() => IsEnabled = true;
 
