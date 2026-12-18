@@ -18,7 +18,7 @@ public enum DomainOperationStatus
 
 public sealed record DomainAnalysisValues(
     TlsMode TlsMode, AnalysisOptions ExcludedAnalyses, IReadOnlyList<string>? DkimSelectors = null, bool IgnoreAddressChanges = false,
-    string HttpPath = "/", string? ExpectedKeyword = null, bool HttpExcluded = false);
+    string HttpPath = "/", string? ExpectedKeyword = null, bool HttpExcluded = false, int? FailureThreshold = null);
 
 public sealed record DomainOperationResult(DomainOperationStatus Status, HostnameError? HostnameError = null);
 
@@ -190,7 +190,8 @@ public sealed partial class DomainService(
         dbContext.MonitoredDomains.AsNoTracking()
             .Where(d => d.Id == id)
             .Select(d => new DomainAnalysisValues(
-                d.TlsMode, d.ExcludedAnalyses, d.DkimSelectors, d.IgnoreAddressChanges, d.HttpPath, d.ExpectedKeyword, d.HttpExcluded))
+                d.TlsMode, d.ExcludedAnalyses, d.DkimSelectors, d.IgnoreAddressChanges, d.HttpPath, d.ExpectedKeyword, d.HttpExcluded,
+                d.FailureThreshold))
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
@@ -205,6 +206,7 @@ public sealed partial class DomainService(
 
         domain.ChangeAnalyses(values.TlsMode, values.ExcludedAnalyses, values.DkimSelectors, values.IgnoreAddressChanges);
         domain.ChangeHttp(values.HttpPath, values.ExpectedKeyword, values.HttpExcluded);
+        domain.ChangeFailureThreshold(values.FailureThreshold);
         await dbContext.SaveChangesAsync(cancellationToken);
         LogAnalysesChanged(logger, domain.Id, values.TlsMode, values.ExcludedAnalyses, tenant.UserId, domain.MspAccountId);
         return true;

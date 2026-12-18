@@ -60,6 +60,9 @@ public sealed class MonitoredDomain : ITenantOwned
     /// <summary>The website check of the account is not run for this domain (e.g. a mail server).</summary>
     public bool HttpExcluded { get; private set; }
 
+    /// <summary>Consecutive failed checks before an alert for this domain; <see langword="null"/> uses the account threshold.</summary>
+    public int? FailureThreshold { get; private set; }
+
     /// <summary>Set when a user asks for an immediate check; the Worker runs it and clears the request.</summary>
     public DateTimeOffset? CheckRequestedAt { get; private set; }
 
@@ -99,6 +102,23 @@ public sealed class MonitoredDomain : ITenantOwned
     /// LDAPS…) does not serve a website and would always fail.
     /// </summary>
     public bool HttpApplies => !HttpExcluded && TlsMode == TlsMode.Direct && Port is 443 or 8443;
+
+    public void ChangeFailureThreshold(int? failureThreshold)
+    {
+        if (failureThreshold is < 1 or > AlertThresholds.MaxFailureThreshold)
+        {
+            throw new ArgumentOutOfRangeException(nameof(failureThreshold));
+        }
+
+        FailureThreshold = failureThreshold;
+    }
+
+    /// <summary>Thresholds of the account with the failure count of the domain when it has one.</summary>
+    public AlertThresholds Thresholds(AlertThresholds accountThresholds)
+    {
+        ArgumentNullException.ThrowIfNull(accountThresholds);
+        return FailureThreshold is { } failures ? accountThresholds with { FailureThreshold = failures } : accountThresholds;
+    }
 
     public void ChangeHttp(string? path, string? expectedKeyword, bool excluded)
     {

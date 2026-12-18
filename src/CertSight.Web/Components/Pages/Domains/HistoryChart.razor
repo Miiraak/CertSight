@@ -1,0 +1,89 @@
+@using System.Globalization
+
+@* Server-rendered SVG, without JavaScript: works with static server rendering. *@
+<figure class="history-chart mb-3">
+    <figcaption class="small fw-semibold">@Title</figcaption>
+    @if (points.Count < 2)
+    {
+        <p class="text-body-secondary small mb-0">Pas assez de mesures pour tracer l'évolution.</p>
+    }
+    else
+    {
+        <svg viewBox="0 0 @Width @Height" role="img" aria-label="@Description()" preserveAspectRatio="none">
+            <line class="chart-axis" x1="0" y1="@Format(Height - Margin)" x2="@Width" y2="@Format(Height - Margin)" />
+            @if (Bars)
+            {
+                var barWidth = Math.Max(1, (Width - 2 * Margin) / points.Count - 2);
+                @for (var i = 0; i < points.Count; i++)
+                {
+                    var y = Y(points[i].Value);
+                    <rect class="chart-bar" x="@Format(X(i) - barWidth / 2)" y="@Format(y)" width="@Format(barWidth)" height="@Format(Height - Margin - y)">
+                        <title>@Label(points[i])</title>
+                    </rect>
+                }
+            }
+            else
+            {
+                <polyline class="chart-line" points="@Polyline()" />
+                @for (var i = 0; i < points.Count; i++)
+                {
+                    <circle class="chart-point" cx="@Format(X(i))" cy="@Format(Y(points[i].Value))" r="2.5">
+                        <title>@Label(points[i])</title>
+                    </circle>
+                }
+            }
+        </svg>
+        <div class="d-flex justify-content-between small text-body-secondary">
+            <span>@points[0].At.ToString("d", CultureInfo.CurrentCulture)</span>
+            <span>min @Format(min) @Unit — max @Format(max) @Unit</span>
+            <span>@points[^1].At.ToString("d", CultureInfo.CurrentCulture)</span>
+        </div>
+    }
+</figure>
+
+@code {
+    private const double Width = 300;
+    private const double Height = 80;
+    private const double Margin = 6;
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Unit { get; set; } = "";
+
+    /// <summary>Measures, in any order; drawn oldest first.</summary>
+    [Parameter, EditorRequired]
+    public IEnumerable<(DateTimeOffset At, double Value)> Points { get; set; } = [];
+
+    /// <summary>Bars from zero instead of a line (counts).</summary>
+    [Parameter]
+    public bool Bars { get; set; }
+
+    private List<(DateTimeOffset At, double Value)> points = [];
+    private double min;
+    private double max;
+
+    protected override void OnParametersSet()
+    {
+        points = [.. Points.OrderBy(p => p.At)];
+        min = points.Count == 0 ? 0 : points.Min(p => p.Value);
+        max = points.Count == 0 ? 0 : points.Max(p => p.Value);
+    }
+
+    private double Low => Bars ? 0 : Math.Min(0, min);
+
+    private double X(int index) => Margin + index * (Width - 2 * Margin) / (points.Count - 1);
+
+    private double Y(double value) =>
+        max == Low ? Height - Margin : Height - Margin - (value - Low) / (max - Low) * (Height - 2 * Margin);
+
+    private string Polyline() => string.Join(' ', points.Select((p, i) => $"{Format(X(i))},{Format(Y(p.Value))}"));
+
+    private string Label((DateTimeOffset At, double Value) point) =>
+        $"{point.At.ToString("g", CultureInfo.CurrentCulture)} : {Format(point.Value)} {Unit}";
+
+    private string Description() => $"{Title} : de {Format(min)} à {Format(max)} {Unit} sur {points.Count} mesures";
+
+    private static string Format(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

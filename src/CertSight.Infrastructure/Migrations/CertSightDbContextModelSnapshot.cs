@@ -337,6 +337,9 @@ namespace CertSight.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("FailureThreshold")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Hostname")
                         .IsRequired()
                         .HasMaxLength(253)
@@ -398,6 +401,18 @@ namespace CertSight.Infrastructure.Migrations
 
                     b.Property<bool>("DnsEnabled")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("ExpirationCriticalDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExpirationNoticeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExpirationWarningDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("FailureThreshold")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("HttpEnabled")
                         .HasColumnType("boolean");

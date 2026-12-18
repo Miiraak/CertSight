@@ -248,6 +248,40 @@ public sealed class AlertTests
     }
 
     [Fact]
+    public void AccountThresholdsDriveExpirationAndFailureAlerts()
+    {
+        var thresholds = new AlertThresholds(NoticeDays: 90, WarningDays: 45, CriticalDays: 10, FailureThreshold: 1);
+
+        var expiration = AlertEvaluator.Evaluate(new(Ssl(_now.AddDays(40)), null, null, 0, 0), _now, thresholds);
+        var failure = Assert.Single(AlertEvaluator.Evaluate(new(SslFailure(), null, null, 1, 0), _now, thresholds));
+
+        Assert.Equal(AlertSeverity.Warning, Assert.Single(expiration).Severity);
+        Assert.Equal(AlertType.RepeatedFailures, failure.Type);
+    }
+
+    [Theory]
+    [InlineData(30, 14, 7, 3, true)]
+    [InlineData(365, 2, 1, 20, true)]
+    [InlineData(30, 30, 7, 3, false)]
+    [InlineData(30, 14, 0, 3, false)]
+    [InlineData(366, 14, 7, 3, false)]
+    [InlineData(30, 14, 7, 21, false)]
+    public void ThresholdsMustBeOrdered(int notice, int warning, int critical, int failures, bool valid) =>
+        Assert.Equal(valid, new AlertThresholds(notice, warning, critical, failures).IsValid);
+
+    [Fact]
+    public void ADomainCanOverrideTheFailureThreshold()
+    {
+        var domain = new MonitoredDomain(Guid.CreateVersion7(), Guid.CreateVersion7(), "www.a.example", 443, "a.example");
+        var account = new AlertThresholds(60, 20, 5, 3);
+
+        domain.ChangeFailureThreshold(5);
+
+        Assert.Equal(account with { FailureThreshold = 5 }, domain.Thresholds(account));
+        Assert.Throws<ArgumentOutOfRangeException>(() => domain.ChangeFailureThreshold(0));
+    }
+
+    [Fact]
     public void AcknowledgedAlertReopensOnlyWhenItEscalates()
     {
         var alert = new Alert(_domain, new(AlertType.SslExpiration, AlertSeverity.Warning, "10 j"), _now);

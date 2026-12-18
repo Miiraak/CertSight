@@ -21,14 +21,17 @@ public static class AlertEvaluator
 {
     public const int RepeatedFailureThreshold = 3;
 
-    public static IReadOnlyList<AlertCondition> Evaluate(DomainSignals signals, DateTimeOffset now)
+    /// <param name="thresholds">Thresholds of the account and domain; <see cref="AlertThresholds.Default"/> when omitted.</param>
+    public static IReadOnlyList<AlertCondition> Evaluate(DomainSignals signals, DateTimeOffset now, AlertThresholds? thresholds = null)
     {
         ArgumentNullException.ThrowIfNull(signals);
+        thresholds ??= AlertThresholds.Default;
+        var failureThreshold = thresholds.FailureThreshold;
         var conditions = new List<AlertCondition>();
 
         if (signals.Ssl is { Succeeded: true, NotAfter: { } notAfter } ssl)
         {
-            if (ExpirationSeverityToAlert(ExpirationEvaluator.Evaluate(notAfter, now)) is { } severity)
+            if (ExpirationSeverityToAlert(thresholds.Evaluate(notAfter, now)) is { } severity)
             {
                 conditions.Add(new(AlertType.SslExpiration, severity, ExpirationText("Le certificat", notAfter, now)));
             }
@@ -72,7 +75,7 @@ public static class AlertEvaluator
 
             if (SslAnalysis.IntermediateExpiringFirst(ssl) is { } intermediate)
             {
-                var intermediateSeverity = ExpirationEvaluator.Evaluate(intermediate.NotAfter, now) >= ExpirationSeverity.Critical
+                var intermediateSeverity = thresholds.Evaluate(intermediate.NotAfter, now) >= ExpirationSeverity.Critical
                     ? AlertSeverity.Critical
                     : AlertSeverity.Warning;
                 conditions.Add(new(
@@ -100,7 +103,7 @@ public static class AlertEvaluator
         }
 
         if (signals.Registration is { Succeeded: true, ExpiresAt: { } expiresAt }
-            && ExpirationSeverityToAlert(ExpirationEvaluator.Evaluate(expiresAt, now)) is { } registrationSeverity)
+            && ExpirationSeverityToAlert(thresholds.Evaluate(expiresAt, now)) is { } registrationSeverity)
         {
             conditions.Add(new(AlertType.DomainExpiration, registrationSeverity, ExpirationText("Le nom de domaine", expiresAt, now)));
         }
@@ -110,22 +113,22 @@ public static class AlertEvaluator
             AddRegistrationConditions(conditions, registration);
         }
 
-        AddHttpConditions(conditions, signals);
+        AddHttpConditions(conditions, signals, failureThreshold);
 
         var failing = new List<string>();
-        if (signals.SslFailures >= RepeatedFailureThreshold)
+        if (signals.SslFailures >= failureThreshold)
         {
             failing.Add("SSL/TLS");
         }
 
-        if (signals.DnsFailures >= RepeatedFailureThreshold)
+        if (signals.DnsFailures >= failureThreshold)
         {
             failing.Add("DNS");
         }
 
         if (failing.Count > 0)
         {
-            var error = (signals.SslFailures >= RepeatedFailureThreshold ? signals.Ssl?.Error : signals.Dns?.Error) is { Length: > 0 } e ? $" Dernière erreur : {e}" : "";
+            var error = (signals.SslFailures >= failureThreshold ? signals.Ssl?.Error : signals.Dns?.Error) is { Length: > 0 } e ? $" Dernière erreur : {e}" : "";
             conditions.Add(new(
                 AlertType.RepeatedFailures, AlertSeverity.Warning,
                 $"Les contrôles {string.Join(" et ", failing)} échouent de façon répétée.{error}"));
@@ -166,9 +169,9 @@ public static class AlertEvaluator
         }
     }
 
-    private static void AddHttpConditions(List<AlertCondition> conditions, DomainSignals signals)
+    private static void AddHttpConditions(List<AlertCondition> conditions, DomainSignals signals, int failureThreshold)
     {
-        if (signals.HttpFailures >= RepeatedFailureThreshold)
+        if (signals.HttpFailures >= failureThreshold)
         {
             conditions.Add(new(
                 AlertType.HttpUnavailable, AlertSeverity.Critical,

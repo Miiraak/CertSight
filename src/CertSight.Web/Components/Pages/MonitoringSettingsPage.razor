@@ -71,6 +71,26 @@
                     <InputCheckbox @bind-Value="Input.HttpEnabled" id="Input.HttpEnabled" class="form-check-input" />
                     <label class="form-check-label" for="Input.HttpEnabled">Surveiller le site web (disponibilité, redirections, en-têtes de sécurité, contenu attendu)</label>
                 </div>
+                <h3 class="h6">Seuils d'alerte</h3>
+                <p class="text-body-secondary small">Jours avant l'expiration d'un certificat ou d'un nom de domaine (information, avertissement, critique) et contrôles en échec consécutifs avant une alerte. Un domaine peut avoir son propre nombre d'échecs.</p>
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-3 form-floating">
+                        <InputNumber @bind-Value="Input.NoticeDays" id="Input.NoticeDays" class="form-control" placeholder="Information" />
+                        <label for="Input.NoticeDays">Information (j)</label>
+                    </div>
+                    <div class="col-sm-3 form-floating">
+                        <InputNumber @bind-Value="Input.WarningDays" id="Input.WarningDays" class="form-control" placeholder="Avertissement" />
+                        <label for="Input.WarningDays">Avertissement (j)</label>
+                    </div>
+                    <div class="col-sm-3 form-floating">
+                        <InputNumber @bind-Value="Input.CriticalDays" id="Input.CriticalDays" class="form-control" placeholder="Critique" />
+                        <label for="Input.CriticalDays">Critique (j)</label>
+                    </div>
+                    <div class="col-sm-3 form-floating">
+                        <InputNumber @bind-Value="Input.FailureThreshold" id="Input.FailureThreshold" class="form-control" placeholder="Échecs" />
+                        <label for="Input.FailureThreshold">Échecs</label>
+                    </div>
+                </div>
                 <h3 class="h6">Analyses optionnelles</h3>
                 <p class="text-body-secondary small">Désactivées par défaut : elles ouvrent des connexions supplémentaires vers les serveurs contrôlés. Un domaine peut les exclure.</p>
                 <div class="form-check mb-2">
@@ -163,6 +183,10 @@
                 SslLegacyProtocols = values.Analyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
                 DnsAuthoritative = values.Analyses.HasFlag(AnalysisOptions.DnsAuthoritative),
                 RegistrationWhois = values.Analyses.HasFlag(AnalysisOptions.RegistrationWhois),
+                NoticeDays = values.Thresholds?.NoticeDays ?? AlertThresholds.Default.NoticeDays,
+                WarningDays = values.Thresholds?.WarningDays ?? AlertThresholds.Default.WarningDays,
+                CriticalDays = values.Thresholds?.CriticalDays ?? AlertThresholds.Default.CriticalDays,
+                FailureThreshold = values.Thresholds?.FailureThreshold ?? AlertThresholds.Default.FailureThreshold,
             };
         }
 
@@ -172,7 +196,8 @@
     private async Task SaveAsync()
     {
         await SettingsService.SaveAsync(
-            new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled, Input.Analyses, Input.HttpEnabled),
+            new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled, Input.Analyses, Input.HttpEnabled,
+                Input.Thresholds),
             HttpContext.RequestAborted);
         NavigationManager.NavigateTo("settings?saved=true");
     }
@@ -195,8 +220,28 @@
         NavigationManager.NavigateTo($"settings?checked={result.Checked}&queued={result.Queued}");
     }
 
-    private sealed class InputModel
+    private sealed class InputModel : IValidatableObject
     {
+        public int NoticeDays { get; set; }
+
+        public int WarningDays { get; set; }
+
+        public int CriticalDays { get; set; }
+
+        public int FailureThreshold { get; set; }
+
+        public AlertThresholds Thresholds => new(NoticeDays, WarningDays, CriticalDays, FailureThreshold);
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (!Thresholds.IsValid)
+            {
+                yield return new ValidationResult(
+                    $"Les seuils doivent respecter 1 ≤ critique < avertissement < information ≤ {AlertThresholds.MaxDays} jours, et 1 à {AlertThresholds.MaxFailureThreshold} échecs.",
+                    [nameof(NoticeDays)]);
+            }
+        }
+
         [Range(MonitoringSettings.MinIntervalMinutes, MonitoringSettings.MaxIntervalMinutes,
             ErrorMessage = "L'intervalle doit être compris entre {1} et {2} minutes.")]
         public int CheckIntervalMinutes { get; set; }

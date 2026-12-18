@@ -127,6 +127,39 @@ public sealed class AlertFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AccountThresholdsAndDomainFailureOverrideDriveAlerts()
+    {
+        await using (var context = _database.CreateContext())
+        {
+            var settings = new MonitoringSettings(_accountA.Id);
+            settings.ChangeThresholds(new AlertThresholds(NoticeDays: 120, WarningDays: 90, CriticalDays: 30, FailureThreshold: 5));
+            context.MonitoringSettings.Add(settings);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(_start, CheckKinds.Ssl);
+        var expiration = Assert.Single(await AlertsAsync());
+        Assert.Equal((AlertType.SslExpiration, AlertSeverity.Warning), (expiration.Type, expiration.Severity));
+
+        _checks.Ssl = SslCheckResult.Failure("connexion refusée");
+        await RunAsync(_start.AddHours(1), CheckKinds.Ssl);
+        await RunAsync(_start.AddHours(2), CheckKinds.Ssl);
+        Assert.DoesNotContain(await AlertsAsync(), a => a.Type == AlertType.RepeatedFailures);
+
+        var tenant = TestTenant.None();
+        tenant.SetSystem(_accountA.Id);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(TestContext.Current.CancellationToken);
+            domain.ChangeFailureThreshold(1);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(_start.AddHours(3), CheckKinds.Ssl);
+        Assert.Contains(await AlertsAsync(), a => a.Type == AlertType.RepeatedFailures && a.State == AlertState.Open);
+    }
+
+    [Fact]
     public async Task NotificationsAreQueuedOnlyForOpeningAndEscalation()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

@@ -119,11 +119,14 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         Assert.Equal(2, msp.DomainCount);
         Assert.Equal(2, msp.StatusCounts[SslStatus.Warning]);
         Assert.Equal(2, msp.NeedingAttention.Count);
+        Assert.Equal(2, msp.GradeCounts.Values.Sum());
+        Assert.Equal(DomainGrader.Letters, msp.GradeCounts.Keys);
 
         var other = await DashboardAsync(Tenant(_accountB));
         Assert.Equal(1, other.DomainCount);
         Assert.Equal(1, other.StatusCounts[SslStatus.NotChecked]);
         Assert.Empty(other.LatestChecks);
+        Assert.Equal(0, other.GradeCounts.Values.Sum());
 
         var client = await DashboardAsync(TestTenant.For(_accountA.Id, Guid.CreateVersion7(), Roles.ClientUser));
         Assert.Equal(0, client.DomainCount);
@@ -248,7 +251,7 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         {
             var service = new MonitoringSettingsService(context, tenantA, TimeProvider.System, NullLogger<MonitoringSettingsService>.Instance);
             Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, (await service.GetAsync(TestContext.Current.CancellationToken)).CheckIntervalMinutes);
-            await service.SaveAsync(new(30, true, false, true), TestContext.Current.CancellationToken);
+            await service.SaveAsync(new(30, true, false, true, Thresholds: new(60, 21, 5, 4)), TestContext.Current.CancellationToken);
         }
 
         var tenantB = Tenant(_accountB);
@@ -260,7 +263,8 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         await using var clientContext = _database.CreateContext(client);
 
         Assert.Equal(MonitoringSettings.DefaultIntervalMinutes, other.CheckIntervalMinutes);
-        Assert.Equal(new MonitoringSettingsValues(30, true, false, true), saved);
+        Assert.Equal(new MonitoringSettingsValues(30, true, false, true, Thresholds: new(60, 21, 5, 4)), saved);
+        Assert.Equal(AlertThresholds.Default, other.Thresholds);
         Assert.Empty(await clientContext.MonitoringSettings.ToListAsync(TestContext.Current.CancellationToken));
     }
 

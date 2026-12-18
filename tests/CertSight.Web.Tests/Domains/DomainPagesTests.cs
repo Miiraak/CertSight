@@ -638,6 +638,11 @@ public sealed class DomainPagesTests
         Assert.DoesNotContain("Tout vérifier", clientDetail, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, hiddenDetail.StatusCode);
         Assert.Contains("Valide", list, StringComparison.Ordinal);
+        Assert.Contains("Répartition des notes", adminDashboard, StringComparison.Ordinal);
+        Assert.Contains("Note globale", adminDetail, StringComparison.Ordinal);
+        Assert.Contains("Certificat expirant sous 7 jours", adminDetail, StringComparison.Ordinal);
+        Assert.Contains("<rect class=\"chart-bar\"", adminDetail, StringComparison.Ordinal);
+        Assert.Contains("class=\"grade-badge grade-", list, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -743,9 +748,11 @@ public sealed class DomainPagesTests
         var page = await GetPageAsync(scenario.Admin, "/settings", cancellationToken);
         using var invalid = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
             [new("Input.CheckIntervalMinutes", "5"), new("Input.SslEnabled", "true")], cancellationToken);
+        using var unordered = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
+            [new("Input.CheckIntervalMinutes", "60"), .. Thresholds("30", "30", "7", "3")], cancellationToken);
         using var saved = await FormClient.SubmitAsync(scenario.Admin, "/settings", "save-settings",
             [new("Input.CheckIntervalMinutes", "60"), new("Input.SslEnabled", "true"), new("Input.RegistrationEnabled", "true"),
-                new("Input.SslLegacyProtocols", "true")], cancellationToken);
+                new("Input.SslLegacyProtocols", "true"), .. Thresholds("45", "20", "5", "2")], cancellationToken);
         await using var context = scenario.Database.CreateContext();
         var settings = await context.MonitoringSettings.IgnoreQueryFilters().SingleAsync(cancellationToken);
         using var forbidden = await operatorClient.GetAsync("/settings", cancellationToken);
@@ -753,12 +760,20 @@ public sealed class DomainPagesTests
         Assert.Contains("value=\"360\"", page, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, invalid.StatusCode);
         Assert.Contains("L'intervalle doit être compris entre", await ReadAsync(invalid, cancellationToken), StringComparison.Ordinal);
+        Assert.Contains("Les seuils doivent respecter", await ReadAsync(unordered, cancellationToken), StringComparison.Ordinal);
         Assert.Equal("/settings", FormClient.RedirectPath(saved));
         Assert.Equal(
             (60, true, false, true, AnalysisOptions.SslLegacyProtocols),
             (settings.CheckIntervalMinutes, settings.SslEnabled, settings.DnsEnabled, settings.RegistrationEnabled, settings.Analyses));
+        Assert.Equal(new AlertThresholds(45, 20, 5, 2), settings.Thresholds);
         Assert.NotEqual(HttpStatusCode.OK, forbidden.StatusCode);
     }
+
+    private static KeyValuePair<string, string>[] Thresholds(string notice, string warning, string critical, string failures) =>
+    [
+        new("Input.NoticeDays", notice), new("Input.WarningDays", warning), new("Input.CriticalDays", critical),
+        new("Input.FailureThreshold", failures),
+    ];
 
     [Fact]
     public async Task AdminCanDisableAndReenableNotificationAndRetentionFeatures()

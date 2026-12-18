@@ -1,0 +1,43 @@
+@using System.Globalization
+
+<section class="panel mb-3" aria-labelledby="grade-distribution-title">
+    <div class="panel-title">
+        <h2 id="grade-distribution-title">Répartition des notes</h2>
+        <span class="text-body-secondary small">@total domaine(s) noté(s)</span>
+    </div>
+    <div class="panel-body">
+        <svg class="status-bar" viewBox="0 0 100 1" preserveAspectRatio="none" role="img" aria-label="@Description()">
+            @{ var start = 0d; }
+            @foreach (var (letter, count) in Counts.Where(c => c.Value > 0))
+            {
+                var width = 100d * count / total;
+                <rect class="seg-grade-@char.ToLowerInvariant(letter)" x="@Format(start)" y="0" width="@Format(width)" height="1" />
+                start += width;
+            }
+        </svg>
+        <ul class="legend-list">
+            @foreach (var (letter, count) in Counts)
+            {
+                <li>
+                    <span class="grade-badge grade-@char.ToLowerInvariant(letter)" aria-hidden="true">@letter</span>
+                    <span>Note @letter</span>
+                    <span class="legend-count">@count</span>
+                </li>
+            }
+        </ul>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<char, int> Counts { get; set; } = default!;
+
+    private int total;
+
+    protected override void OnParametersSet() => total = Counts.Values.Sum();
+
+    private string Description() =>
+        "Répartition des notes : " + string.Join(", ", Counts.Select(c => $"{c.Key} {c.Value}"));
+
+    private static string Format(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}
