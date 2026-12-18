@@ -90,7 +90,7 @@ Les tests d'intégration créent des bases PostgreSQL temporaires, puis les supp
 
 La CI s'exécute sous Linux, restaure, analyse les dépendances, vérifie le format, compile, teste, construit les images et les analyse pour détecter les vulnérabilités corrigibles de niveau élevé ou critique. La recette Compose teste le proxy HTTPS et les WebSockets, la création du premier MSP, la protection du mot de passe SMTP, le signe de vie du Worker, la restauration, la rotation du mot de passe PostgreSQL et le HTTPS direct avec une chaîne PEM.
 
-La CI conserve trois jours uniquement les rapports TRX compressés et, si la recette Compose échoue, les derniers journaux des conteneurs. La couverture est affichée dans le résumé du job ; les dépendances NuGet et les couches Docker sont mises en cache, pas publiées comme artefacts.
+Une exécution réussie ne publie aucun artefact. La CI conserve trois jours les rapports TRX si la suite de tests échoue, ou les derniers journaux si la recette Compose échoue. La couverture est affichée dans le résumé du job ; les dépendances NuGet et les couches Docker sont mises en cache, pas publiées comme artefacts.
 
 Pour exécuter la recette localement, avec Docker et OpenSSL, créer un projet de test séparé :
 
