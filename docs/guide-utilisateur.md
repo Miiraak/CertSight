@@ -75,7 +75,7 @@ Dans **Organisations → Destinataires**, l'administrateur définit les adresses
 
 Un domaine peut être désactivé (modification du domaine) : il n'est plus contrôlé, mais son historique est conservé.
 
-Dans **Accueil**, **Domaines** ou **Alertes**, choisir une organisation puis **Afficher**, ou **Toutes les organisations** pour retrouver la vue globale du compte. Les utilisateurs clients ne voient que leurs organisations. Sur la liste filtrée des domaines, **Vérifier cette organisation** ne contrôle que ses domaines. Cliquer sur un en-tête de tableau pour trier dans l'ordre croissant, puis à nouveau pour inverser l'ordre.
+Dans **Accueil**, **Domaines** ou **Alertes**, choisir une organisation puis **Afficher**, ou **Toutes les organisations** pour retrouver la vue globale du compte. Les utilisateurs clients ne voient que leurs organisations. La liste des domaines se parcourt par pages de 25 et permet de rechercher un nom d'hôte ou une organisation ; la recherche et l'organisation choisie sont conservées lors du changement de page. **Vérifier cette organisation** ne contrôle que ses domaines. Cliquer sur un en-tête de tableau pour trier les résultats de la page affichée dans l'ordre croissant, puis à nouveau pour inverser l'ordre.
 
 Dans **Organisations**, l'administrateur peut renseigner la raison sociale, l'identifiant légal, le contact, le site web, l'adresse et des notes. Cliquer sur le nom d'une organisation pour consulter sa fiche ; ces informations sont visibles par les utilisateurs ayant accès à cette organisation.
 

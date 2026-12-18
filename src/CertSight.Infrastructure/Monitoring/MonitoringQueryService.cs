@@ -24,6 +24,10 @@ public sealed record DashboardCheck(Guid DomainId, string Hostname, DateTimeOffs
 
 public sealed record DashboardDnsChange(Guid DomainId, string Hostname, DateTimeOffset CheckedAt, IReadOnlyList<string> Changes);
 
+public sealed record DomainListMonitoringResults(
+    Dictionary<Guid, SslCertificateSnapshot> LatestSsl,
+    Dictionary<Guid, DomainRegistrationSnapshot> LatestRegistration);
+
 public sealed record Dashboard(
     int OrganizationCount,
     int DomainCount,
@@ -41,6 +45,34 @@ public sealed class MonitoringQueryService(CertSightDbContext dbContext, DomainS
 {
     private const int HistorySize = 20;
     private const int DashboardListSize = 10;
+
+    public async Task<DomainListMonitoringResults> LatestForDomainsAsync(
+        IReadOnlyCollection<Guid> domainIds, CancellationToken cancellationToken)
+    {
+        if (domainIds.Count == 0)
+        {
+            return new DomainListMonitoringResults([], []);
+        }
+
+        var latestSsl = await dbContext.SslCertificateSnapshots
+            .AsNoTracking()
+            .Where(s => domainIds.Contains(s.MonitoredDomainId))
+            .Where(s => s.CheckedAt == dbContext.SslCertificateSnapshots
+                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
+                .Max(x => x.CheckedAt))
+            .ToListAsync(cancellationToken);
+        var latestRegistration = await dbContext.DomainRegistrationSnapshots
+            .AsNoTracking()
+            .Where(s => domainIds.Contains(s.MonitoredDomainId))
+            .Where(s => s.CheckedAt == dbContext.DomainRegistrationSnapshots
+                .Where(x => x.MonitoredDomainId == s.MonitoredDomainId)
+                .Max(x => x.CheckedAt))
+            .ToListAsync(cancellationToken);
+
+        return new DomainListMonitoringResults(
+            latestSsl.GroupBy(s => s.MonitoredDomainId).ToDictionary(g => g.Key, g => g.First()),
+            latestRegistration.GroupBy(s => s.MonitoredDomainId).ToDictionary(g => g.Key, g => g.First()));
+    }
 
     public async Task<Dictionary<Guid, SslCertificateSnapshot>> LatestSslAsync(CancellationToken cancellationToken, Guid? organizationId = null)
     {

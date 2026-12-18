@@ -53,6 +53,34 @@ public sealed class DomainPagesTests
         Assert.Empty(await scenario.DomainsAsync(cancellationToken));
     }
 
+    [Fact]
+    public async Task DomainListSearchPaginatesAndRespectsTenantFilters()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var scenario = await Scenario.CreateAsync(cancellationToken);
+        var a1 = await scenario.AddOrganizationAsync("Client A1", cancellationToken);
+        var a2 = await scenario.AddOrganizationAsync("Client A2", cancellationToken);
+        await scenario.AddDomainsAsync(
+            a1, Enumerable.Range(0, 27).Select(index => $"site-{index:D2}.client-a1.ch"), cancellationToken);
+        await scenario.AddDomainsAsync(a2, ["site-26.client-a2.ch"], cancellationToken);
+        var firstPage = await GetPageAsync(scenario.Admin, "/domains?page=1", cancellationToken);
+        var lastPage = await GetPageAsync(scenario.Admin, "/domains?page=999", cancellationToken);
+        var filtered = await GetPageAsync(scenario.Admin, $"/domains?organizationId={a1}&search=site-26", cancellationToken);
+        var client = await scenario.SignInAsync("client@a1.ch", Roles.ClientUser, cancellationToken, memberOf: a1);
+        var clientSearch = await GetPageAsync(client, "/domains?search=site-26", cancellationToken);
+
+        Assert.Contains("Affichage 1–25 sur 28 domaines", firstPage, StringComparison.Ordinal);
+        Assert.Contains("site-00.client-a1.ch", firstPage, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-25.client-a1.ch", firstPage, StringComparison.Ordinal);
+        Assert.Contains("site-25.client-a1.ch", lastPage, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", lastPage, StringComparison.Ordinal);
+        Assert.Contains("2 / 2", lastPage, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", filtered, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-26.client-a2.ch", filtered, StringComparison.Ordinal);
+        Assert.Contains("site-26.client-a1.ch", clientSearch, StringComparison.Ordinal);
+        Assert.DoesNotContain("site-26.client-a2.ch", clientSearch, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("co.uk", "443", "Ce nom est une extension publique")]
     [InlineData("192.0.2.1", "443", "Saisissez un nom d'hôte et non une adresse IP.")]
@@ -537,6 +565,15 @@ public sealed class DomainPagesTests
             context.Add(domain);
             await context.SaveChangesAsync(cancellationToken);
             return domain.Id;
+        }
+
+        public async Task AddDomainsAsync(Guid organizationId, IEnumerable<string> hostnames, CancellationToken cancellationToken)
+        {
+            var domains = hostnames.Select(hostname =>
+                new MonitoredDomain(AccountId, organizationId, hostname, MonitoredDomain.DefaultPort, hostname[(hostname.IndexOf('.') + 1)..]));
+            await using var context = Database.CreateContext();
+            context.MonitoredDomains.AddRange(domains);
+            await context.SaveChangesAsync(cancellationToken);
         }
 
         public async Task<HttpClient> SignInAsync(string email, string role, CancellationToken cancellationToken, Guid? memberOf = null)

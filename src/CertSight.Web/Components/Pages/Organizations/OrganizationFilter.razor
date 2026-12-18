@@ -5,6 +5,14 @@
     {
         <input type="hidden" name="filter" value="@Filter" />
     }
+    @if (SearchEnabled)
+    {
+        <input type="hidden" name="page" value="1" />
+        <div class="col-sm-6 col-lg-4">
+            <label for="domain-search" class="form-label">Nom d'hôte ou organisation</label>
+            <input id="domain-search" type="search" name="search" value="@Search" maxlength="100" class="form-control" />
+        </div>
+    }
     <div class="col-sm-6 col-lg-4">
         <label for="organization-filter" class="form-label">Organisation</label>
         <select id="organization-filter" name="organizationId" class="form-select">
@@ -32,4 +40,10 @@
 
     [Parameter]
     public string? Filter { get; set; }
+
+    [Parameter]
+    public bool SearchEnabled { get; set; }
+
+    [Parameter]
+    public string? Search { get; set; }
 }

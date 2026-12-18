@@ -21,6 +21,9 @@ public sealed record DomainOperationResult(DomainOperationStatus Status, Hostnam
 public sealed record DomainListItem(
     Guid Id, Guid OrganizationId, string OrganizationName, string Hostname, int Port, string RegistrableDomain, bool IsEnabled);
 
+public sealed record DomainPageResult(
+    IReadOnlyList<DomainListItem> Items, int Page, int PageSize, int TotalCount, int TotalPages);
+
 /// <summary>
 /// Monitored domains of the current tenant. Reads and changes go through the tenant query filters:
 /// a domain or organization of another MSP account, or outside the memberships of a client user, is not found.
@@ -35,6 +38,48 @@ public sealed partial class DomainService(
          orderby o.Name, d.Hostname, d.Port, d.Id
          select new DomainListItem(d.Id, o.Id, o.Name, d.Hostname, d.Port, d.RegistrableDomain, d.IsEnabled))
             .ToListAsync(cancellationToken);
+
+    public async Task<DomainPageResult> ListPageAsync(
+        int page, int pageSize, Guid? organizationId, string? search, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        page = Math.Max(page, 1);
+
+        var query =
+            from d in dbContext.MonitoredDomains.AsNoTracking()
+            join o in dbContext.Organizations.AsNoTracking() on d.OrganizationId equals o.Id
+            where organizationId == null || d.OrganizationId == organizationId
+            select new { Domain = d, Organization = o };
+
+        var searchTerm = search?.Trim();
+        if (!string.IsNullOrEmpty(searchTerm))
+        {
+            var escapedSearch = searchTerm.Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal);
+            var pattern = $"%{escapedSearch}%";
+            query = query.Where(domain =>
+                EF.Functions.ILike(domain.Domain.Hostname, pattern, "\\")
+                || EF.Functions.ILike(domain.Organization.Name, pattern, "\\"));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+        var currentPage = totalPages == 0 ? 1 : Math.Min(page, totalPages);
+        var items = await query
+            .OrderBy(domain => domain.Organization.Name)
+            .ThenBy(domain => domain.Domain.Hostname)
+            .ThenBy(domain => domain.Domain.Port)
+            .ThenBy(domain => domain.Domain.Id)
+            .Skip((currentPage - 1) * pageSize)
+            .Take(pageSize)
+            .Select(domain => new DomainListItem(
+                domain.Domain.Id, domain.Organization.Id, domain.Organization.Name, domain.Domain.Hostname,
+                domain.Domain.Port, domain.Domain.RegistrableDomain, domain.Domain.IsEnabled))
+            .ToListAsync(cancellationToken);
+
+        return new DomainPageResult(items, currentPage, pageSize, totalCount, totalPages);
+    }
 
     public Task<DomainListItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.MonitoredDomains
