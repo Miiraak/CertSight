@@ -34,6 +34,9 @@ public sealed class MonitoringSettings : ITenantOwned
 
     public bool RegistrationEnabled { get; private set; }
 
+    /// <summary>Website check; disabled by default because it opens HTTP connections to the monitored hosts.</summary>
+    public bool HttpEnabled { get; private set; }
+
     /// <summary>Optional analyses enabled for the account; none by default because they open extra outbound connections.</summary>
     public AnalysisOptions Analyses { get; private set; }
 
@@ -44,10 +47,12 @@ public sealed class MonitoringSettings : ITenantOwned
     public TimeSpan CheckInterval => TimeSpan.FromMinutes(CheckIntervalMinutes);
 
     public CheckKinds EnabledKinds =>
-        (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0);
+        (SslEnabled ? CheckKinds.Ssl : 0) | (DnsEnabled ? CheckKinds.Dns : 0) | (RegistrationEnabled ? CheckKinds.Registration : 0)
+        | (HttpEnabled ? CheckKinds.Http : 0);
 
     public void Change(
-        int checkIntervalMinutes, bool sslEnabled, bool dnsEnabled, bool registrationEnabled, AnalysisOptions analyses = AnalysisOptions.None)
+        int checkIntervalMinutes, bool sslEnabled, bool dnsEnabled, bool registrationEnabled, AnalysisOptions analyses = AnalysisOptions.None,
+        bool httpEnabled = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(checkIntervalMinutes, MinIntervalMinutes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(checkIntervalMinutes, MaxIntervalMinutes);
@@ -55,6 +60,7 @@ public sealed class MonitoringSettings : ITenantOwned
         SslEnabled = sslEnabled;
         DnsEnabled = dnsEnabled;
         RegistrationEnabled = registrationEnabled;
+        HttpEnabled = httpEnabled;
         Analyses = analyses & AnalysisOptions.All;
     }
 

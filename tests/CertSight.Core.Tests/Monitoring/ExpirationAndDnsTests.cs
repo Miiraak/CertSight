@@ -75,7 +75,8 @@ public sealed class CheckPlannerTests
 
     [Fact]
     public void NeverCheckedDomainIsDueForEveryEnabledKind() =>
-        Assert.Equal(CheckKinds.All, CheckPlanner.Plan(new MonitoringSettings(_account), new CheckState(null, null, null, false), _now));
+        // The website check opens HTTP connections: it is off until the account enables it.
+        Assert.Equal(CheckKinds.Ssl | CheckKinds.Dns | CheckKinds.Registration, CheckPlanner.Plan(new MonitoringSettings(_account), new CheckState(null, null, null, false), _now));
 
     [Fact]
     public void RecentChecksAreNotDueAndRegistrationWaitsAtLeastADay()

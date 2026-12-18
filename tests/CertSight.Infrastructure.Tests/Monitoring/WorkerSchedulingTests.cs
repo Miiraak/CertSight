@@ -274,6 +274,7 @@ public sealed class WorkerSchedulingTests
             .AddSingleton<ISslCertificateChecker>(checks)
             .AddSingleton<IDnsChecker>(checks)
             .AddSingleton<IDomainRegistrationChecker>(checks)
+            .AddSingleton<IHttpChecker>(checks)
             .AddScoped<TenantContext>()
             .AddScoped<ITenantContext>(p => p.GetRequiredService<TenantContext>())
             .AddDbContext<CertSightDbContext>(o => o.UseNpgsql(database.ConnectionString))
@@ -299,8 +300,11 @@ public sealed class WorkerSchedulingTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class BlockingChecks : ISslCertificateChecker, IDnsChecker, IDomainRegistrationChecker
+    private sealed class BlockingChecks : ISslCertificateChecker, IDnsChecker, IDomainRegistrationChecker, IHttpChecker
     {
+        Task<HttpCheckResult> IHttpChecker.CheckAsync(string hostname, int port, HttpCheckOptions checkOptions, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpCheckResult(true, null));
+
         private int _sslCalls;
         private int _registrationCalls;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

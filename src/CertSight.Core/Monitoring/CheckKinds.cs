@@ -10,5 +10,8 @@ public enum CheckKinds
     /// <summary>Domain registration (RDAP): registrar and expiration of the domain name.</summary>
     Registration = 4,
 
-    All = Ssl | Dns | Registration,
+    /// <summary>Website: availability, redirects, security headers and expected content.</summary>
+    Http = 8,
+
+    All = Ssl | Dns | Registration | Http,
 }

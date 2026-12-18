@@ -17,7 +17,8 @@ public enum DomainOperationStatus
 }
 
 public sealed record DomainAnalysisValues(
-    TlsMode TlsMode, AnalysisOptions ExcludedAnalyses, IReadOnlyList<string>? DkimSelectors = null, bool IgnoreAddressChanges = false);
+    TlsMode TlsMode, AnalysisOptions ExcludedAnalyses, IReadOnlyList<string>? DkimSelectors = null, bool IgnoreAddressChanges = false,
+    string HttpPath = "/", string? ExpectedKeyword = null, bool HttpExcluded = false);
 
 public sealed record DomainOperationResult(DomainOperationStatus Status, HostnameError? HostnameError = null);
 
@@ -188,7 +189,8 @@ public sealed partial class DomainService(
     public Task<DomainAnalysisValues?> GetAnalysesAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.MonitoredDomains.AsNoTracking()
             .Where(d => d.Id == id)
-            .Select(d => new DomainAnalysisValues(d.TlsMode, d.ExcludedAnalyses, d.DkimSelectors, d.IgnoreAddressChanges))
+            .Select(d => new DomainAnalysisValues(
+                d.TlsMode, d.ExcludedAnalyses, d.DkimSelectors, d.IgnoreAddressChanges, d.HttpPath, d.ExpectedKeyword, d.HttpExcluded))
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <returns><see langword="false"/> if the domain is not visible to the current tenant.</returns>
@@ -202,6 +204,7 @@ public sealed partial class DomainService(
         }
 
         domain.ChangeAnalyses(values.TlsMode, values.ExcludedAnalyses, values.DkimSelectors, values.IgnoreAddressChanges);
+        domain.ChangeHttp(values.HttpPath, values.ExpectedKeyword, values.HttpExcluded);
         await dbContext.SaveChangesAsync(cancellationToken);
         LogAnalysesChanged(logger, domain.Id, values.TlsMode, values.ExcludedAnalyses, tenant.UserId, domain.MspAccountId);
         return true;
@@ -235,7 +238,7 @@ public sealed partial class DomainService(
     {
         var domain = new MonitoredDomain(settings.MspAccountId, organizationId, hostname, port, registrableDomain);
         dbContext.MonitoredDomains.Add(domain);
-        foreach (var kind in new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration })
+        foreach (var kind in new[] { CheckKinds.Ssl, CheckKinds.Dns, CheckKinds.Registration, CheckKinds.Http })
         {
             var monitor = new DomainMonitor(settings.MspAccountId, domain.Id, kind, settings.CheckIntervalMinutes, now);
             monitor.ApplySettings(settings);

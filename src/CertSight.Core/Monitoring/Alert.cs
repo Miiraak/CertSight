@@ -23,6 +23,10 @@ public enum AlertType
     DomainRegistrarChanged,
     DomainNameServersChanged,
     DomainTransferUnlocked,
+    HttpUnavailable,
+    HttpSlowResponse,
+    HttpSecurityHeaderRemoved,
+    HttpContentMismatch,
 }
 
 /// <summary>Ordered from least to most severe.</summary>

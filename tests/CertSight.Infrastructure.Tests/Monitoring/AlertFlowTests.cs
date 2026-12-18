@@ -61,6 +61,37 @@ public sealed class AlertFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WebsiteAlertsForRepeatedUnavailabilitySlowResponsesAndRemovedHeaders()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await RunAsync(_start.AddHours(i), CheckKinds.Http);
+        }
+
+        Assert.Empty(await AlertsAsync());
+
+        _checks.Http = Site(4000, new("max-age=31536000", null, "nosniff", "no-referrer", "DENY"));
+        await RunAsync(_start.AddHours(3), CheckKinds.Http);
+        Assert.Equal(
+            [AlertType.HttpSlowResponse, AlertType.HttpSecurityHeaderRemoved],
+            (await AlertsAsync()).Where(a => a.State == AlertState.Open).Select(a => a.Type).Order());
+
+        _checks.Http = HttpCheckResult.Failure("Réponse HTTP 503.");
+        for (var i = 4; i < 7; i++)
+        {
+            await RunAsync(_start.AddHours(i), CheckKinds.Http);
+        }
+
+        var unavailable = Assert.Single(await AlertsAsync(), a => a.State == AlertState.Open);
+        Assert.Equal((AlertType.HttpUnavailable, AlertSeverity.Critical), (unavailable.Type, unavailable.Severity));
+        Assert.Contains("503", unavailable.Message, StringComparison.Ordinal);
+
+        _checks.Http = Site(200);
+        await RunAsync(_start.AddHours(7), CheckKinds.Http);
+        Assert.DoesNotContain(await AlertsAsync(), a => a.State == AlertState.Open);
+    }
+
+    [Fact]
     public async Task FailuresRaiseAnAlertOnlyWhenRepeatedAndResolveOnSuccess()
     {
         _checks.Ssl = SslCheckResult.Failure("connexion refusée");
@@ -213,7 +244,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         var retention = new RetentionService(
             context, Options.Create(new MonitoringOptions { RetentionPeriod = TimeSpan.FromDays(90) }), new FixedTime(_start));
 
-        Assert.Equal(6, await retention.PruneAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(8, await retention.PruneAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal([_start], await context.SslCertificateSnapshots.Select(s => s.CheckedAt).ToListAsync(TestContext.Current.CancellationToken));
         Assert.Single(await context.Alerts.ToListAsync(TestContext.Current.CancellationToken));
@@ -264,7 +295,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         await using var context = _database.CreateContext(tenant);
         var time = new FixedTime(at);
         using var limiter = new DomainCheckLimiter(Microsoft.Extensions.Options.Options.Create(new MonitoringOptions()));
-        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, new AlertService(context, time, NullLogger<AlertService>.Instance), limiter, time, NullLogger<DomainCheckRunner>.Instance);
+        var runner = new DomainCheckRunner(context, _checks, _checks, _checks, _checks, new AlertService(context, time, NullLogger<AlertService>.Instance), limiter, time, NullLogger<DomainCheckRunner>.Instance);
         Assert.True(await runner.RunAsync(_domain.Id, kinds, TestContext.Current.CancellationToken));
     }
 
@@ -291,12 +322,25 @@ public sealed class AlertFlowTests : IAsyncLifetime
         return settings;
     }
 
+    private static HttpCheckResult Site(int responseTimeMs, SecurityHeaders? headers = null) =>
+        new(true, null)
+        {
+            StatusCode = 200,
+            ResponseTimeMs = responseTimeMs,
+            Headers = headers ?? new("max-age=31536000", "default-src 'self'", "nosniff", "no-referrer", "DENY"),
+        };
+
     private static SslCheckResult Certificate(DateTimeOffset notAfter) =>
         new(true, null, "CN=www", "CN=Issuer", notAfter.AddDays(-80), notAfter, "THUMB", ["www.a.example"], true, null, true) { SctCount = 2 };
 
-    private sealed class FakeChecks : ISslCertificateChecker, IDnsChecker, IDomainRegistrationChecker
+    private sealed class FakeChecks : ISslCertificateChecker, IDnsChecker, IDomainRegistrationChecker, IHttpChecker
     {
         public SslCheckResult Ssl { get; set; } = Certificate(_start.AddDays(90));
+
+        public HttpCheckResult Http { get; set; } = Site(200);
+
+        Task<HttpCheckResult> IHttpChecker.CheckAsync(string hostname, int port, HttpCheckOptions checkOptions, CancellationToken cancellationToken) =>
+            Task.FromResult(Http);
 
         public Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken) => Task.FromResult(Ssl);
 

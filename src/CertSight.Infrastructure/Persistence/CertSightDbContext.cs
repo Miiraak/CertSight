@@ -26,6 +26,8 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
 
     public DbSet<DomainRegistrationSnapshot> DomainRegistrationSnapshots => Set<DomainRegistrationSnapshot>();
 
+    public DbSet<HttpCheckSnapshot> HttpCheckSnapshots => Set<HttpCheckSnapshot>();
+
     public DbSet<Alert> Alerts => Set<Alert>();
 
     public DbSet<MonitoringSettings> MonitoringSettings => Set<MonitoringSettings>();
@@ -91,6 +93,11 @@ public sealed class CertSightDbContext(DbContextOptions<CertSightDbContext> opti
                 || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
 
         builder.Entity<DomainRegistrationSnapshot>().HasQueryFilter(s =>
+            s.MspAccountId == TenantMspAccountId
+            && (!TenantIsRestrictedToMemberships
+                || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));
+
+        builder.Entity<HttpCheckSnapshot>().HasQueryFilter(s =>
             s.MspAccountId == TenantMspAccountId
             && (!TenantIsRestrictedToMemberships
                 || MonitoredDomains.Any(d => d.Id == s.MonitoredDomainId)));

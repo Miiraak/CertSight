@@ -29,6 +29,7 @@ Pour chaque domaine actif, trois types de contrôle existent :
 | **SSL/TLS** | Connexion au nom d'hôte et au port du domaine : sujet, émetteur, dates de validité, empreinte SHA-256, noms alternatifs, chaîne de certification, correspondance avec le nom d'hôte | Intervalle du compte (6 h par défaut) |
 | **DNS** | Enregistrements `A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT` et `CAA` du nom d'hôte, `SOA` et `DS` de la zone, interrogés en parallèle ; comparaison avec le contrôle précédent | Intervalle du compte (6 h par défaut) |
 | **Nom de domaine** | Registrar, création, date d'expiration, statuts et serveurs de noms du domaine enregistré (RDAP, ou WHOIS en option) | Intervalle du compte, mais au plus une fois par 24 h |
+| **Site web** (désactivé par défaut) | Code HTTP, temps de réponse, redirections, redirection HTTP vers HTTPS, en-têtes de sécurité et contenu attendu de la page | Intervalle du compte (6 h par défaut) |
 
 Le **domaine enregistré** (ex. `client.ch`) est déduit du nom d'hôte (ex. `www.client.ch`) avec la Public Suffix List. Le contrôle RDAP porte sur ce domaine, le contrôle SSL et DNS sur le nom d'hôte. Plusieurs sous-domaines d'un même domaine partagent donc le même résultat RDAP : un contrôle réutilise pendant une heure le résultat d'un autre domaine du compte ayant le même domaine enregistré.
 
@@ -49,6 +50,7 @@ Menu **Paramètres** (administrateur MSP). Les réglages s'appliquent à tous le
 | Intervalle entre deux contrôles | 15 minutes à 7 jours | 6 heures |
 | Surveiller les certificats SSL/TLS | activé / désactivé | activé |
 | Surveiller le DNS | activé / désactivé | activé |
+| Surveiller le site web | activé / désactivé | désactivé |
 | Surveiller l'enregistrement du nom de domaine (RDAP) | activé / désactivé | activé |
 | Contrôler le certificat sur toutes les adresses IPv4 et IPv6 du nom | activé / désactivé | désactivé |
 | Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés | activé / désactivé | désactivé |
@@ -62,7 +64,8 @@ Les analyses optionnelles ouvrent des connexions supplémentaires vers les serve
 - les exclure ;
 - choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587 ;
 - indiquer jusqu'à 10 sélecteurs DKIM à vérifier (par exemple `selector1, google`) ;
-- ignorer les changements d'adresses A et AAAA, utile derrière un CDN ou un répartiteur de charge.
+- ignorer les changements d'adresses A et AAAA, utile derrière un CDN ou un répartiteur de charge ;
+- pour le site web : choisir le chemin contrôlé (`/` par défaut, par ex. `/sante`), un contenu attendu dans la page, ou exclure le domaine. Un domaine en mode SMTP STARTTLS n'a pas de contrôle du site web.
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 
@@ -80,8 +83,8 @@ Dans **Organisations → Destinataires**, l'administrateur définit les adresses
 
 | Où | Bouton | Effet |
 |---|---|---|
-| Page d'un domaine | **Tout vérifier** | Exécute les trois contrôles activés tout de suite |
-| Page d'un domaine | **Vérifier le SSL/TLS**, **Vérifier le DNS**, **Vérifier le nom de domaine** | Exécute un seul contrôle |
+| Page d'un domaine | **Tout vérifier** | Exécute tout de suite les contrôles activés |
+| Page d'un domaine | **Vérifier le SSL/TLS**, **Vérifier le DNS**, **Vérifier le nom de domaine**, **Vérifier le site web** | Exécute un seul contrôle |
 | Liste des domaines ou Paramètres | **Tout vérifier maintenant** | Contrôle immédiatement jusqu'à 20 domaines actifs du compte ; les suivants sont mis en file et traités par le Worker à son prochain passage |
 
 Un domaine peut être désactivé (modification du domaine) : il n'est plus contrôlé, mais son historique est conservé.
@@ -124,6 +127,8 @@ La section **Analyse DNS** du détail d'un domaine affiche les types non lus lor
 
 La section **Enregistrement du nom de domaine** indique la source (RDAP ou WHOIS), le bureau d'enregistrement, les dates, les statuts, le verrou de transfert et les serveurs de noms déclarés. Un badge « Modifié » signale un changement depuis le contrôle précédent ; un statut critique est affiché en rouge.
 
+La section **Site web** affiche le code et le temps de réponse, l'adresse finale, les redirections suivies, la redirection HTTP vers HTTPS, la présence du contenu attendu et les en-têtes de sécurité, avec les points à améliorer.
+
 La section **Analyse TLS** du détail d'un domaine indique le protocole et la suite négociés, les protocoles obsolètes encore acceptés (si l'analyse est active), la clé, la signature, la présence de preuves Certificate Transparency (SCT) et la chaîne de certification. L'intermédiaire qui expire avant le certificat est surligné. Si toutes les adresses sont contrôlées, le tableau **Adresses contrôlées** signale celles qui échouent ou présentent un autre certificat.
 
 ---
@@ -157,6 +162,10 @@ Menu **Alertes**, tuile et tableau de l'accueil. Après chaque contrôle, les al
 | Statut critique du nom de domaine | Statut `clientHold` ou `serverHold` (domaine retiré du DNS), `redemptionPeriod`, `pendingDelete` ou `pendingRestore` | Critique |
 | Bureau d'enregistrement changé | Le bureau d'enregistrement diffère du contrôle précédent (transfert) | Avertissement |
 | Serveurs de noms changés | Les serveurs de noms déclarés au registre diffèrent du contrôle précédent | Avertissement |
+| Site indisponible | 3 contrôles du site consécutifs sans réponse ou avec un code 400 ou plus | Critique |
+| Temps de réponse dégradé | Plus de trois fois la médiane des 10 derniers contrôles réussis, et au moins une seconde de plus | Avertissement |
+| En-tête de sécurité retiré | Un en-tête (HSTS, CSP, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`) présent au contrôle précédent a disparu | Avertissement |
+| Contenu attendu absent | Le texte configuré pour le domaine ne figure pas dans la page | Avertissement |
 | Verrou de transfert absent | Registre ICANN (extensions génériques) sans statut `clientTransferProhibited` | Information |
 
 **Rétention.** Chaque heure, le Worker applique la durée choisie dans **Paramètres** ou, à défaut, `RetentionPeriod` (90 jours par défaut ; `00:00:00` désactive la purge). Le dernier résultat de chaque domaine est toujours conservé.
@@ -239,6 +248,7 @@ Le fonctionnement HTTPS, la configuration, les journaux et la sauvegarde sont d�
 - DNSSEC n'est validé que si le résolveur configuré valide les signatures (bit AD) ; sinon l'état affiché est « le résolveur utilisé ne valide pas les signatures ». Le résolveur intégré à Docker relaie celui de l'hôte.
 - La politique MTA-STS publiée en HTTPS n'est pas téléchargée : seul l'enregistrement `_mta-sts` est vérifié. Les enregistrements SRV ne sont pas lus.
 - WHOIS n'a pas de format normalisé : seuls les champs courants sont lus et une date ambiguë (`01/02/2027`) reste « Non disponible ». Les changements entre un résultat RDAP et un résultat WHOIS ne sont pas comparés.
+- Le contrôle du site web lit au plus 256 Kio de la page pour chercher le contenu attendu ; le texte est comparé tel quel, sans exécuter de script ni décoder les entités HTML. Un certificat refusé fait échouer le contrôle.
 - La compatibilité CAA n'est vérifiée que pour les principales autorités publiques (Let's Encrypt, DigiCert, Sectigo, GlobalSign, Google Trust Services, Amazon…). Pour une autre autorité, aucune alerte CAA n'est produite.
 - Avec plusieurs Workers, la console affiche leur dernier état partagé et non un état détaillé par instance. Une vérification manuelle peut coïncider avec un contrôle automatique.
 - Le Worker ne redémarre pas lui-même : le conteneur est relancé par la politique de redémarrage de Docker Compose.

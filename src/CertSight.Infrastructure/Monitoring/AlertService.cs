@@ -176,10 +176,15 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
             .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt).Take(take).ToListAsync(cancellationToken);
         var registration = await dbContext.DomainRegistrationSnapshots.AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt).FirstOrDefaultAsync(cancellationToken);
+        var http = await dbContext.HttpCheckSnapshots.AsNoTracking()
+            .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt)
+            .Take(Math.Max(take, HttpAnalysis.BaselineSamples + 1)).ToListAsync(cancellationToken);
+        var baseline = HttpAnalysis.Baseline(http.Skip(1).Where(s => s.Succeeded && s.ResponseTimeMs is not null).Select(s => s.ResponseTimeMs!.Value));
 
         return new DomainSignals(
             ssl.FirstOrDefault(), dns.FirstOrDefault(), registration,
-            ssl.TakeWhile(s => !s.Succeeded).Count(), dns.TakeWhile(s => !s.Succeeded).Count());
+            ssl.TakeWhile(s => !s.Succeeded).Count(), dns.TakeWhile(s => !s.Succeeded).Count(),
+            http.FirstOrDefault(), http.TakeWhile(s => !s.Succeeded).Count(), baseline);
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

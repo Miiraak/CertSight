@@ -34,6 +34,9 @@ public sealed class RetentionService(CertSightDbContext dbContext, IOptions<Moni
         deleted += await DeleteBatchesAsync(dbContext.DomainRegistrationSnapshots
             .Where(s => s.CheckedAt < cutoff
                 && dbContext.DomainRegistrationSnapshots.Any(n => n.MonitoredDomainId == s.MonitoredDomainId && n.CheckedAt > s.CheckedAt)), cancellationToken);
+        deleted += await DeleteBatchesAsync(dbContext.HttpCheckSnapshots
+            .Where(s => s.CheckedAt < cutoff
+                && dbContext.HttpCheckSnapshots.Any(n => n.MonitoredDomainId == s.MonitoredDomainId && n.CheckedAt > s.CheckedAt)), cancellationToken);
         deleted += await DeleteBatchesAsync(dbContext.Alerts
             .Where(a => a.State == AlertState.Resolved && a.ResolvedAt < cutoff), cancellationToken);
         deleted += await DeleteBatchesAsync(dbContext.NotificationMessages

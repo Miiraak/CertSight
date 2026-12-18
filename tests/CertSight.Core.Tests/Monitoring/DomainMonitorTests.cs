@@ -7,7 +7,7 @@ public sealed class DomainMonitorTests
     [Theory]
     [InlineData(CheckKinds.None)]
     [InlineData(CheckKinds.All)]
-    [InlineData((CheckKinds)8)]
+    [InlineData((CheckKinds)16)]
     public void RejectsAnythingOtherThanOneSupportedKind(CheckKinds kind)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Create(kind, 360));

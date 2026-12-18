@@ -63,9 +63,13 @@
                     <InputCheckbox @bind-Value="Input.DnsEnabled" id="Input.DnsEnabled" class="form-check-input" />
                     <label class="form-check-label" for="Input.DnsEnabled">Surveiller le DNS</label>
                 </div>
-                <div class="form-check mb-3">
+                <div class="form-check mb-2">
                     <InputCheckbox @bind-Value="Input.RegistrationEnabled" id="Input.RegistrationEnabled" class="form-check-input" />
                     <label class="form-check-label" for="Input.RegistrationEnabled">Surveiller l'enregistrement du nom de domaine (RDAP, au plus une fois par jour)</label>
+                </div>
+                <div class="form-check mb-3">
+                    <InputCheckbox @bind-Value="Input.HttpEnabled" id="Input.HttpEnabled" class="form-check-input" />
+                    <label class="form-check-label" for="Input.HttpEnabled">Surveiller le site web (disponibilité, redirections, en-têtes de sécurité, contenu attendu)</label>
                 </div>
                 <h3 class="h6">Analyses optionnelles</h3>
                 <p class="text-body-secondary small">Désactivées par défaut : elles ouvrent des connexions supplémentaires vers les serveurs contrôlés. Un domaine peut les exclure.</p>
@@ -154,6 +158,7 @@
                 SslEnabled = values.SslEnabled,
                 DnsEnabled = values.DnsEnabled,
                 RegistrationEnabled = values.RegistrationEnabled,
+                HttpEnabled = values.HttpEnabled,
                 SslAllAddresses = values.Analyses.HasFlag(AnalysisOptions.SslAllAddresses),
                 SslLegacyProtocols = values.Analyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
                 DnsAuthoritative = values.Analyses.HasFlag(AnalysisOptions.DnsAuthoritative),
@@ -167,7 +172,8 @@
     private async Task SaveAsync()
     {
         await SettingsService.SaveAsync(
-            new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled, Input.Analyses), HttpContext.RequestAborted);
+            new(Input.CheckIntervalMinutes, Input.SslEnabled, Input.DnsEnabled, Input.RegistrationEnabled, Input.Analyses, Input.HttpEnabled),
+            HttpContext.RequestAborted);
         NavigationManager.NavigateTo("settings?saved=true");
     }
 
@@ -200,6 +206,8 @@
         public bool DnsEnabled { get; set; }
 
         public bool RegistrationEnabled { get; set; }
+
+        public bool HttpEnabled { get; set; }
 
         public bool SslAllAddresses { get; set; }
 

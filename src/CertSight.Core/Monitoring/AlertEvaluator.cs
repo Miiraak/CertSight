@@ -2,13 +2,19 @@ using System.Globalization;
 
 namespace CertSight.Core.Monitoring;
 
-/// <summary>Latest results of a domain. <c>*Failures</c> count the consecutive failed checks, most recent first.</summary>
+/// <summary>
+/// Latest results of a domain. <c>*Failures</c> count the consecutive failed checks, most recent first;
+/// <see cref="HttpBaselineMs"/> is the usual response time of the site (<see cref="HttpAnalysis.Baseline"/>).
+/// </summary>
 public sealed record DomainSignals(
     SslCertificateSnapshot? Ssl,
     DnsRecordSnapshot? Dns,
     DomainRegistrationSnapshot? Registration,
     int SslFailures,
-    int DnsFailures);
+    int DnsFailures,
+    HttpCheckSnapshot? Http = null,
+    int HttpFailures = 0,
+    int? HttpBaselineMs = null);
 
 /// <summary>Turns the latest results of a domain into the alert conditions that currently hold (docs/ROADMAP.md, S05-03).</summary>
 public static class AlertEvaluator
@@ -104,6 +110,8 @@ public static class AlertEvaluator
             AddRegistrationConditions(conditions, registration);
         }
 
+        AddHttpConditions(conditions, signals);
+
         var failing = new List<string>();
         if (signals.SslFailures >= RepeatedFailureThreshold)
         {
@@ -155,6 +163,41 @@ public static class AlertEvaluator
         if (DnsAnalysis.DelegationIssues(dns) is { Count: > 0 } delegation)
         {
             conditions.Add(new(AlertType.DnsDelegation, AlertSeverity.Warning, "Serveurs faisant autorité : " + string.Join(" ; ", delegation) + "."));
+        }
+    }
+
+    private static void AddHttpConditions(List<AlertCondition> conditions, DomainSignals signals)
+    {
+        if (signals.HttpFailures >= RepeatedFailureThreshold)
+        {
+            conditions.Add(new(
+                AlertType.HttpUnavailable, AlertSeverity.Critical,
+                $"Le site ne répond pas correctement depuis {signals.HttpFailures} contrôles."
+                + (signals.Http?.Error is { Length: > 0 } error ? $" Dernière erreur : {error}" : "")));
+        }
+
+        if (signals.Http is not { Succeeded: true } http)
+        {
+            return;
+        }
+
+        if (http.ResponseTimeMs is { } responseTime && signals.HttpBaselineMs is { } baseline && HttpAnalysis.IsSlow(responseTime, baseline))
+        {
+            conditions.Add(new(
+                AlertType.HttpSlowResponse, AlertSeverity.Warning,
+                $"Le site a répondu en {responseTime} ms, contre {baseline} ms habituellement."));
+        }
+
+        if (http.RemovedHeaders.Length > 0)
+        {
+            conditions.Add(new(
+                AlertType.HttpSecurityHeaderRemoved, AlertSeverity.Warning,
+                "En-têtes de sécurité retirés depuis le contrôle précédent : " + string.Join(", ", http.RemovedHeaders) + "."));
+        }
+
+        if (http.KeywordFound == false)
+        {
+            conditions.Add(new(AlertType.HttpContentMismatch, AlertSeverity.Warning, "Le contenu attendu est absent de la page."));
         }
     }
 

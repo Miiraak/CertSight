@@ -21,7 +21,7 @@ internal sealed class DomainMonitorConfiguration : IEntityTypeConfiguration<Doma
 
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("CK_DomainMonitors_Kind", "\"Kind\" IN ('Ssl', 'Dns', 'Registration')");
+            t.HasCheckConstraint("CK_DomainMonitors_Kind", "\"Kind\" IN ('Ssl', 'Dns', 'Registration', 'Http')");
             t.HasCheckConstraint("CK_DomainMonitors_Interval",
                 $"\"IntervalMinutes\" BETWEEN {MonitoringSettings.MinIntervalMinutes} AND {MonitoringSettings.MaxIntervalMinutes}");
             t.HasCheckConstraint("CK_DomainMonitors_Lease",

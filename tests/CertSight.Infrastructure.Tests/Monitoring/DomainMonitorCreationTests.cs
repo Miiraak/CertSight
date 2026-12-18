@@ -33,8 +33,9 @@ public sealed class DomainMonitorCreationTests
             var service = new DomainService(context, tenantA, new PublicSuffixList(), new FixedTime(now), NullLogger<DomainService>.Instance);
             Assert.Equal(DomainOperationStatus.Succeeded, (await service.CreateAsync(organizationA.Id, "www.client.ch", 443, cancellationToken)).Status);
             var monitors = await context.DomainMonitors.ToDictionaryAsync(m => m.Kind, cancellationToken);
-            Assert.Equal(3, monitors.Count);
+            Assert.Equal(4, monitors.Count);
             Assert.Equal((360, true, now), (monitors[CheckKinds.Ssl].IntervalMinutes, monitors[CheckKinds.Ssl].IsEnabled, monitors[CheckKinds.Ssl].NextRunAt));
+            Assert.False(monitors[CheckKinds.Http].IsEnabled);
             Assert.Equal(360, monitors[CheckKinds.Dns].IntervalMinutes);
             Assert.Equal(1440, monitors[CheckKinds.Registration].IntervalMinutes);
         }
@@ -55,7 +56,7 @@ public sealed class DomainMonitorCreationTests
             Assert.Equal((1440, true), (monitors[CheckKinds.Registration].IntervalMinutes, monitors[CheckKinds.Registration].IsEnabled));
             var service = new DomainService(context, tenantA, new PublicSuffixList(), new FixedTime(now), NullLogger<DomainService>.Instance);
             Assert.Equal(DomainOperationStatus.Succeeded, (await service.CreateAsync(organizationA.Id, "api.client.ch", 443, cancellationToken)).Status);
-            Assert.Equal(6, await context.DomainMonitors.CountAsync(cancellationToken));
+            Assert.Equal(8, await context.DomainMonitors.CountAsync(cancellationToken));
             Assert.Equal(2, await context.DomainMonitors.CountAsync(m => m.Kind == CheckKinds.Dns && !m.IsEnabled && m.IntervalMinutes == 60, cancellationToken));
         }
 
@@ -90,7 +91,7 @@ public sealed class DomainMonitorCreationTests
 
         await using var verify = database.CreateContext(tenant);
         var monitors = await verify.DomainMonitors.ToDictionaryAsync(m => m.Kind, cancellationToken);
-        Assert.Equal(3, monitors.Count);
+        Assert.Equal(4, monitors.Count);
         Assert.Equal((60, true), (monitors[CheckKinds.Ssl].IntervalMinutes, monitors[CheckKinds.Ssl].IsEnabled));
         Assert.Equal((60, false), (monitors[CheckKinds.Dns].IntervalMinutes, monitors[CheckKinds.Dns].IsEnabled));
         Assert.Equal((1440, true), (monitors[CheckKinds.Registration].IntervalMinutes, monitors[CheckKinds.Registration].IsEnabled));

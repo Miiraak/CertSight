@@ -8,6 +8,8 @@ public sealed class MonitoredDomain : ITenantOwned
     public const int HostnameMaxLength = HostnameValidator.MaxLength;
     public const int MaxDkimSelectors = 10;
     public const int DkimSelectorMaxLength = 63;
+    public const int HttpPathMaxLength = 200;
+    public const int ExpectedKeywordMaxLength = 100;
 
     public MonitoredDomain(Guid mspAccountId, Guid organizationId, string hostname, int port, string registrableDomain)
     {
@@ -19,6 +21,7 @@ public sealed class MonitoredDomain : ITenantOwned
         RegistrableDomain = Validate.Text(registrableDomain, HostnameMaxLength);
         IsEnabled = true;
         DkimSelectors = [];
+        HttpPath = "/";
     }
 
     public Guid Id { get; private set; }
@@ -47,6 +50,15 @@ public sealed class MonitoredDomain : ITenantOwned
 
     /// <summary>A and AAAA changes are not reported (CDN or load balancer rotating its addresses).</summary>
     public bool IgnoreAddressChanges { get; private set; }
+
+    /// <summary>Path requested by the website check, from the root (e.g. <c>/</c> or <c>/health</c>).</summary>
+    public string HttpPath { get; private set; }
+
+    /// <summary>Text the page must contain; <see langword="null"/> when the content is not checked.</summary>
+    public string? ExpectedKeyword { get; private set; }
+
+    /// <summary>The website check of the account is not run for this domain (e.g. a mail server).</summary>
+    public bool HttpExcluded { get; private set; }
 
     /// <summary>Set when a user asks for an immediate check; the Worker runs it and clears the request.</summary>
     public DateTimeOffset? CheckRequestedAt { get; private set; }
@@ -81,6 +93,30 @@ public sealed class MonitoredDomain : ITenantOwned
         DkimSelectors = selectors;
         IgnoreAddressChanges = ignoreAddressChanges;
     }
+
+    public void ChangeHttp(string? path, string? expectedKeyword, bool excluded)
+    {
+        var normalizedPath = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
+        if (!IsValidHttpPath(normalizedPath))
+        {
+            throw new ArgumentException("Invalid HTTP path.", nameof(path));
+        }
+
+        var keyword = string.IsNullOrWhiteSpace(expectedKeyword) ? null : expectedKeyword.Trim();
+        if (keyword is { Length: > ExpectedKeywordMaxLength })
+        {
+            throw new ArgumentException("Expected keyword too long.", nameof(expectedKeyword));
+        }
+
+        HttpPath = normalizedPath;
+        ExpectedKeyword = keyword;
+        HttpExcluded = excluded;
+    }
+
+    /// <summary>Absolute path with an optional query: printable ASCII without spaces or fragment.</summary>
+    public static bool IsValidHttpPath(string path) =>
+        path.Length is > 0 and <= HttpPathMaxLength && path[0] == '/' && !path.StartsWith("//", StringComparison.Ordinal)
+        && path.All(c => c is > ' ' and < (char)127 and not '#' and not '\\');
 
     /// <summary>One or more DNS labels (letters, digits, hyphens, underscores), as used by DKIM selectors.</summary>
     public static bool IsValidDkimSelector(string selector) =>
