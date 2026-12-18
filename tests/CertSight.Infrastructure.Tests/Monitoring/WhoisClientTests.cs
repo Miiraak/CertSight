@@ -121,6 +121,15 @@ public sealed class WhoisClientTests
     }
 
     [Theory]
+    [InlineData("whois: Whois.NIC.example", "whois.nic.example")]
+    [InlineData("whois: 127.0.0.1:4343", null)]
+    [InlineData("whois: whois.nic.example:43", null)]
+    [InlineData("whois: http://whois.nic.example/", null)]
+    [InlineData("whois: whois.nic.example/path", null)]
+    public void AcceptsOnlyBareHostReferralsSoThePortStaysFixed(string text, string? expected) =>
+        Assert.Equal(expected, WhoisParser.ReferralServer(text));
+
+    [Theory]
     [InlineData("2027.03.02", "2027-03-02")]
     [InlineData("2027-03-02 10:00:00 UTC", "2027-03-02T10:00:00")]
     [InlineData("20270302", "2027-03-02")]
