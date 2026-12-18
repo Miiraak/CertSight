@@ -90,9 +90,22 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CheckedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DanglingCnameTarget")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Dnssec")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.PrimitiveCollection<string[]>("FailedTypes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
 
                     b.Property<string>("Fingerprint")
                         .HasMaxLength(64)
@@ -107,6 +120,9 @@ namespace CertSight.Infrastructure.Migrations
                     b.PrimitiveCollection<string[]>("Records")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<long?>("SoaSerial")
+                        .HasColumnType("bigint");
 
                     b.Property<bool>("Succeeded")
                         .HasColumnType("boolean");
@@ -222,6 +238,10 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("CheckRequestedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.PrimitiveCollection<string[]>("DkimSelectors")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<int>("ExcludedAnalyses")
                         .HasColumnType("integer");
 
@@ -229,6 +249,9 @@ namespace CertSight.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(253)
                         .HasColumnType("character varying(253)");
+
+                    b.Property<bool>("IgnoreAddressChanges")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
@@ -951,6 +974,93 @@ namespace CertSight.Infrastructure.Migrations
                         .HasPrincipalKey("MspAccountId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsOne("CertSight.Core.Monitoring.MailSecurity", "Mail", b1 =>
+                        {
+                            b1.Property<Guid>("DnsRecordSnapshotId");
+
+                            b1.Property<string>("Dmarc");
+
+                            b1.Property<bool>("HasMx");
+
+                            b1.Property<string>("MtaSts");
+
+                            b1.Property<int?>("SpfLookups");
+
+                            b1.PrimitiveCollection<string>("SpfRecords")
+                                .IsRequired();
+
+                            b1.Property<string>("TlsRpt");
+
+                            b1.HasKey("DnsRecordSnapshotId");
+
+                            b1.ToTable("DnsRecordSnapshots");
+
+                            b1
+                                .ToJson("Mail")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("DnsRecordSnapshotId");
+
+                            b1.OwnsMany("CertSight.Core.Monitoring.DkimKey", "Dkim", b2 =>
+                                {
+                                    b2.Property<Guid>("MailSecurityDnsRecordSnapshotId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<bool>("Found");
+
+                                    b2.Property<int?>("KeyBits");
+
+                                    b2.Property<bool>("Revoked");
+
+                                    b2.Property<string>("Selector")
+                                        .IsRequired();
+
+                                    b2.HasKey("MailSecurityDnsRecordSnapshotId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("DnsRecordSnapshots");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("MailSecurityDnsRecordSnapshotId");
+                                });
+
+                            b1.Navigation("Dkim");
+                        });
+
+                    b.OwnsMany("CertSight.Core.Monitoring.NameServerResult", "NameServers", b1 =>
+                        {
+                            b1.Property<Guid>("DnsRecordSnapshotId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Address");
+
+                            b1.Property<string>("Error");
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<long?>("Serial");
+
+                            b1.HasKey("DnsRecordSnapshotId", "__synthesizedOrdinal");
+
+                            b1.ToTable("DnsRecordSnapshots");
+
+                            b1
+                                .ToJson("NameServers")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("DnsRecordSnapshotId");
+                        });
+
+                    b.Navigation("Mail");
+
+                    b.Navigation("NameServers");
                 });
 
             modelBuilder.Entity("CertSight.Core.Monitoring.DomainMonitor", b =>

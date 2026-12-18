@@ -39,6 +39,14 @@ internal sealed class DnsRecordSnapshotConfiguration : IEntityTypeConfiguration<
         builder.Property(s => s.Id).ValueGeneratedNever();
         builder.Property(s => s.Error).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
         builder.Property(s => s.Fingerprint).HasMaxLength(SslCertificateSnapshot.ThumbprintLength);
+        builder.Property(s => s.DanglingCnameTarget).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
+        builder.Property(s => s.Dnssec).HasConversion<string>().HasMaxLength(20);
+        builder.OwnsOne(s => s.Mail, mail =>
+        {
+            mail.ToJson();
+            mail.OwnsMany(m => m.Dkim);
+        });
+        builder.OwnsMany(s => s.NameServers, nameServers => nameServers.ToJson());
 
         builder.HasIndex(s => new { s.MonitoredDomainId, s.CheckedAt });
 

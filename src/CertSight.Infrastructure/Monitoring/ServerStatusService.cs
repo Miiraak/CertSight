@@ -102,7 +102,7 @@ public sealed class ServerStatusService(
         var database = CheckDatabaseAsync(timeout.Token);
         var dns = ProbeAsync("Résolveur DNS", async token =>
         {
-            var result = await dnsChecker.CheckAsync(ProbeDomain, token);
+            var result = await dnsChecker.CheckAsync(ProbeDomain, ProbeDomain, DnsCheckOptions.Default, token);
             return (result.Succeeded, result.Succeeded ? $"{result.Records.Count} enregistrement(s) obtenu(s) pour {ProbeDomain}." : result.Error);
         });
         var tls = ProbeAsync("Connexions TLS sortantes (SSL/TLS)", async token =>

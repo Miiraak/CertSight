@@ -8,6 +8,8 @@ public sealed class DnsRecordSnapshot : ITenantOwned
     {
         Records = [];
         Changes = [];
+        FailedTypes = [];
+        NameServers = [];
     }
 
     /// <param name="previousFingerprint">Fingerprint of the previous successful check, or <see langword="null"/> for the first one.</param>
@@ -23,12 +25,23 @@ public sealed class DnsRecordSnapshot : ITenantOwned
         CheckedAt = checkedAt;
         Succeeded = result.Succeeded;
         Error = result.Error is { Length: > SslCertificateSnapshot.TextMaxLength } e ? e[..SslCertificateSnapshot.TextMaxLength] : result.Error;
-        Records = DnsRecordSet.Normalize(result.Records);
+        FailedTypes = [.. result.FailedTypes.Distinct().Order(StringComparer.Ordinal)];
+
+        // A type that could not be read keeps its previous records, so that it is not reported as deleted.
+        var carried = (previousRecords ?? []).Select(DnsRecordSet.Parse).Where(r => FailedTypes.Contains(r.Type, StringComparer.Ordinal));
+        Records = DnsRecordSet.Normalize(result.Records.Concat(carried));
         Fingerprint = result.Succeeded ? DnsRecordSet.Fingerprint(Records) : null;
         Changes = result.Succeeded && previousRecords is not null && previousFingerprint != Fingerprint
-            ? DnsRecordSet.Diff(previousRecords, Records)
+            ? [.. DnsRecordSet.Diff(previousRecords, Records).Where(c => !domain.IgnoreAddressChanges || !DnsRecordSet.IsAddressChange(c))]
             : [];
+        SoaSerial = result.SoaSerial;
+        DanglingCnameTarget = Truncate(result.DanglingCnameTarget);
+        Dnssec = result.Dnssec;
+        Mail = result.Mail;
+        NameServers = [.. result.NameServers.Take(MaxNameServers)];
     }
+
+    public const int MaxNameServers = 8;
 
     public Guid Id { get; private set; }
 
@@ -51,4 +64,20 @@ public sealed class DnsRecordSnapshot : ITenantOwned
     public string[] Changes { get; private set; }
 
     public bool HasChanges => Changes.Length > 0;
+
+    /// <summary>Record types that could not be read during this check.</summary>
+    public string[] FailedTypes { get; private set; }
+
+    public long? SoaSerial { get; private set; }
+
+    public string? DanglingCnameTarget { get; private set; }
+
+    public DnssecStatus Dnssec { get; private set; }
+
+    public MailSecurity? Mail { get; private set; }
+
+    public List<NameServerResult> NameServers { get; private set; }
+
+    private static string? Truncate(string? value) =>
+        value is { Length: > SslCertificateSnapshot.TextMaxLength } ? value[..SslCertificateSnapshot.TextMaxLength] : value;
 }

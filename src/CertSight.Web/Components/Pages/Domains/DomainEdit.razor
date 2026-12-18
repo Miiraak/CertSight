@@ -1,5 +1,6 @@
 @page "/domains/{Id:guid}/edit"
 @attribute [Authorize(Policy = AuthorizationPolicies.RequireMspOperator)]
+@using System.ComponentModel.DataAnnotations
 @using CertSight.Core.Monitoring
 @using CertSight.Infrastructure.Monitoring
 @inject DomainService Domains
@@ -45,6 +46,8 @@
                 <div class="panel-title"><h2>Analyses</h2></div>
                 <div class="panel-body">
                     <EditForm Model="Analyses" method="post" OnValidSubmit="SaveAnalysesAsync" FormName="edit-analyses">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger" role="alert" />
                         <div class="form-floating mb-3">
                             <InputSelect @bind-Value="Analyses.TlsMode" id="Analyses.TlsMode" class="form-select">
                                 <option value="@TlsMode.Direct">TLS direct (HTTPS, SMTPS, IMAPS…)</option>
@@ -57,9 +60,22 @@
                             <InputCheckbox @bind-Value="Analyses.ExcludeAllAddresses" id="Analyses.ExcludeAllAddresses" class="form-check-input" />
                             <label class="form-check-label" for="Analyses.ExcludeAllAddresses">Ne contrôler que la première adresse du nom</label>
                         </div>
-                        <div class="form-check mb-3">
+                        <div class="form-check mb-2">
                             <InputCheckbox @bind-Value="Analyses.ExcludeLegacyProtocols" id="Analyses.ExcludeLegacyProtocols" class="form-check-input" />
                             <label class="form-check-label" for="Analyses.ExcludeLegacyProtocols">Ne pas tester TLS 1.0 et TLS 1.1</label>
+                        </div>
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Analyses.ExcludeAuthoritative" id="Analyses.ExcludeAuthoritative" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.ExcludeAuthoritative">Ne pas interroger les serveurs DNS faisant autorité</label>
+                        </div>
+                        <div class="form-floating mb-3">
+                            <InputText @bind-Value="Analyses.DkimSelectors" id="Analyses.DkimSelectors" class="form-control" placeholder=" " autocomplete="off" />
+                            <label for="Analyses.DkimSelectors">Sélecteurs DKIM (séparés par des virgules, ex. selector1, google)</label>
+                            <ValidationMessage For="() => Analyses.DkimSelectors" class="text-danger" />
+                        </div>
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Analyses.IgnoreAddressChanges" id="Analyses.IgnoreAddressChanges" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.IgnoreAddressChanges">Ignorer les changements d'adresses A et AAAA (CDN, répartiteur de charge)</label>
                         </div>
                         <button type="submit" class="btn btn-primary">Enregistrer les analyses</button>
                     </EditForm>
@@ -108,6 +124,9 @@
                 TlsMode = analyses.TlsMode,
                 ExcludeAllAddresses = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslAllAddresses),
                 ExcludeLegacyProtocols = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
+                ExcludeAuthoritative = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.DnsAuthoritative),
+                DkimSelectors = string.Join(", ", analyses.DkimSelectors ?? []),
+                IgnoreAddressChanges = analyses.IgnoreAddressChanges,
             };
         }
 
@@ -135,8 +154,10 @@
     private async Task SaveAnalysesAsync()
     {
         var excluded = (Analyses.ExcludeAllAddresses ? AnalysisOptions.SslAllAddresses : 0)
-            | (Analyses.ExcludeLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0);
-        if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, new(Analyses.TlsMode, excluded), HttpContext.RequestAborted))
+            | (Analyses.ExcludeLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0)
+            | (Analyses.ExcludeAuthoritative ? AnalysisOptions.DnsAuthoritative : 0);
+        var values = new DomainAnalysisValues(Analyses.TlsMode, excluded, Analyses.Selectors, Analyses.IgnoreAddressChanges);
+        if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, values, HttpContext.RequestAborted))
         {
             NavigationManager.NotFound();
             return;
@@ -145,13 +166,33 @@
         NavigationManager.NavigateTo($"domains/{Id}/edit?analysesSaved=true");
     }
 
-    private sealed class AnalysesModel
+    private sealed class AnalysesModel : IValidatableObject
     {
         public TlsMode TlsMode { get; set; }
 
         public bool ExcludeAllAddresses { get; set; }
 
         public bool ExcludeLegacyProtocols { get; set; }
+
+        public bool ExcludeAuthoritative { get; set; }
+
+        [StringLength(700)]
+        public string? DkimSelectors { get; set; }
+
+        public bool IgnoreAddressChanges { get; set; }
+
+        public string[] Selectors =>
+            [.. (DkimSelectors ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToLowerInvariant()).Distinct()];
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (Selectors.Length > MonitoredDomain.MaxDkimSelectors || !Selectors.All(MonitoredDomain.IsValidDkimSelector))
+            {
+                yield return new ValidationResult(
+                    $"Indiquez au plus {MonitoredDomain.MaxDkimSelectors} sélecteurs DKIM composés de lettres, chiffres, tirets, points ou soulignés.",
+                    [nameof(DkimSelectors)]);
+            }
+        }
     }
 
     private sealed class InputModel : DomainInput

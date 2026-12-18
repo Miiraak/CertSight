@@ -73,9 +73,13 @@
                     <InputCheckbox @bind-Value="Input.SslAllAddresses" id="Input.SslAllAddresses" class="form-check-input" />
                     <label class="form-check-label" for="Input.SslAllAddresses">Contrôler le certificat sur toutes les adresses IPv4 et IPv6 du nom</label>
                 </div>
-                <div class="form-check mb-3">
+                <div class="form-check mb-2">
                     <InputCheckbox @bind-Value="Input.SslLegacyProtocols" id="Input.SslLegacyProtocols" class="form-check-input" />
                     <label class="form-check-label" for="Input.SslLegacyProtocols">Détecter les protocoles obsolètes TLS 1.0 et TLS 1.1 encore acceptés</label>
+                </div>
+                <div class="form-check mb-3">
+                    <InputCheckbox @bind-Value="Input.DnsAuthoritative" id="Input.DnsAuthoritative" class="form-check-input" />
+                    <label class="form-check-label" for="Input.DnsAuthoritative">Interroger directement les serveurs DNS faisant autorité (cohérence SOA, délégation)</label>
                 </div>
                 <button type="submit" class="btn btn-primary">Enregistrer</button>
             </EditForm>
@@ -148,6 +152,7 @@
                 RegistrationEnabled = values.RegistrationEnabled,
                 SslAllAddresses = values.Analyses.HasFlag(AnalysisOptions.SslAllAddresses),
                 SslLegacyProtocols = values.Analyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
+                DnsAuthoritative = values.Analyses.HasFlag(AnalysisOptions.DnsAuthoritative),
             };
         }
 
@@ -195,7 +200,10 @@
 
         public bool SslLegacyProtocols { get; set; }
 
+        public bool DnsAuthoritative { get; set; }
+
         public AnalysisOptions Analyses =>
-            (SslAllAddresses ? AnalysisOptions.SslAllAddresses : 0) | (SslLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0);
+            (SslAllAddresses ? AnalysisOptions.SslAllAddresses : 0) | (SslLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0)
+            | (DnsAuthoritative ? AnalysisOptions.DnsAuthoritative : 0);
     }
 }

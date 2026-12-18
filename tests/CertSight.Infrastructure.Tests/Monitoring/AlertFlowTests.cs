@@ -300,7 +300,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
 
         public Task<SslCheckResult> CheckAsync(string hostname, int port, SslCheckOptions checkOptions, CancellationToken cancellationToken) => Task.FromResult(Ssl);
 
-        Task<DnsCheckResult> IDnsChecker.CheckAsync(string hostname, CancellationToken cancellationToken) =>
+        Task<DnsCheckResult> IDnsChecker.CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, [new("A", "192.0.2.1")]));
 
         Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>

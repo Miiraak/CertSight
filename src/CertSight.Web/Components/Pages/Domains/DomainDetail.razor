@@ -141,7 +141,7 @@
     </section>
 
     <DomainRegistrationStatus Snapshot="detail.RegistrationHistory.FirstOrDefault()" RegistrableDomain="@detail.Domain.RegistrableDomain" Now="now" />
-    <DomainDnsHistory History="detail.DnsHistory" />
+    <DomainDnsHistory History="detail.DnsHistory" Ssl="detail.LatestSsl" />
 }
 
 @code {

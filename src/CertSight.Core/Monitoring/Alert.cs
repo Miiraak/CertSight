@@ -14,6 +14,11 @@ public enum AlertType
     SslIntermediateExpiration,
     SslIssuerChanged,
     SslEndpointMismatch,
+    DnsMailSecurity,
+    DnsCaaMismatch,
+    DnsDanglingCname,
+    DnsDelegation,
+    DnssecBroken,
 }
 
 /// <summary>Ordered from least to most severe.</summary>
