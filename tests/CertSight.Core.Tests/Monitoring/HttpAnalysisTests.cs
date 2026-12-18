@@ -59,6 +59,21 @@ public sealed class HttpAnalysisTests
     [InlineData("/\\evil", false)]
     public void ValidatesTheHttpPath(string path, bool valid) => Assert.Equal(valid, MonitoredDomain.IsValidHttpPath(path));
 
+    [Theory]
+    [InlineData(443, TlsMode.Direct, false, true)]
+    [InlineData(8443, TlsMode.Direct, false, true)]
+    [InlineData(993, TlsMode.Direct, false, false)]
+    [InlineData(587, TlsMode.SmtpStartTls, false, false)]
+    [InlineData(443, TlsMode.Direct, true, false)]
+    public void WebsiteCheckOnlyAppliesToHttpsPorts(int port, TlsMode mode, bool excluded, bool applies)
+    {
+        var domain = new MonitoredDomain(Guid.CreateVersion7(), Guid.CreateVersion7(), "www.client.ch", port, "client.ch");
+        domain.ChangeAnalyses(mode, AnalysisOptions.None);
+        domain.ChangeHttp("/", null, excluded);
+
+        Assert.Equal(applies, domain.HttpApplies);
+    }
+
     [Fact]
     public void HttpSettingsOfADomainAreNormalized()
     {

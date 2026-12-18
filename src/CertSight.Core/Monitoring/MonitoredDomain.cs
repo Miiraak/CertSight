@@ -94,6 +94,12 @@ public sealed class MonitoredDomain : ITenantOwned
         IgnoreAddressChanges = ignoreAddressChanges;
     }
 
+    /// <summary>
+    /// The website check runs on HTTPS ports (443, 8443) of direct-TLS domains that do not exclude it: another port (IMAPS, SMTPS,
+    /// LDAPS…) does not serve a website and would always fail.
+    /// </summary>
+    public bool HttpApplies => !HttpExcluded && TlsMode == TlsMode.Direct && Port is 443 or 8443;
+
     public void ChangeHttp(string? path, string? expectedKeyword, bool excluded)
     {
         var normalizedPath = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();

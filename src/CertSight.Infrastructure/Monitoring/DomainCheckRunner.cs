@@ -58,8 +58,7 @@ public sealed partial class DomainCheckRunner(
                     DomainRegistrationResult.Failure, cancellationToken)
             : null;
 
-        // A mail server (STARTTLS) has no website; a domain can also exclude the check.
-        var http = kinds.HasFlag(CheckKinds.Http) && domain is { HttpExcluded: false, TlsMode: TlsMode.Direct }
+        var http = kinds.HasFlag(CheckKinds.Http) && domain.HttpApplies
             ? GuardAsync(
                 () => httpChecker.CheckAsync(domain.Hostname, domain.Port, new HttpCheckOptions(domain.HttpPath, domain.ExpectedKeyword), cancellationToken),
                 HttpCheckResult.Failure, cancellationToken)

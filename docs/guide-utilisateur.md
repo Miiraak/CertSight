@@ -65,7 +65,7 @@ Les analyses optionnelles ouvrent des connexions supplémentaires vers les serve
 - choisir l'ouverture de la session TLS : TLS direct (HTTPS, SMTPS, IMAPS…) ou SMTP avec STARTTLS pour un serveur de messagerie sur le port 25 ou 587 ;
 - indiquer jusqu'à 10 sélecteurs DKIM à vérifier (par exemple `selector1, google`) ;
 - ignorer les changements d'adresses A et AAAA, utile derrière un CDN ou un répartiteur de charge ;
-- pour le site web : choisir le chemin contrôlé (`/` par défaut, par ex. `/sante`), un contenu attendu dans la page, ou exclure le domaine. Un domaine en mode SMTP STARTTLS n'a pas de contrôle du site web.
+- pour le site web : choisir le chemin contrôlé (`/` par défaut, par ex. `/sante`), un contenu attendu dans la page, ou exclure le domaine. Le site web n'est contrôlé que pour un domaine en TLS direct sur le port 443 ou 8443 : un serveur de messagerie ou un autre service (IMAPS, LDAPS…) n'en a pas. Les alertes du site se ferment dès que le contrôle ne s'applique plus.
 
 La même page permet de **renommer le compte MSP** et de lancer **Tout vérifier maintenant**.
 

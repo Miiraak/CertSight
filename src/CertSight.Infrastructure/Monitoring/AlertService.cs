@@ -28,7 +28,7 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
     {
         ArgumentNullException.ThrowIfNull(domain);
         var now = timeProvider.GetUtcNow();
-        var conditions = AlertEvaluator.Evaluate(await LoadSignalsAsync(domain.Id, cancellationToken), now)
+        var conditions = AlertEvaluator.Evaluate(await LoadSignalsAsync(domain, cancellationToken), now)
             .ToDictionary(c => c.Type);
         var open = await dbContext.Alerts
             .Where(a => a.MonitoredDomainId == domain.Id && a.State != AlertState.Resolved)
@@ -167,8 +167,9 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
         return true;
     }
 
-    private async Task<DomainSignals> LoadSignalsAsync(Guid domainId, CancellationToken cancellationToken)
+    private async Task<DomainSignals> LoadSignalsAsync(MonitoredDomain domain, CancellationToken cancellationToken)
     {
+        var domainId = domain.Id;
         var take = AlertEvaluator.RepeatedFailureThreshold;
         var ssl = await dbContext.SslCertificateSnapshots.AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt).Take(take).ToListAsync(cancellationToken);
@@ -176,9 +177,14 @@ public sealed partial class AlertService(CertSightDbContext dbContext, TimeProvi
             .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt).Take(take).ToListAsync(cancellationToken);
         var registration = await dbContext.DomainRegistrationSnapshots.AsNoTracking()
             .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt).FirstOrDefaultAsync(cancellationToken);
-        var http = await dbContext.HttpCheckSnapshots.AsNoTracking()
-            .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt)
-            .Take(Math.Max(take, HttpAnalysis.BaselineSamples + 1)).ToListAsync(cancellationToken);
+        // Results of a website check that no longer runs (disabled, excluded, other port or STARTTLS) must not keep alerts open.
+        var httpEnabled = domain.HttpApplies
+            && await dbContext.MonitoringSettings.AsNoTracking().AnyAsync(s => s.MspAccountId == domain.MspAccountId && s.HttpEnabled, cancellationToken);
+        var http = httpEnabled
+            ? await dbContext.HttpCheckSnapshots.AsNoTracking()
+                .Where(s => s.MonitoredDomainId == domainId).OrderByDescending(s => s.CheckedAt)
+                .Take(Math.Max(take, HttpAnalysis.BaselineSamples + 1)).ToListAsync(cancellationToken)
+            : [];
         var baseline = HttpAnalysis.Baseline(http.Skip(1).Where(s => s.Succeeded && s.ResponseTimeMs is not null).Select(s => s.ResponseTimeMs!.Value));
 
         return new DomainSignals(

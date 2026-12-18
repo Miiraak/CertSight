@@ -63,6 +63,14 @@ public sealed class AlertFlowTests : IAsyncLifetime
     [Fact]
     public async Task WebsiteAlertsForRepeatedUnavailabilitySlowResponsesAndRemovedHeaders()
     {
+        await using (var context = _database.CreateContext())
+        {
+            var settings = new MonitoringSettings(_accountA.Id);
+            settings.Change(MonitoringSettings.DefaultIntervalMinutes, true, true, true, httpEnabled: true);
+            context.MonitoringSettings.Add(settings);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         for (var i = 0; i < 3; i++)
         {
             await RunAsync(_start.AddHours(i), CheckKinds.Http);
@@ -86,8 +94,17 @@ public sealed class AlertFlowTests : IAsyncLifetime
         Assert.Equal((AlertType.HttpUnavailable, AlertSeverity.Critical), (unavailable.Type, unavailable.Severity));
         Assert.Contains("503", unavailable.Message, StringComparison.Ordinal);
 
-        _checks.Http = Site(200);
-        await RunAsync(_start.AddHours(7), CheckKinds.Http);
+        // Excluding the domain closes its website alerts on the next check of any kind.
+        var tenant = TestTenant.None();
+        tenant.SetSystem(_accountA.Id);
+        await using (var context = _database.CreateContext(tenant))
+        {
+            var domain = await context.MonitoredDomains.SingleAsync(TestContext.Current.CancellationToken);
+            domain.ChangeHttp("/", null, excluded: true);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await RunAsync(_start.AddHours(7), CheckKinds.Ssl);
         Assert.DoesNotContain(await AlertsAsync(), a => a.State == AlertState.Open);
     }
 

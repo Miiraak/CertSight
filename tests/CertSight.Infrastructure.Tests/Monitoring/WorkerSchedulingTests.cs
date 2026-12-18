@@ -30,7 +30,7 @@ public sealed class WorkerSchedulingTests
             context.AddRange(account, organization, domain,
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Ssl, 360, now),
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Dns, 360, now),
-                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now));
+                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now), WebsiteMonitor(account.Id, domain.Id, now));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -77,7 +77,7 @@ public sealed class WorkerSchedulingTests
             context.AddRange(account, organization, domain,
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Ssl, 360, now),
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Dns, 360, now),
-                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now));
+                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now), WebsiteMonitor(account.Id, domain.Id, now));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -142,7 +142,7 @@ public sealed class WorkerSchedulingTests
                 context.AddRange(domain,
                     new DomainMonitor(account.Id, domain.Id, CheckKinds.Ssl, 360, now),
                     new DomainMonitor(account.Id, domain.Id, CheckKinds.Dns, 360, now),
-                    new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now));
+                    new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now), WebsiteMonitor(account.Id, domain.Id, now));
             }
             await context.SaveChangesAsync(cancellationToken);
         }
@@ -194,7 +194,7 @@ public sealed class WorkerSchedulingTests
         await using (var context = database.CreateContext())
         {
             context.AddRange(account, organization, domain, ssl, dns,
-                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now.AddDays(1)));
+                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now.AddDays(1)), WebsiteMonitor(account.Id, domain.Id, now.AddDays(1)));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -229,7 +229,7 @@ public sealed class WorkerSchedulingTests
             context.AddRange(account, organization, domain,
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Ssl, 360, now),
                 new DomainMonitor(account.Id, domain.Id, CheckKinds.Dns, 360, now),
-                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now));
+                new DomainMonitor(account.Id, domain.Id, CheckKinds.Registration, 1440, now), WebsiteMonitor(account.Id, domain.Id, now));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -257,6 +257,14 @@ public sealed class WorkerSchedulingTests
         Assert.Equal(1, await CreateScheduler(provider, clock).RunDueChecksAsync(cancellationToken));
         Assert.Equal(2, checks.SslCalls);
         Assert.Equal(1, checks.RegistrationCalls);
+    }
+
+    // Created with every domain and disabled until the account enables the website check.
+    private static DomainMonitor WebsiteMonitor(Guid accountId, Guid domainId, DateTimeOffset nextRunAt)
+    {
+        var monitor = new DomainMonitor(accountId, domainId, CheckKinds.Http, 360, nextRunAt);
+        monitor.Disable();
+        return monitor;
     }
 
     private static ServiceProvider CreateServices(TestDatabase database, TimeProvider clock, BlockingChecks checks, int parallelism = 8) =>
