@@ -68,6 +68,10 @@
                             <InputCheckbox @bind-Value="Analyses.ExcludeAuthoritative" id="Analyses.ExcludeAuthoritative" class="form-check-input" />
                             <label class="form-check-label" for="Analyses.ExcludeAuthoritative">Ne pas interroger les serveurs DNS faisant autorité</label>
                         </div>
+                        <div class="form-check mb-3">
+                            <InputCheckbox @bind-Value="Analyses.ExcludeWhois" id="Analyses.ExcludeWhois" class="form-check-input" />
+                            <label class="form-check-label" for="Analyses.ExcludeWhois">Ne pas interroger WHOIS pour ce nom de domaine</label>
+                        </div>
                         <div class="form-floating mb-3">
                             <InputText @bind-Value="Analyses.DkimSelectors" id="Analyses.DkimSelectors" class="form-control" placeholder=" " autocomplete="off" />
                             <label for="Analyses.DkimSelectors">Sélecteurs DKIM (séparés par des virgules, ex. selector1, google)</label>
@@ -125,6 +129,7 @@
                 ExcludeAllAddresses = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslAllAddresses),
                 ExcludeLegacyProtocols = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.SslLegacyProtocols),
                 ExcludeAuthoritative = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.DnsAuthoritative),
+                ExcludeWhois = analyses.ExcludedAnalyses.HasFlag(AnalysisOptions.RegistrationWhois),
                 DkimSelectors = string.Join(", ", analyses.DkimSelectors ?? []),
                 IgnoreAddressChanges = analyses.IgnoreAddressChanges,
             };
@@ -155,7 +160,8 @@
     {
         var excluded = (Analyses.ExcludeAllAddresses ? AnalysisOptions.SslAllAddresses : 0)
             | (Analyses.ExcludeLegacyProtocols ? AnalysisOptions.SslLegacyProtocols : 0)
-            | (Analyses.ExcludeAuthoritative ? AnalysisOptions.DnsAuthoritative : 0);
+            | (Analyses.ExcludeAuthoritative ? AnalysisOptions.DnsAuthoritative : 0)
+            | (Analyses.ExcludeWhois ? AnalysisOptions.RegistrationWhois : 0);
         var values = new DomainAnalysisValues(Analyses.TlsMode, excluded, Analyses.Selectors, Analyses.IgnoreAddressChanges);
         if (!Enum.IsDefined(Analyses.TlsMode) || !await Domains.UpdateAnalysesAsync(Id, values, HttpContext.RequestAborted))
         {
@@ -175,6 +181,8 @@
         public bool ExcludeLegacyProtocols { get; set; }
 
         public bool ExcludeAuthoritative { get; set; }
+
+        public bool ExcludeWhois { get; set; }
 
         [StringLength(700)]
         public string? DkimSelectors { get; set; }

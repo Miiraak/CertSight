@@ -207,6 +207,13 @@ namespace CertSight.Infrastructure.Migrations
                     b.Property<Guid>("MspAccountId")
                         .HasColumnType("uuid");
 
+                    b.PrimitiveCollection<string[]>("NameServers")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<bool>("NameServersChanged")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("RegisteredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -214,11 +221,22 @@ namespace CertSight.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<bool>("RegistrarChanged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.PrimitiveCollection<string[]>("Statuses")
                         .IsRequired()
                         .HasColumnType("text[]");
 
                     b.Property<bool>("Succeeded")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("TransferLocked")
                         .HasColumnType("boolean");
 
                     b.HasKey("Id");

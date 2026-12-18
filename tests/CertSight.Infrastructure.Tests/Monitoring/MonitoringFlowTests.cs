@@ -129,6 +129,52 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RegistrationIsSharedWithinTheAccountAndRegistrarAndNameServerChangesRaiseAlerts()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var sibling = new MonitoredDomain(_accountA.Id, _a1.Id, "mail.a1.example", 443, "a1.example");
+        var b1 = new Organization(_accountB.Id, "Client B2");
+        var otherAccount = new MonitoredDomain(_accountB.Id, b1.Id, "shop.a1.example", 443, "a1.example");
+        await using (var context = _database.CreateContext())
+        {
+            var settings = new MonitoringSettings(_accountA.Id);
+            settings.Change(MonitoringSettings.DefaultIntervalMinutes, true, true, true, AnalysisOptions.All);
+            context.AddRange(sibling, b1, otherAccount, settings);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        await RunAsync(_domainA1, now, CheckKinds.Registration);
+        Assert.Equal(AnalysisOptions.RegistrationWhois, _registration.LastOptions);
+        await RunAsync(sibling, now.AddMinutes(10), CheckKinds.Registration);
+        Assert.Equal(1, _registration.Calls);
+
+        // Another MSP account never reuses the data of account A.
+        await RunAsync(otherAccount, now.AddMinutes(10), CheckKinds.Registration);
+        Assert.Equal(2, _registration.Calls);
+        Assert.Equal(AnalysisOptions.None, _registration.LastOptions);
+
+        // A WHOIS fallback in between does not hide the change from the next RDAP result.
+        var rdap = _registration.Result;
+        _registration.Result = rdap with { Registrar = "WHOIS form of the registrar", Source = RegistrationSource.Whois };
+        await RunAsync(_domainA1, now + DomainCheckRunner.SharedRegistrationLifetime + TimeSpan.FromMinutes(30), CheckKinds.Registration);
+        _registration.Result = rdap with { Registrar = "Other Registrar SA", NameServers = ["ns1.other.example"] };
+        await RunAsync(_domainA1, now + (DomainCheckRunner.SharedRegistrationLifetime * 2) + TimeSpan.FromMinutes(30), CheckKinds.Registration);
+        Assert.Equal(4, _registration.Calls);
+
+        await using var tenantContext = _database.CreateContext(Tenant(_accountA));
+        var shared = await tenantContext.DomainRegistrationSnapshots.SingleAsync(s => s.MonitoredDomainId == sibling.Id, cancellationToken);
+        Assert.Equal(["ns1.dns.example", "ns2.dns.example"], shared.NameServers);
+        var latest = await tenantContext.DomainRegistrationSnapshots
+            .Where(s => s.MonitoredDomainId == _domainA1.Id).OrderByDescending(s => s.CheckedAt).FirstAsync(cancellationToken);
+        Assert.True(latest.RegistrarChanged);
+        Assert.True(latest.NameServersChanged);
+        var alerts = await tenantContext.Alerts.Where(a => a.MonitoredDomainId == _domainA1.Id).Select(a => a.Type).ToListAsync(cancellationToken);
+        Assert.Contains(AlertType.DomainRegistrarChanged, alerts);
+        Assert.Contains(AlertType.DomainNameServersChanged, alerts);
+    }
+
+    [Fact]
     public async Task ChecksOnlyRequestedKindsAndClearsRequestAndReportsExpiringDomainNames()
     {
         var now = DateTimeOffset.UtcNow;
@@ -330,8 +376,19 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
 
     private sealed class FakeRegistration : IDomainRegistrationChecker
     {
-        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>
-            Task.FromResult(new DomainRegistrationResult(true, null, "Registrar SA", null, DateTimeOffset.UtcNow.AddDays(20), ["active"]));
+        public DomainRegistrationResult Result { get; set; } =
+            new(true, null, "Registrar SA", null, DateTimeOffset.UtcNow.AddDays(20), ["active"], ["ns1.dns.example", "ns2.dns.example"]);
+
+        public int Calls { get; private set; }
+
+        public AnalysisOptions? LastOptions { get; private set; }
+
+        public Task<DomainRegistrationResult> CheckAsync(string registrableDomain, AnalysisOptions checkOptions, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LastOptions = checkOptions;
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

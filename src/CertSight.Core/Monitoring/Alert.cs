@@ -19,6 +19,10 @@ public enum AlertType
     DnsDanglingCname,
     DnsDelegation,
     DnssecBroken,
+    DomainStatusCritical,
+    DomainRegistrarChanged,
+    DomainNameServersChanged,
+    DomainTransferUnlocked,
 }
 
 /// <summary>Ordered from least to most severe.</summary>

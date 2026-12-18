@@ -303,7 +303,7 @@ public sealed class AlertFlowTests : IAsyncLifetime
         Task<DnsCheckResult> IDnsChecker.CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, [new("A", "192.0.2.1")]));
 
-        Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, CancellationToken cancellationToken) =>
+        Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, AnalysisOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DomainRegistrationResult(true, null, "Registrar SA", null, null, ["active"]));
     }
 

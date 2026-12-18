@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using CertSight.Core.Monitoring;
 using CertSight.Infrastructure.Identity;
 using CertSight.Infrastructure.Monitoring;
 using Microsoft.Extensions.Configuration;
@@ -73,12 +74,55 @@ public sealed class RdapCheckerTests
         }));
         using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
-        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
-        await checker.CheckAsync("other.ch", TestContext.Current.CancellationToken);
+        var result = await checker.CheckAsync("client.ch", AnalysisOptions.None, TestContext.Current.CancellationToken);
+        await checker.CheckAsync("other.ch", AnalysisOptions.None, TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded);
         Assert.Equal(
             ["https://data.iana.org/rdap/dns.json", "https://rdap.nic.ch/domain/client.ch", "https://rdap.nic.ch/domain/other.ch"], requests);
+    }
+
+    [Theory]
+    [InlineData("""["rdap_level_0", "icann_rdap_response_profile_0"]""", false)]
+    [InlineData("""["rdap_level_0"]""", null)]
+    public async Task ReadsNameServersAndTheTransferLockOfEppRegistries(string conformance, bool? locked)
+    {
+        var result = await CheckAsync(HttpStatusCode.OK, $$"""
+            {
+              "rdapConformance": {{conformance}},
+              "status": ["active"],
+              "nameservers": [ { "ldhName": "ns1.dns.example" }, { "ldhName": "NS2.DNS.EXAMPLE" }, "bad" ]
+            }
+            """);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(["ns1.dns.example", "NS2.DNS.EXAMPLE"], result.NameServers);
+        Assert.Equal(locked, result.TransferLocked);
+    }
+
+    [Fact]
+    public async Task UsesWhoisForAnExtensionWithoutRdapOnlyWhenEnabled()
+    {
+        await using var whois = new FakeWhoisServer(query => query == "xx" ? "whois: 127.0.0.1\n" : WhoisClientTests.GenericResponse);
+        var requests = new List<string>();
+        using var client = new HttpClient(new RoutingHandler(request =>
+        {
+            requests.Add(request.RequestUri!.Host);
+            return request.RequestUri.Host == "data.iana.org" ? Json(Bootstrap) : new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System, whois.Client(allowPrivate: true));
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var withoutWhois = await checker.CheckAsync("client.xx", AnalysisOptions.None, cancellationToken);
+        var withWhois = await checker.CheckAsync("client.xx", AnalysisOptions.RegistrationWhois, cancellationToken);
+        var registryDomain = await checker.CheckAsync("client.ch", AnalysisOptions.RegistrationWhois, cancellationToken);
+
+        Assert.False(withoutWhois.Succeeded);
+        Assert.True(withWhois.Succeeded, withWhois.Error);
+        Assert.Equal(RegistrationSource.Whois, withWhois.Source);
+        Assert.False(registryDomain.Succeeded);
+        Assert.Equal(["data.iana.org", "rdap.org", "rdap.nic.ch"], requests);
+        Assert.Equal(["xx", "client.xx"], whois.Queries);
     }
 
     [Fact]
@@ -92,7 +136,7 @@ public sealed class RdapCheckerTests
         }));
         using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
-        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+        var result = await checker.CheckAsync("client.ch", AnalysisOptions.None, TestContext.Current.CancellationToken);
 
         Assert.True(result.Succeeded);
         Assert.Equal("Registrar SA", result.Registrar);
@@ -104,7 +148,7 @@ public sealed class RdapCheckerTests
         using var client = new HttpClient(new RoutingHandler(_ => throw new HttpRequestException("no route")));
         using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
 
-        var result = await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+        var result = await checker.CheckAsync("client.ch", AnalysisOptions.None, TestContext.Current.CancellationToken);
 
         Assert.False(result.Succeeded);
         Assert.Contains("rdap.org", result.Error, StringComparison.Ordinal);
@@ -254,7 +298,7 @@ public sealed class RdapCheckerTests
     {
         using var client = new HttpClient(new StubHandler(status, body));
         using var checker = new RdapChecker(client, Options.Create(new MonitoringOptions()), TimeProvider.System);
-        return await checker.CheckAsync("client.ch", TestContext.Current.CancellationToken);
+        return await checker.CheckAsync("client.ch", AnalysisOptions.None, TestContext.Current.CancellationToken);
     }
 
     private sealed class RoutingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

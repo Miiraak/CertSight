@@ -1,7 +1,7 @@
 @using CertSight.Core.Monitoring
 
 <section class="panel mb-3">
-    <div class="panel-title"><h2>Enregistrement du nom de domaine (RDAP)</h2></div>
+    <div class="panel-title"><h2>Enregistrement du nom de domaine</h2></div>
     <div class="panel-body">
         @if (Snapshot is not { } registration)
         {
@@ -9,7 +9,13 @@
         }
         else
         {
-            <p>Domaine <strong>@RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")</p>
+            <p>
+                Domaine <strong>@RegistrableDomain</strong> — contrôlé le @registration.CheckedAt.ToString("g")
+                @if (registration.Succeeded)
+                {
+                    <span> (@(registration.Source == RegistrationSource.Whois ? "WHOIS" : "RDAP"))</span>
+                }
+            </p>
             @if (!registration.Succeeded)
             {
                 <div class="alert alert-warning" role="alert">@registration.Error</div>
@@ -17,7 +23,14 @@
             else
             {
                 <dl class="row">
-                    <dt class="col-sm-3">Registraire</dt><dd class="col-sm-9">@(registration.Registrar ?? "Non disponible")</dd>
+                    <dt class="col-sm-3">Registraire</dt>
+                    <dd class="col-sm-9">
+                        @(registration.Registrar ?? "Non disponible")
+                        @if (registration.RegistrarChanged)
+                        {
+                            <span class="badge text-bg-warning ms-1">Modifié</span>
+                        }
+                    </dd>
                     <dt class="col-sm-3">Création</dt><dd class="col-sm-9">@(registration.RegisteredAt?.ToString("d") ?? "Non disponible")</dd>
                     <dt class="col-sm-3">Expiration</dt>
                     <dd class="col-sm-9">
@@ -32,7 +45,21 @@
                         }
                     </dd>
                     <dt class="col-sm-3">Statuts</dt><dd class="col-sm-9">@(registration.Statuses.Length == 0 ? "Non disponible" : string.Join(", ", registration.Statuses))</dd>
+                    <dt class="col-sm-3">Verrou de transfert</dt>
+                    <dd class="col-sm-9">@(registration.TransferLocked switch { true => "Actif", false => "Absent", null => "Non disponible" })</dd>
+                    <dt class="col-sm-3">Serveurs de noms</dt>
+                    <dd class="col-sm-9">
+                        @(registration.NameServers.Length == 0 ? "Non disponible" : string.Join(", ", registration.NameServers))
+                        @if (registration.NameServersChanged)
+                        {
+                            <span class="badge text-bg-warning ms-1">Modifiés</span>
+                        }
+                    </dd>
                 </dl>
+                @if (DomainRegistrationAnalysis.CriticalStatuses(registration.Statuses) is { Count: > 0 } critical)
+                {
+                    <div class="alert alert-danger" role="alert">Statut critique : @string.Join(" ; ", critical).</div>
+                }
             }
         }
     </div>

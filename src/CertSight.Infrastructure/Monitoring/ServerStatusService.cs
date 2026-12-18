@@ -112,7 +112,7 @@ public sealed class ServerStatusService(
         });
         var rdap = ProbeAsync("Registre RDAP (noms de domaine)", async token =>
         {
-            var result = await registrationChecker.CheckAsync(ProbeDomain, token);
+            var result = await registrationChecker.CheckAsync(ProbeDomain, AnalysisOptions.None, token);
             return (result.Succeeded, result.Succeeded ? $"Réponse du registre pour {ProbeDomain}." : result.Error);
         });
 

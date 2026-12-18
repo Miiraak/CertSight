@@ -9,8 +9,10 @@ namespace CertSight.Infrastructure.Monitoring;
 /// <summary>
 /// Domain registration lookup through RDAP. The registry of the extension is found in the IANA bootstrap file (cached for a day);
 /// <see cref="MonitoringOptions.RdapBaseUrl"/> is the fallback. Redirects are followed by the HTTP client (bounded).
+/// With <see cref="AnalysisOptions.RegistrationWhois"/>, an extension absent from the bootstrap file is looked up in WHOIS.
 /// </summary>
-public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOptions> options, TimeProvider timeProvider)
+public sealed class RdapChecker(
+    HttpClient httpClient, IOptions<MonitoringOptions> options, TimeProvider timeProvider, WhoisClient? whoisClient = null)
     : IDomainRegistrationChecker, IDisposable
 {
     private static readonly TimeSpan _bootstrapLifetime = TimeSpan.FromDays(1);
@@ -26,15 +28,49 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
 
     public void Dispose() => _bootstrapLock.Dispose();
 
-    public async Task<DomainRegistrationResult> CheckAsync(string registrableDomain, CancellationToken cancellationToken)
+    public async Task<DomainRegistrationResult> CheckAsync(
+        string registrableDomain, AnalysisOptions checkOptions, CancellationToken cancellationToken)
     {
-        if (_results.TryGetValue(registrableDomain, out var cached) && cached.ExpiresAt > timeProvider.GetUtcNow())
+        ArgumentNullException.ThrowIfNull(registrableDomain);
+        var whois = whoisClient is not null && checkOptions.HasFlag(AnalysisOptions.RegistrationWhois);
+        var key = (whois ? "whois:" : "") + registrableDomain;
+        if (_results.TryGetValue(key, out var cached) && cached.ExpiresAt > timeProvider.GetUtcNow())
         {
             return cached.Result;
         }
 
+        var registries = await RegistriesAsync(cancellationToken);
+        var extension = registrableDomain[(registrableDomain.LastIndexOf('.') + 1)..].ToLowerInvariant();
+        DomainRegistrationResult result;
+        if (whois && registries.Count > 0 && !registries.ContainsKey(extension))
+        {
+            // The extension has no RDAP registry: the fallback server would not know it either.
+            result = await whoisClient!.CheckAsync(registrableDomain, cancellationToken);
+        }
+        else
+        {
+            result = await RdapAsync(registrableDomain, registries, cancellationToken);
+            if (!result.Succeeded && whois && registries.Count == 0)
+            {
+                // Bootstrap file unavailable: the extension may have no RDAP registry at all.
+                var fromWhois = await whoisClient!.CheckAsync(registrableDomain, cancellationToken);
+                result = fromWhois.Succeeded ? fromWhois : result;
+            }
+        }
+
+        if (result.Succeeded)
+        {
+            _results[key] = (timeProvider.GetUtcNow() + _resultLifetime, result);
+        }
+
+        return result;
+    }
+
+    private async Task<DomainRegistrationResult> RdapAsync(
+        string registrableDomain, Dictionary<string, string> registries, CancellationToken cancellationToken)
+    {
         var failure = "Aucun serveur RDAP n'a répondu.";
-        foreach (var baseUrl in await ServersAsync(registrableDomain, cancellationToken))
+        foreach (var baseUrl in Servers(registrableDomain, registries))
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(options.Value.CheckTimeout);
@@ -59,9 +95,7 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
 
                 await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
                 using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
-                var result = Parse(document.RootElement);
-                _results[registrableDomain] = (timeProvider.GetUtcNow() + _resultLifetime, result);
-                return result;
+                return Parse(document.RootElement);
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
             {
@@ -77,11 +111,11 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
         return DomainRegistrationResult.Failure(failure);
     }
 
-    private async Task<List<string>> ServersAsync(string registrableDomain, CancellationToken cancellationToken)
+    private List<string> Servers(string registrableDomain, Dictionary<string, string> registries)
     {
         var servers = new List<string>();
         var extension = registrableDomain[(registrableDomain.LastIndexOf('.') + 1)..].ToLowerInvariant();
-        if ((await RegistriesAsync(cancellationToken)).TryGetValue(extension, out var registry))
+        if (registries.TryGetValue(extension, out var registry))
         {
             servers.Add(registry + "domain");
         }
@@ -192,11 +226,17 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
             }
         }
 
-        var statuses = root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Array
-            ? status.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.String).Select(s => s.GetString()!).ToList()
+        var statuses = Strings(root, "status").Take(DomainRegistrationSnapshot.MaxStatuses).ToList();
+        var nameServers = root.TryGetProperty("nameservers", out var servers) && servers.ValueKind == JsonValueKind.Array
+            ? servers.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object).Select(s => Text(s, "ldhName")).OfType<string>().ToList()
             : [];
 
-        return new DomainRegistrationResult(true, null, FindRegistrar(root), registeredAt, expiresAt, statuses);
+        // ICANN-accredited registries (gTLDs) apply the EPP transfer lock; ccTLDs often do not use it.
+        var eppRegistry = Strings(root, "rdapConformance").Any(c => c.StartsWith("icann_rdap", StringComparison.OrdinalIgnoreCase));
+
+        return new DomainRegistrationResult(
+            true, null, FindRegistrar(root), registeredAt, expiresAt, statuses, nameServers, RegistrationSource.Rdap,
+            DomainRegistrationAnalysis.TransferLocked(statuses, eppRegistry));
     }
 
     private static string? FindRegistrar(JsonElement root)
@@ -229,6 +269,11 @@ public sealed class RdapChecker(HttpClient httpClient, IOptions<MonitoringOption
 
         return null;
     }
+
+    private static IEnumerable<string> Strings(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var values) && values.ValueKind == JsonValueKind.Array
+            ? values.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.String).Select(s => s.GetString()!)
+            : [];
 
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

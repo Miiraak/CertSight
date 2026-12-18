@@ -319,7 +319,7 @@ public sealed class WorkerSchedulingTests
         public Task<DnsCheckResult> CheckAsync(string hostname, string registrableDomain, DnsCheckOptions checkOptions, CancellationToken cancellationToken) =>
             Task.FromResult(new DnsCheckResult(true, null, []));
 
-        Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, CancellationToken cancellationToken)
+        Task<DomainRegistrationResult> IDomainRegistrationChecker.CheckAsync(string registrableDomain, AnalysisOptions checkOptions, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _registrationCalls);
             return Task.FromResult(new DomainRegistrationResult(true, null, null, null, null, []));

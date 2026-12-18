@@ -65,6 +65,7 @@ internal sealed class DomainRegistrationSnapshotConfiguration : IEntityTypeConfi
         builder.Property(s => s.Id).ValueGeneratedNever();
         builder.Property(s => s.Error).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
         builder.Property(s => s.Registrar).HasMaxLength(SslCertificateSnapshot.TextMaxLength);
+        builder.Property(s => s.Source).HasConversion<string>().HasMaxLength(10);
 
         builder.HasIndex(s => new { s.MonitoredDomainId, s.CheckedAt });
 

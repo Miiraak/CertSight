@@ -104,9 +104,10 @@ public static class DependencyInjection
         services.AddSingleton<IDomainRegistrationChecker>(provider =>
         {
             var options = provider.GetRequiredService<IOptions<MonitoringOptions>>();
+            var networkPolicy = provider.GetRequiredService<ServerNetworkPolicy>();
+            var timeProvider = provider.GetRequiredService<TimeProvider>();
             return new RdapChecker(
-                new HttpClient(CreateRdapHandler(provider.GetRequiredService<ServerNetworkPolicy>())),
-                options, provider.GetRequiredService<TimeProvider>());
+                new HttpClient(CreateRdapHandler(networkPolicy)), options, timeProvider, new WhoisClient(networkPolicy, options, timeProvider));
         });
         services.AddScoped<AlertService>();
         services.AddScoped<RetentionService>();
