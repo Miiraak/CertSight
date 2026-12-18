@@ -154,9 +154,13 @@ public sealed class MonitoringFlowTests : IAsyncLifetime
         Assert.Equal(2, _registration.Calls);
         Assert.Equal(AnalysisOptions.None, _registration.LastOptions);
 
-        _registration.Result = _registration.Result with { Registrar = "Other Registrar SA", NameServers = ["ns1.other.example"] };
+        // A WHOIS fallback in between does not hide the change from the next RDAP result.
+        var rdap = _registration.Result;
+        _registration.Result = rdap with { Registrar = "WHOIS form of the registrar", Source = RegistrationSource.Whois };
         await RunAsync(_domainA1, now + DomainCheckRunner.SharedRegistrationLifetime + TimeSpan.FromMinutes(30), CheckKinds.Registration);
-        Assert.Equal(3, _registration.Calls);
+        _registration.Result = rdap with { Registrar = "Other Registrar SA", NameServers = ["ns1.other.example"] };
+        await RunAsync(_domainA1, now + (DomainCheckRunner.SharedRegistrationLifetime * 2) + TimeSpan.FromMinutes(30), CheckKinds.Registration);
+        Assert.Equal(4, _registration.Calls);
 
         await using var tenantContext = _database.CreateContext(Tenant(_accountA));
         var shared = await tenantContext.DomainRegistrationSnapshots.SingleAsync(s => s.MonitoredDomainId == sibling.Id, cancellationToken);

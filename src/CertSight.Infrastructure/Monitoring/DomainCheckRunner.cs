@@ -143,8 +143,9 @@ public sealed partial class DomainCheckRunner(
 
     private async Task StoreRegistrationAsync(MonitoredDomain domain, DomainRegistrationResult result, CancellationToken cancellationToken)
     {
+        // Compared with the latest result of the same protocol: a WHOIS fallback in between must not hide a change.
         var previous = await dbContext.DomainRegistrationSnapshots.AsNoTracking()
-            .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded)
+            .Where(s => s.MonitoredDomainId == domain.Id && s.Succeeded && s.Source == result.Source)
             .OrderByDescending(s => s.CheckedAt)
             .FirstOrDefaultAsync(cancellationToken);
         dbContext.DomainRegistrationSnapshots.Add(new DomainRegistrationSnapshot(domain, timeProvider.GetUtcNow(), result, previous));
